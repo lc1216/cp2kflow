@@ -1,0 +1,49 @@
+import sys
+from help_menu import print_help_menu
+import optimization
+import neb
+import conv
+import aimd
+
+if __name__ == "__main__":
+    if len(sys.argv) < 2:
+        print_help_menu()
+        sys.exit(1)
+        
+    cmd_arg = sys.argv[1].lower()
+    base_dir_arg = sys.argv[2] if len(sys.argv) > 2 else ("md" if cmd_arg in ['aimd1', 'aimd2'] else "neb")
+    
+    if cmd_arg == 'cell':
+        optimization.run_cell_opt_workflow()
+    elif cmd_arg == 'geo_opt':
+        optimization.run_geo_opt_workflow()
+    elif cmd_arg == 'neb1':
+        neb.run_neb1_workflow(base_dir_arg)   
+    elif cmd_arg == 'neb2':
+        neb.run_neb2_workflow(base_dir_arg)
+    elif cmd_arg == 'neb3':
+        frame_arg = sys.argv[2] if len(sys.argv) > 2 else "-1"
+        neb.run_neb3_workflow(frame_arg)  
+    elif cmd_arg == 'aimd1':
+        aimd.run_aimd1_workflow(base_dir_arg)
+    elif cmd_arg == 'aimd2':
+        aimd.run_aimd2_workflow(base_dir_arg)
+    elif cmd_arg == 'conv':
+        sub_arg = sys.argv[2].lower() if len(sys.argv) > 2 else None
+        if sub_arg in ['neb_energy', 'e']:
+            conv.run_neb_energy_workflow()
+        elif sub_arg in ['neb_force', 'f']:
+            conv.run_neb_force_workflow()
+        elif sub_arg in ['neb_traj', 't']:
+            frame_arg = sys.argv[3] if len(sys.argv) > 3 else "-1"
+            conv.run_neb_traj_workflow(frame_arg)
+        elif sub_arg is None:
+            conv.run_convergence_workflow()
+        else:
+            print_help_menu()
+            sys.exit(1)
+    elif cmd_arg in ['help', 'h', '-h', '--help']:
+        print_help_menu()
+    else:
+        print_help_menu()
+        sys.exit(1)
