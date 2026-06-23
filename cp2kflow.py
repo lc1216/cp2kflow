@@ -4,10 +4,9 @@ import optimization
 import neb
 import conv
 import aimd
-import restart  # 🌟 无缝并轨：引入全新的原地 Slurm 变量重启模块
+import restart  # 刚性并轨：引入原地接力重启模块
 
 if __name__ == "__main__":
-    # 1. 规避无参数执行时的空流闪退，打印帮助菜单
     if len(sys.argv) < 2:
         print_help_menu()
         sys.exit(1)
@@ -35,9 +34,18 @@ if __name__ == "__main__":
         aimd.run_aimd2_workflow(base_dir_arg)
         
     elif cmd_arg == 'restart':
-        # 🌟 触发全新就地接力重启大闸
-        # 原地无损识别最新 .restart 文件，安全备份老日志，修改脚本 INPUT_FILE 指向并一键 sbatch
-        restart.run_restart_workflow()
+        # 🌟 核心双重载路由：深度解析 'pos' 与 'frc' 特征清洗标志
+        if len(sys.argv) > 2:
+            sub_flag = sys.argv[2].lower()
+            if sub_flag == 'pos':
+                restart.run_pos_clean_workflow()
+            elif sub_flag == 'frc':
+                restart.run_frc_clean_workflow()
+            else:
+                print_help_menu()
+                sys.exit(1)
+        else:
+            restart.run_restart_workflow()
         
     elif cmd_arg == 'conv':
         sub_arg = sys.argv[2].lower() if len(sys.argv) > 2 else None

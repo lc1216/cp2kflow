@@ -25,6 +25,8 @@ def print_help_menu():
     print("")
     print("【🔄 RESTART 模块 - 原地断点接力大闸】")
     print("   - python cp2kflow.py restart              : 原地独立接力续跑控制 (自适应捞取最新 *.restart 断点树，滚动备份历史重启日志，一键衍生独立 cp2k_restart.sh 控制脚本并生成手动递交引导)")
+    print("   - python cp2kflow.py restart pos          : 位置轨迹时空重叠清洗 (自动扫描当前目录下所有包含 'pos' 的 *.xyz 位置轨迹，精准剔除因续跑导致的重复步 i 冗余帧并独立导出为 *-restart.xyz)")
+    print("   - python cp2kflow.py restart frc          : 受力轨迹时空重叠清洗 (自动扫描当前目录下所有包含 'frc' 的 *.xyz 受力轨迹，精准剔除因续跑导致的重复步 i 冗余帧并独立导出为 *-restart.xyz)")
     print("")
     print("【📊 CONV 模块 - 多维数据矩阵监控中心】")
     print("   - python cp2kflow.py conv                 : 基础弛豫收敛监控大表 (动态提取并实时解析最新单点/变胞优化的受力与位移格栅状态)")
