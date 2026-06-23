@@ -4,8 +4,10 @@ import optimization
 import neb
 import conv
 import aimd
+import restart  # 🌟 无缝并轨：引入全新的原地 Slurm 变量重启模块
 
 if __name__ == "__main__":
+    # 1. 规避无参数执行时的空流闪退，打印帮助菜单
     if len(sys.argv) < 2:
         print_help_menu()
         sys.exit(1)
@@ -13,6 +15,9 @@ if __name__ == "__main__":
     cmd_arg = sys.argv[1].lower()
     base_dir_arg = sys.argv[2] if len(sys.argv) > 2 else ("md" if cmd_arg in ['aimd1', 'aimd2'] else "neb")
     
+    # =========================================================================
+    # 🟢 核心命令路由控制枢纽
+    # =========================================================================
     if cmd_arg == 'cell':
         optimization.run_cell_opt_workflow()
     elif cmd_arg == 'geo_opt':
@@ -28,6 +33,12 @@ if __name__ == "__main__":
         aimd.run_aimd1_workflow(base_dir_arg)
     elif cmd_arg == 'aimd2':
         aimd.run_aimd2_workflow(base_dir_arg)
+        
+    elif cmd_arg == 'restart':
+        # 🌟 触发全新就地接力重启大闸
+        # 原地无损识别最新 .restart 文件，安全备份老日志，修改脚本 INPUT_FILE 指向并一键 sbatch
+        restart.run_restart_workflow()
+        
     elif cmd_arg == 'conv':
         sub_arg = sys.argv[2].lower() if len(sys.argv) > 2 else None
         if sub_arg in ['neb_energy', 'e']:
