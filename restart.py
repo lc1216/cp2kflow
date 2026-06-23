@@ -11,7 +11,6 @@ def run_restart_workflow():
     # 1. 自动化检索当前工作区内的 Slurm 算力提交母版脚本
     slurm_script_src = "cp2k_slurm.sh"
     if not os.path.exists(slurm_script_src):
-        # 如果找不到默认的 cp2k_slurm.sh，则扫描除 cp2k_restart.sh 以外的其他 .sh 脚本作为母版
         sh_files = [f for f in glob.glob("*.sh") if f != "cp2k_restart.sh"]
         if sh_files:
             slurm_script_src = sh_files[0]
@@ -19,24 +18,21 @@ def run_restart_workflow():
             print("❌ [错误] 当前目录下未检测到任何 Slurm 母版提交脚本 (*.sh)！")
             sys.exit(1)
 
-    # 刚性锁死衍生出的独立重启脚本名称
     slurm_script_target = "cp2k_restart.sh"
             
     # 2. 刚性搜寻最新的有效断点重启文件 (*.restart)
     restart_files = [f for f in glob.glob("*.restart") if ".bak" not in f.lower()]
     if not restart_files:
         print("❌ [错误] 未发掘到任何有效的 CP2K 断点重启文件 (*.restart)！")
-        print("   请确认上一次计算是否已经成功运行并输出了至少一帧 Checkpoint。")
         sys.exit(1)
         
-    # 按照文件最后修改时间降序排列，确保精准截取绝对最新的那一帧断点文件名
     latest_restart = sorted(restart_files, key=os.path.getmtime, reverse=True)[0]
     
     print(f" -> 检测到最新激活的断点文件   : {latest_restart}")
     print(f" -> 探测到 Slurm 母版脚本模板  : {slurm_script_src}")
     print(f" -> 目标将衍生并修改的重启脚本 : {slurm_script_target}")
     
-    # 3. 读取母版脚本内容，并动态解析出原有的 OUTPUT_FILE 命名规则
+    # 3. 读取母版脚本内容，并动态解析出合规的、非纯数字的 OUTPUT_FILE
     with open(slurm_script_src, 'r', encoding='utf-8', errors='ignore') as f:
         lines = f.readlines()
         
@@ -44,26 +40,30 @@ def run_restart_workflow():
     for line in lines:
         match_out = re.match(r'^\s*OUTPUT_FILE\s*=\s*["\']?([^"\']+)["\']?', line)
         if match_out:
-            current_out = match_out.group(1)
+            val = match_out.group(1)
+            base_name = os.path.splitext(os.path.basename(val))[0]
+            if not base_name.isdigit():
+                current_out = val
+                break
             
     if not current_out:
-        base_prefix = latest_restart.split('-')[0] if '-' in latest_restart else os.path.splitext(latest_restart)[0]
-        current_out = f"{base_prefix}.out"
+        out_files = glob.glob("*.out")
+        valid_outs = [f for f in out_files if not os.path.splitext(os.path.basename(f))[0].isdigit() and not f.endswith(".bak") and not f.endswith("-restart.out")]
+        if valid_outs:
+            current_out = sorted(valid_outs, key=os.path.getmtime, reverse=True)[0]
+        else:
+            current_out = "aimd.out"
 
-    if "_restart.out" in current_out.lower():
-        target_log = current_out
+    # 4. 安全归档与就地覆写：将合规的旧日志（如 aimd.out）重命名为 aimd.out.bak
+    if os.path.exists(current_out):
+        bak_name = f"{current_out}.bak"
+        if os.path.exists(bak_name):
+            os.remove(bak_name)
+        shutil.move(current_out, bak_name)
+        print(f" -> ⚖️  [非数字安全滤镜]: 纯数字任务日志（如 222.out/552.out）已被安全忽略保护")
+        print(f" -> 🔄 已将原有主日志 {current_out} 成功重命名归档为 : {bak_name}")
     else:
-        base_log_name = os.path.splitext(current_out)[0]
-        target_log = f"{base_log_name}_restart.out"
-        
-    # 4. 安全防护：原始的主日志原封不动。仅当存在历史 target_log 时进行时间戳备份
-    timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
-    if os.path.exists(target_log):
-        log_bak = f"{target_log}.bak_{timestamp}"
-        shutil.move(target_log, log_bak)
-        print(f" -> 检测到既往重启日志，已自动隔离归档 : {log_bak}")
-    else:
-        print(f" -> 原始主日志 {current_out} 保持原样，未做任何改动")
+        print(f" -> 💡 未发现既往主日志 {current_out}，新任务将直接全新写出")
         
     # 5. 核心语法解析：同时动态覆写新脚本中的 INPUT_FILE 和 OUTPUT_FILE 变量
     new_lines = []
@@ -73,15 +73,16 @@ def run_restart_workflow():
             line = f"{' ' * leading_spaces}INPUT_FILE=\"{latest_restart}\"\n"
         elif re.match(r'^\s*OUTPUT_FILE\s*=', line):
             leading_spaces = len(line) - len(line.lstrip())
-            line = f"{' ' * leading_spaces}OUTPUT_FILE=\"{target_log}\"\n"
-        new_lines.append(line)
+            line = f"{' ' * leading_spaces}OUTPUT_FILE=\"{current_out}\"\n"
+            new_lines.append(line)
+        else:
+            new_lines.append(line)
         
-    # 6. 将重组完成的控制流数据写入独立的 cp2k_restart.sh 目标脚本中
     with open(slurm_script_target, 'w', encoding='utf-8') as f:
         f.writelines(new_lines)
     print(f" 🎉 重启脚本自适应衍生成功 -> {slurm_script_target}")
-    print(f"    [输入自适应] INPUT_FILE=\"{latest_restart}\"")
-    print(f"    [输出自适应] OUTPUT_FILE=\"{target_log}\"")
+    print(f"    [输入锁定] INPUT_FILE=\"{latest_restart}\"")
+    print(f"    [输出锁定] OUTPUT_FILE=\"{current_out}\" (续跑数据将直连写入此文件)")
     
     print(f"\n 💡 脚本配置已全部就绪。请检查无误后，手动在终端输入下述命令提交接力任务：")
     print(f"    👉 sbatch {slurm_script_target}")
@@ -92,15 +93,12 @@ def run_pos_clean_workflow():
     """
     🧼 扩展模块一：基于特征识别与安全另存为机制的 POS 位置轨迹清洗引擎
     """
-    print("\n======================================================================================\n 🧼 CP2K 位置轨迹时空重叠清洗中心 (restart pos): 开始扫描冗余历史帧...\n======================================================================================")
-    
-    # 严格特征过滤：筛选文件名包含 "pos" 且以 ".xyz" 结尾的文件，排除处理生成的 -restart.xyz 文件
+    print("\n======================================================================================\n 🧼 CP2K 位置轨迹时空重叠清洗中心 (restart pos): 开始扫描冗冗历史帧...\n======================================================================================")
     xyz_files = [f for f in glob.glob("*.xyz") if "pos" in f.lower() and "-restart" not in f.lower()]
     if not xyz_files:
         print("❌ [提示] 当前工作区内未发现任何符合条件（文件名含 'pos'）的 *.xyz 位置轨迹数据文件，跳过清洗。")
         print("======================================================================================\n")
         return
-
     _execute_core_xyz_clean_stream(xyz_files, "位置")
 
 
@@ -109,21 +107,15 @@ def run_frc_clean_workflow():
     🧼 扩展模块二：基于特征识别与安全另存为机制的 FRC 受力轨迹清洗引擎
     """
     print("\n======================================================================================\n 🧼 CP2K 受力轨迹时空重叠清洗中心 (restart frc): 开始扫描冗余历史帧...\n======================================================================================")
-    
-    # 严格特征过滤：筛选文件名包含 "frc" 且以 ".xyz" 结尾的文件，排除处理生成的 -restart.xyz 文件
     xyz_files = [f for f in glob.glob("*.xyz") if "frc" in f.lower() and "-restart" not in f.lower()]
     if not xyz_files:
         print("❌ [提示] 当前工作区内未发现任何符合条件（文件名含 'frc'）的 *.xyz 受力轨迹数据文件，跳过清洗。")
         print("======================================================================================\n")
         return
-
     _execute_core_xyz_clean_stream(xyz_files, "受力")
 
 
 def _execute_core_xyz_clean_stream(xyz_files, label_text):
-    """
-    🎯 核心算法私有函数：执行原子数匹配分块与单向线性回溯截断清洗
-    """
     for xyz_file in xyz_files:
         base, ext = os.path.splitext(xyz_file)
         new_xyz_file = f"{base}-restart{ext}"
@@ -136,7 +128,6 @@ def _execute_core_xyz_clean_stream(xyz_files, label_text):
         idx = 0
         total_lines = len(lines)
         
-        # 1. 块解析器核心分块逻辑
         while idx < total_lines:
             if not lines[idx].strip():
                 idx += 1
@@ -154,7 +145,6 @@ def _execute_core_xyz_clean_stream(xyz_files, label_text):
             print(f"    ⚠️  文件 {xyz_file} 未能解析出合规的 XYZ 数据块。")
             continue
             
-        # 2. 线性回溯时间切片截断核心控制流
         clean_blocks = []
         duplicate_counter = 0
         
@@ -164,7 +154,6 @@ def _execute_core_xyz_clean_stream(xyz_files, label_text):
             
             if match:
                 current_i = int(match.group(1))
-                
                 first_occ_idx = -1
                 for cb_idx, cb in enumerate(clean_blocks):
                     cb_match = re.search(r'i\s*=\s*(\d+)', cb[1])
@@ -172,7 +161,6 @@ def _execute_core_xyz_clean_stream(xyz_files, label_text):
                         first_occ_idx = cb_idx
                         break
                 
-                # 斩断截取：只保留第一次出现该步数之前的数据，当前新步数（第二版高精续跑数据）直接接力续上
                 if first_occ_idx != -1:
                     removed_count = len(clean_blocks) - first_occ_idx
                     duplicate_counter += removed_count
@@ -182,7 +170,6 @@ def _execute_core_xyz_clean_stream(xyz_files, label_text):
             else:
                 clean_blocks.append(block)
                 
-        # 3. 安全另存为新文件，不触碰原历史文件
         with open(new_xyz_file, 'w', encoding='utf-8') as f:
             for block in clean_blocks:
                 f.writelines(block)
@@ -192,5 +179,357 @@ def _execute_core_xyz_clean_stream(xyz_files, label_text):
             print(f"    🚀 [成果对账]: 成功识别并清洗掉该轨道中 {duplicate_counter} 帧因续跑产生的重叠冗余步。")
         else:
             print(f"    干净 [GREEN]: 该轨迹步数序号 i 递增状态顺畅，未发现重叠帧。")
+            
+    print("======================================================================================\n")
+
+
+def run_cell_clean_workflow():
+    """
+    🧼 扩展模块三：基于一列步数检测与安全另存为机制的 CELL 晶胞轨迹清洗引擎
+    """
+    print("\n======================================================================================\n 🧼 CP2K 晶胞轨迹时空重叠清洗中心 (restart cell): 开始扫描冗余历史行...\n======================================================================================")
+    cell_files = [f for f in glob.glob("*.cell") if "-restart" not in f.lower()]
+    if not cell_files:
+        print("❌ [提示] 当前工作区内未发现任何符合条件的 *.cell 晶胞参数轨迹数据文件，跳过清洗。")
+        print("======================================================================================\n")
+        return
+
+    for cell_file in cell_files:
+        base, ext = os.path.splitext(cell_file)
+        new_cell_file = f"{base}-restart{ext}"
+        print(f" -> 正在解析原始晶胞轨迹文件: {cell_file} ...")
+        
+        with open(cell_file, 'r', encoding='utf-8', errors='ignore') as f:
+            lines = f.readlines()
+            
+        header_lines = []
+        parsed_data = []
+        duplicate_counter = 0
+        
+        for line in lines:
+            tokens = line.strip().split()
+            if not tokens: continue
+            try:
+                step_num = int(tokens[0])
+                first_occ_idx = -1
+                for idx, (s_num, _) in enumerate(parsed_data):
+                    if s_num == step_num:
+                        first_occ_idx = idx
+                        break
+                if first_occ_idx != -1:
+                    removed_count = len(parsed_data) - first_occ_idx
+                    duplicate_counter += removed_count
+                    parsed_data = parsed_data[:first_occ_idx]
+                    
+                parsed_data.append((step_num, line))
+            except ValueError:
+                header_lines.append(line)
+                
+        with open(new_cell_file, 'w', encoding='utf-8') as f:
+            f.writelines(header_lines)
+            for _, line_content in parsed_data:
+                f.write(line_content)
+                
+        print(f"    ✅ 清洗完成！新晶胞参数文件已独立安全导出至: {new_cell_file}")
+        if duplicate_counter > 0:
+            print(f"    🚀 [成果对账]: 成功识别并剔除该晶格轨道中 {duplicate_counter} 行因续跑产生的重叠冗余步。")
+        else:
+            print(f"    干净 [GREEN]: 该晶胞参数轨迹步数序号递增状态顺畅，未发现重叠行。")
+            
+    print("======================================================================================\n")
+
+
+def run_ener_clean_workflow():
+    """
+    🧼 🌟 全新扩展模块五：基于首列步数检测与安全另存为机制的 ENER 热力学能量轨迹清洗引擎
+    """
+    print("\n======================================================================================\n 🧼 CP2K 能量轨迹时空重叠清洗中心 (restart ener): 开始扫描冗余历史行...\n======================================================================================")
+    
+    # 筛选当前目录下所有的 .ener 文件（排除处理生成的 -restart.ener 文件）
+    ener_files = [f for f in glob.glob("*.ener") if "-restart" not in f.lower()]
+    if not ener_files:
+        print("❌ [提示] 当前工作区内未发现任何符合条件的 *.ener 能量热力学轨迹数据文件，跳过清洗。")
+        print("======================================================================================\n")
+        return
+
+    for ener_file in ener_files:
+        base, ext = os.path.splitext(ener_file)
+        new_ener_file = f"{base}-restart{ext}"
+        print(f" -> 正在解析原始能量轨迹文件: {ener_file} ...")
+        
+        with open(ener_file, 'r', encoding='utf-8', errors='ignore') as f:
+            lines = f.readlines()
+            
+        header_lines = []
+        parsed_data = []  # 存放结构: [(step_num, line_content), ...]
+        duplicate_counter = 0
+        
+        for line in lines:
+            tokens = line.strip().split()
+            if not tokens:
+                continue
+            try:
+                # 刚性解析第一列 Step Nr. 步数标号
+                step_num = int(tokens[0])
+                
+                # 逆向搜寻当前能量数据流中是否已经存在相同的步数序号
+                first_occ_idx = -1
+                for idx, (s_num, _) in enumerate(parsed_data):
+                    if s_num == step_num:
+                        first_occ_idx = idx
+                        break
+                
+                # 🎯 能量斩断：如果发现步数产生重复，将两档重复步之间的行全部扔掉
+                if first_occ_idx != -1:
+                    removed_count = len(parsed_data) - first_occ_idx
+                    duplicate_counter += removed_count
+                    parsed_data = parsed_data[:first_occ_idx]
+                    
+                parsed_data.append((step_num, line))
+            except ValueError:
+                # 如果第一列以 # 开头或包含英文字母（如 # Step Nr.），则归入顶端表头挂起保护
+                header_lines.append(line)
+                
+        # 将无时空重叠、干干净净的热力学数据独立另存导出
+        with open(new_ener_file, 'w', encoding='utf-8') as f:
+            f.writelines(header_lines)
+            for _, line_content in parsed_data:
+                f.write(line_content)
+                
+        print(f"    ✅ 清洗完成！新热力学能量文件已独立安全导出至: {new_ener_file}")
+        if duplicate_counter > 0:
+            print(f"    🚀 [成果对账]: 成功识别并剔除该能量参数轨道中 {duplicate_counter} 行因续跑产生的重叠冗余步。")
+        else:
+            print(f"    干净 [GREEN]: 该能量热力学轨迹步数序号递增状态顺畅，未发现重叠行。")
+            
+    print("======================================================================================\n")
+
+
+def run_out_clean_workflow():
+    """
+    🧼 扩展模块四：基于首帧阶跃锚点对齐算法的 OUTPUT 文本主日志无缝拼接引擎
+    """
+    print("\n======================================================================================\n 🧼 CP2K 输出日志时空缝合中心 (restart out): 开始对齐拼接历史日志...\n======================================================================================")
+    
+    out_files = glob.glob("*.out")
+    valid_outs = []
+    for f in out_files:
+        base = os.path.splitext(os.path.basename(f))[0]
+        if not base.isdigit() and not f.endswith("-restart.out") and not f.endswith(".bak"):
+            valid_outs.append(f)
+            
+    if not valid_outs:
+        print("❌ [提示] 当前工作区内未发现任何合规（非纯数字）的 *.out 主日志数据文件，跳过拼接。")
+        print("======================================================================================\n")
+        return
+
+    for out_file in valid_outs:
+        bak_file = f"{out_file}.bak"
+        if not os.path.exists(bak_file):
+            print(f" ⚠️  未发掘到对应的历史备份日志 {bak_file}，无法建立双回路对账缝合，跳过。")
+            continue
+            
+        base_name = os.path.splitext(out_file)[0]
+        restart_out_file = f"{base_name}-restart.out"
+        
+        print(f" -> 正在建立时空缝合对账: {out_file} <══> {bak_file}")
+        
+        with open(out_file, 'r', encoding='utf-8', errors='ignore') as f:
+            out_lines = f.readlines()
+        with open(bak_file, 'r', encoding='utf-8', errors='ignore') as f:
+            bak_lines = f.readlines()
+            
+        first_step = None
+        out_split_idx = -1
+        for idx, line in enumerate(out_lines):
+            if "MD| Step number" in line:
+                match = re.search(r'MD\|\s*Step\s*number\s+(\d+)', line)
+                if match:
+                    first_step = int(match.group(1))
+                    out_split_idx = idx
+                    break
+                    
+        if first_step is None or out_split_idx == -1:
+            print(f"    ⚠️  新日志 {out_file} 中未发现任何 'MD| Step number' 物理迭代标记，无法建立锚点。")
+            continue
+            
+        print(f"    🎯 成功捕获续跑日志起始交伞步号 N = {first_step}")
+        
+        bak_split_idx = -1
+        for idx, line in enumerate(bak_lines):
+            if "MD| Step number" in line:
+                match = re.search(r'MD\|\s*Step\s*number\s+(\d+)', line)
+                if match and int(match.group(1)) == first_step:
+                    bak_split_idx = idx
+                    break
+                    
+        if bak_split_idx == -1:
+            print(f"    ⚠️  在历史备份日志 {bak_file} 中未检索到对应的步号 {first_step}，切片对齐失败。")
+            continue
+            
+        trimmed_bak = bak_lines[:bak_split_idx]
+        trimmed_out = out_lines[out_split_idx:]
+        
+        combined_lines = trimmed_bak + trimmed_out
+        with open(restart_out_file, 'w', encoding='utf-8') as f:
+            f.writelines(combined_lines)
+            
+        print(f"    ✅ 缝合大闸闭合成功！全新连续日志文件已独立安全导出至: {restart_out_file}")
+        print(f"    🚀 [接力对账成功]: 成功切除边界冗余，全量数据在 Step {first_step} 完成原子级合龙。")
+        
+    print("======================================================================================\n")
+
+
+# =========================================================================
+# 🤖 Orchestrator 智能诊断判定决策树（全面五合一并轨）
+# =========================================================================
+
+def _internal_xyz_has_duplicates(xyz_file):
+    if not os.path.exists(xyz_file): return False
+    with open(xyz_file, 'r', encoding='utf-8', errors='ignore') as f:
+        lines = f.readlines()
+    idx = 0
+    total_lines = len(lines)
+    seen_i = set()
+    while idx < total_lines:
+        if not lines[idx].strip():
+            idx += 1; continue
+        try:
+            num_atoms = int(lines[idx].strip())
+            block_len = 1 + 1 + num_atoms
+            if idx + block_len <= total_lines:
+                comment_line = lines[idx + 1]
+                match = re.search(r'i\s*=\s*(\d+)', comment_line)
+                if match:
+                    current_i = int(match.group(1))
+                    if current_i in seen_i: return True
+                    seen_i.add(current_i)
+            idx += block_len
+        except ValueError:
+            idx += 1
+    return False
+
+
+def _internal_cell_has_duplicates(cell_file):
+    if not os.path.exists(cell_file): return False
+    seen_steps = set()
+    with open(cell_file, 'r', encoding='utf-8', errors='ignore') as f:
+        for line in f:
+            tokens = line.strip().split()
+            if not tokens: continue
+            try:
+                step_num = int(tokens[0])
+                if step_num in seen_steps: return True
+                seen_steps.add(step_num)
+            except ValueError:
+                continue
+    return False
+
+
+def _internal_ener_has_duplicates(ener_file):
+    """静默探查探测器：解析判断能量热力学流中第一列 Step Nr. 是否存在回溯重叠"""
+    if not os.path.exists(ener_file): return False
+    seen_steps = set()
+    with open(ener_file, 'r', encoding='utf-8', errors='ignore') as f:
+        for line in f:
+            tokens = line.strip().split()
+            if not tokens: continue
+            try:
+                step_num = int(tokens[0])
+                if step_num in seen_steps: return True
+                seen_steps.add(step_num)
+            except ValueError:
+                continue
+    return False
+
+
+def _internal_out_can_stitch(out_file):
+    bak_file = f"{out_file}.bak"
+    if not os.path.exists(out_file) or not os.path.exists(bak_file): return False
+    with open(out_file, 'r', encoding='utf-8', errors='ignore') as f:
+        for line in f:
+            if "MD| Step number" in line:
+                match = re.search(r'MD\|\s*Step\s*number\s+(\d+)', line)
+                if match:
+                    first_step = int(match.group(1))
+                    with open(bak_file, 'r', encoding='utf-8', errors='ignore') as bf:
+                        for bline in bf:
+                            if "MD| Step number" in bline:
+                                bmatch = re.search(r'MD\|\s*Step\s*number\s+(\d+)', bline)
+                                if bmatch and int(bmatch.group(1)) == first_step: return True
+                    break
+    return False
+
+
+def run_md_clean_workflow():
+    """
+    🤖 全自动五合一管家一体化排查总指挥大闸
+    """
+    print("\n======================================================================================\n 🤖 AIMD 全自动化智能排查中心 (restart md): 正在一键扫描分析数据矩阵...\n======================================================================================")
+    
+    pos_files = [f for f in glob.glob("*.xyz") if "pos" in f.lower() and "-restart" not in f.lower()]
+    frc_files = [f for f in glob.glob("*.xyz") if "frc" in f.lower() and "-restart" not in f.lower()]
+    cell_files = [f for f in glob.glob("*.cell") if "-restart" not in f.lower()]
+    ener_files = [f for f in glob.glob("*.ener") if "-restart" not in f.lower()]
+    
+    out_files = glob.glob("*.out")
+    valid_outs = []
+    for f in out_files:
+        base = os.path.splitext(os.path.basename(f))[0]
+        if not base.isdigit() and not f.endswith("-restart.out") and not f.endswith(".bak"):
+            valid_outs.append(f)
+            
+    execute_pos = False
+    execute_frc = False
+    execute_cell = False
+    execute_ener = False
+    execute_out = False
+    
+    print(" 🔍 [第一阶段：全域资产扫描与重叠度体检]")
+    
+    # 判定 1：POS
+    for pf in pos_files:
+        if _internal_xyz_has_duplicates(pf):
+            execute_pos = True
+            print(f"   -> [⚠️ 发现重叠] 探测到位置轨迹 {pf} 内部存在时空重叠帧。")
+    if not pos_files: print("   -> [无动作] 未检测到符合过滤条件的 *.xyz 位置轨迹文件。")
+        
+    # 判定 2：FRC
+    for ff in frc_files:
+        if _internal_xyz_has_duplicates(ff):
+            execute_frc = True
+            print(f"   -> [⚠️ 发现重叠] 探测到受力轨迹 {ff} 内部存在时空重叠帧。")
+    if not frc_files: print("   -> [无动作] 未检测到符合过滤条件的 *.xyz 受力轨迹文件。")
+        
+    # 判定 3：CELL
+    for cf in cell_files:
+        if _internal_cell_has_duplicates(cf):
+            execute_cell = True
+            print(f"   -> [⚠️ 发现重叠] 探测到晶胞轨迹 {cf} 中第一列 Step 存在回溯重叠行。")
+    if not cell_files: print("   -> [无动作] 未检测到符合过滤条件的 *.cell 晶胞轨迹文件。")
+        
+    # 判定 4：ENER
+    for ef in ener_files:
+        if _internal_ener_has_duplicates(ef):
+            execute_ener = True
+            print(f"   -> [⚠️ 发现重叠] 探测到能量轨迹 {ef} 中第一列 Step Nr. 存在回溯重叠行。")
+    if not ener_files: print("   -> [无动作] 未检测到符合过滤条件的 *.ener 能量热力学轨迹文件。")
+        
+    # 判定 5：OUT
+    for of in valid_outs:
+        if _internal_out_can_stitch(of):
+            execute_out = True
+            print(f"   -> [⚠️ 发现断层] 探测到输出日志 {of} 及其备份具备合龙拼接对齐锚点。")
+    if not valid_outs: print("   -> [无动作] 未检测到符合过滤条件的非纯数字主日志 *.out 文件。")
+        
+    print("\n 🚀 [第二阶段：流控制决策树分流集群打击]")
+    if not (execute_pos or execute_frc or execute_cell or execute_ener or execute_out):
+        print("   🎉 [完美状态] 经深度诊断：当前目录下所有变胞/受力/位置/能量数据块均处于健康递增态，无需清洗！")
+    else:
+        if execute_pos: run_pos_clean_workflow()
+        if execute_frc: run_frc_clean_workflow()
+        if execute_cell: run_cell_clean_workflow()
+        if execute_ener: run_ener_clean_workflow()
+        if execute_out: run_out_clean_workflow()
             
     print("======================================================================================\n")

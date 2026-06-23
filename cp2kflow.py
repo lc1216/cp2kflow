@@ -34,13 +34,22 @@ if __name__ == "__main__":
         aimd.run_aimd2_workflow(base_dir_arg)
         
     elif cmd_arg == 'restart':
-        # 🌟 核心双重载路由：深度解析 'pos' 与 'frc' 特征清洗标志
+        # 🌟 核心路由扩展：解析 'pos', 'frc', 'cell', 'ener', 'out', 'md' 特征标志
         if len(sys.argv) > 2:
             sub_flag = sys.argv[2].lower()
             if sub_flag == 'pos':
                 restart.run_pos_clean_workflow()
             elif sub_flag == 'frc':
                 restart.run_frc_clean_workflow()
+            elif sub_flag == 'cell':
+                restart.run_cell_clean_workflow()
+            elif sub_flag == 'ener':
+                # 触发全新并轨的能量参数清洗流
+                restart.run_ener_clean_workflow()
+            elif sub_flag == 'out':
+                restart.run_out_clean_workflow()
+            elif sub_flag == 'md':
+                restart.run_md_clean_workflow()
             else:
                 print_help_menu()
                 sys.exit(1)
