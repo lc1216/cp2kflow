@@ -2,6 +2,7 @@ import os
 import sys
 import glob
 import subprocess
+import re
 from common import ase_read, ase_write, parse_last_frame
 
 def run_cell_opt_workflow():
@@ -82,6 +83,54 @@ def run_cell_opt_workflow():
     else:
         calculated_multiplicity = 1
 
+    # 精度门禁大闸交互控制面板
+    print("\n--------------------------------------------------------------")
+    print(" 🛠️  [高精精度大闸配置面板] 为 cell_opt 注入高阶控制流控制线:")
+    print("--------------------------------------------------------------")
+    max_iter_input = input("  -> 请输入变胞优化最大几何迭代步数 MAX_ITER     [直接回车默认 200]: ").strip() or "200"
+    
+    # 🌟 核心交互一：前端改用 eV 交互，后端自动除以 27.2114 转换为 Hartree 注入脚本
+    eps_scf_ev_raw = input("  -> 请输入电子自洽步收敛判定精度 EPS_SCF (单位: eV) [直接回车默认 1.0E-5]: ").strip() or "1.0E-5"
+    try:
+        eps_scf_ev = float(eps_scf_ev_raw)
+    except ValueError:
+        print("     ⚠️  输入格式有误，自动退化至系统推荐默认值: 1.0E-5 eV")
+        eps_scf_ev = 1.0e-5
+    
+    eps_scf_hartree = eps_scf_ev / 27.2114
+    eps_scf_input = f"{eps_scf_hartree:.2E}"
+    print(f"     ➔ [单位转换对账]: {eps_scf_ev_raw} eV ──自动换装──> {eps_scf_input} Hartree")
+    
+    # 🌟 核心交互二：紧跟在 SCF 精度后面的迭代步数控制大闸，默认 500
+    max_scf_input  = input("  -> 请输入电子自洽最大迭代步数 MAX_SCF         [直接回车默认 500]: ").strip() or "500"
+    
+    print("  -> 请选择电子步自洽求解算法控制策略:")
+    print("     [1] 稳健高级 OT (轨道变换器-适用于绝缘体/宽带隙半导体/部分磁性绝热体系)")
+    print("     [2] 显式对角化 + 费米金属 Smear 调校 (适用于纯金属/窄带隙导体/金属间化合物)")
+    scf_algo_choice = input("     请输入选项序号 (1/2, 默认1): ").strip() or "1"
+    
+    print("\n  -> 请配置变胞几何优化的收敛标准矩阵（&CELL_OPT）:")
+    print("     💡 可输入具体期望的残余力收敛卡点线（如 0.05 或 0.03，单位: eV/Å），系统自动换算 4 项精密门禁。")
+    conv_input = input("  -> 请输入选择/数值 [直接回车默认 0.05]: ").strip().lower()
+
+    if conv_input == 'n':
+        max_force = input("     -> 请输入最大残余受力 MAX_FORCE    (建议 1.0E-3): ").strip() or "1.0E-3"
+        rms_force = input("     -> 请输入均方根残余受力 RMS_FORCE  (建议 6.5E-4): ").strip() or "6.5E-4"
+        max_dr    = input("     -> 请输入最大坐标位移 MAX_DR       (建议 4.4E-4): ").strip() or "4.4E-4"
+        rms_dr    = input("     -> 请输入均方根坐标位移 RMS_DR     (建议 2.2E-4): ").strip() or "2.2E-4"
+    else:
+        target_ev = 0.05
+        if conv_input:
+            try: target_ev = float(conv_input)
+            except ValueError: target_ev = 0.05
+        
+        if abs(target_ev - 0.05) < 1e-5:
+            max_force, rms_force, max_dr, rms_dr = "1.0E-3", "6.5E-4", "4.4E-4", "2.2E-4"
+        else:
+            max_force_val = target_ev / 51.422067
+            max_force, rms_force = f"{max_force_val:.2E}", f"{(max_force_val / 1.5):.2E}"
+            max_dr, rms_dr = f"{(max_force_val / 2.25):.2E}", f"{(max_force_val / 4.5):.2E}"
+
     print("\n[📢 管道启动] 正在调用绝对路径加载 POSCAR 并推入 Multiwfn 控制管线...")
     commands = [poscar_abs_path, "cp2k", cell_opt_inp_abs_path, "-1", "4", "0", "q"]
     input_stream = "\n".join(commands) + "\n"
@@ -95,13 +144,81 @@ def run_cell_opt_workflow():
         
     with open(cell_opt_inp_abs_path, 'r', encoding='utf-8') as f: geo_lines = f.readlines()
     
-    final_geo_lines = []; current_kind = None; idx = 0
+    final_geo_lines = []
+    current_kind = None
+    skip_scf_block = False
+    skip_cell_opt_block = False
+    idx = 0
+    
     while idx < len(geo_lines):
-        line = geo_lines[idx]; cleaned = line.strip().upper()
+        line = geo_lines[idx]
+        cleaned = line.strip().upper()
+        
+        if cleaned.startswith("&FORCE_EVAL") and not cleaned.startswith("&END"):
+            final_geo_lines.append(line)
+            final_geo_lines.append("  STRESS_TENSOR ANALYTICAL\n")
+            idx += 1; continue
+            
         if cleaned.startswith('&STRESS_TENSOR'):
             while idx < len(geo_lines) and not geo_lines[idx].strip().upper().startswith('&END STRESS_TENSOR'): idx += 1
             idx += 1; continue
         if 'STRESS_TENSOR' in cleaned: idx += 1; continue
+        
+        if cleaned.startswith("&SCF") and not cleaned.startswith("&END"):
+            skip_scf_block = True
+            if scf_algo_choice == "2":  # 显式对角化 + 金属 Smear 防线
+                final_geo_lines.append("    &SCF\n")
+                final_geo_lines.append("      &OT OFF\n      &END OT\n")
+                final_geo_lines.append("      SCF_GUESS ATOMIC\n")
+                final_geo_lines.append(f"      EPS_SCF  {eps_scf_input}\n")
+                final_geo_lines.append(f"      MAX_SCF  {max_scf_input}\n")  # 🎯 注入动态设置
+                final_geo_lines.append("      ADDED_MOS 200\n")
+                final_geo_lines.append("      &SMEAR ON\n")
+                final_geo_lines.append("        METHOD FERMI_DIRAC\n")
+                final_geo_lines.append("        ELECTRONIC_TEMPERATURE [K] 800\n")
+                final_geo_lines.append("      &END SMEAR\n")
+                final_geo_lines.append("      &MIXING\n")
+                final_geo_lines.append("        METHOD BROYDEN_MIXING\n")
+                final_geo_lines.append("        ALPHA 0.03\n")
+                final_geo_lines.append("        NBROYDEN 8\n")
+                final_geo_lines.append("      &END MIXING\n")
+                final_geo_lines.append("    &END SCF\n")
+            else:  # 黄金稳健常规 OT DIIS 大循环
+                final_geo_lines.append("    &SCF\n")
+                final_geo_lines.append("      SCF_GUESS ATOMIC\n")
+                final_geo_lines.append(f"      MAX_SCF {max_scf_input}\n")    # 🎯 注入动态设置
+                final_geo_lines.append(f"      EPS_SCF {eps_scf_input}\n")
+                final_geo_lines.append("      &OT ON\n")
+                final_geo_lines.append("        MINIMIZER DIIS\n")
+                final_geo_lines.append("        PRECONDITIONER FULL_SINGLE_INVERSE\n")
+                final_geo_lines.append("      &END OT\n")
+                final_geo_lines.append("      &OUTER_SCF\n")
+                final_geo_lines.append("        MAX_SCF 10\n")
+                final_geo_lines.append(f"        EPS_SCF {eps_scf_input}\n")
+                final_geo_lines.append("      &END OUTER_SCF\n")
+                final_geo_lines.append("    &END SCF\n")
+            idx += 1; continue
+            
+        if skip_scf_block:
+            if cleaned.startswith("&END SCF"): skip_scf_block = False
+            idx += 1; continue
+            
+        if cleaned.startswith("&CELL_OPT") and not cleaned.startswith("&END"):
+            skip_cell_opt_block = True
+            final_geo_lines.append("  &CELL_OPT\n")
+            final_geo_lines.append(f"    MAX_ITER {max_iter_input}\n")
+            final_geo_lines.append("    OPTIMIZER BFGS\n")
+            final_geo_lines.append(f"    MAX_DR {max_dr}\n")
+            final_geo_lines.append(f"    RMS_DR {rms_dr}\n")
+            final_geo_lines.append(f"    MAX_FORCE {max_force}\n")
+            final_geo_lines.append(f"    RMS_FORCE {rms_force}\n")
+            final_geo_lines.append("  &END CELL_OPT\n")
+            idx += 1; continue
+            
+        if skip_cell_opt_block:
+            if cleaned.startswith("&END CELL_OPT"): skip_cell_opt_block = False
+            idx += 1; continue
+
         if cleaned.startswith("&KIND"):
             parts = cleaned.split()
             if len(parts) > 1: current_kind = parts[1].upper()
@@ -134,15 +251,16 @@ def run_cell_opt_workflow():
             idx += 1; continue
         if cleaned.startswith("UKS"):
             idx += 1; continue
+            
         final_geo_lines.append(line)
         idx += 1
         
     with open(cell_opt_inp_abs_path, 'w', encoding='utf-8') as f: f.writelines(final_geo_lines)
-    print("\n" + "="*50 + f"\n🎉 全胞变胞晶格优化配置重组成功！\n -> 完全体脚本路径 : {cell_opt_inp_abs_path}\n" + "="*50)
+    print("\n" + "="*50 + f"\n🎉 全胞变胞晶格优化配置重组成功！\n -> 完全体高精脚本路径 : {cell_opt_inp_abs_path}\n" + "="*50)
 
 def run_geo_opt_workflow():
     print("\n==================================================")
-    print("     工作流 4 (geo_opt): POSCAR 生成与 1对1 精准置换    ")
+    print("     工作流 4 (geo_opt): POSCAR 生成与 1对1精准置换    ")
     print("==================================================")
     optimized_atoms = parse_last_frame(".")
     if optimized_atoms is None: sys.exit(1)
