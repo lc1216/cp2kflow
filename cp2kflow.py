@@ -4,7 +4,8 @@ import optimization
 import neb
 import conv
 import aimd
-import restart  # 刚性并轨：引入原地接力重启模块
+import restart  # 原地接力重启模块
+import convert  # 逆向格式转换模块
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
@@ -34,7 +35,6 @@ if __name__ == "__main__":
         aimd.run_aimd2_workflow(base_dir_arg)
         
     elif cmd_arg == 'restart':
-        # 🌟 核心路由扩展：解析 'pos', 'frc', 'cell', 'ener', 'out', 'md' 特征标志
         if len(sys.argv) > 2:
             sub_flag = sys.argv[2].lower()
             if sub_flag == 'pos':
@@ -44,7 +44,6 @@ if __name__ == "__main__":
             elif sub_flag == 'cell':
                 restart.run_cell_clean_workflow()
             elif sub_flag == 'ener':
-                # 触发全新并轨的能量参数清洗流
                 restart.run_ener_clean_workflow()
             elif sub_flag == 'out':
                 restart.run_out_clean_workflow()
@@ -55,6 +54,19 @@ if __name__ == "__main__":
                 sys.exit(1)
         else:
             restart.run_restart_workflow()
+            
+    elif cmd_arg == 'convert':
+        # 🌟 核心双重载路由：深度解析 'pdb' 特征子标志
+        if len(sys.argv) > 2:
+            sub_flag = sys.argv[2].lower()
+            if sub_flag == 'pdb':
+                convert.run_pdb_to_contcar_workflow()
+            else:
+                print_help_menu()
+                sys.exit(1)
+        else:
+            print_help_menu()
+            sys.exit(1)
         
     elif cmd_arg == 'conv':
         sub_arg = sys.argv[2].lower() if len(sys.argv) > 2 else None

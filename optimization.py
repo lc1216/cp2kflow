@@ -25,16 +25,17 @@ def run_cell_opt_workflow():
         element_counts[sym_up] = element_counts.get(sym_up, 0) + 1
     detected_elements = list(element_counts.keys())
     
+    # 🌟 核心升级：全面重塑 Hubbard U 默认黄金推荐矩阵，完美适配 CP2K 高斯局域基组特性
     transition_metals_master = {
-        "SC": {"MAG": 1.0, "U": 2.5}, "TI": {"MAG": 1.0, "U": 3.0}, "V":  {"MAG": 2.0, "U": 3.5},
-        "CR": {"MAG": 4.0, "U": 3.5}, "MN": {"MAG": 5.0, "U": 3.9}, "FE": {"MAG": 4.0, "U": 4.0},
-        "CO": {"MAG": 3.0, "U": 4.5}, "NI": {"MAG": 2.0, "U": 6.0}, "CU": {"MAG": 1.0, "U": 4.0},
-        "ZN": {"MAG": 0.0, "U": 0.0}, "Y":  {"MAG": 1.0, "U": 2.0}, "ZR": {"MAG": 2.0, "U": 2.5},
+        "SC": {"MAG": 1.0, "U": 1.5}, "TI": {"MAG": 1.0, "U": 2.0}, "V":  {"MAG": 2.0, "U": 2.0},
+        "CR": {"MAG": 4.0, "U": 2.5}, "MN": {"MAG": 5.0, "U": 3.0}, "FE": {"MAG": 4.0, "U": 3.0},
+        "CO": {"MAG": 3.0, "U": 3.3}, "NI": {"MAG": 2.0, "U": 3.5}, "CU": {"MAG": 1.0, "U": 3.0},
+        "ZN": {"MAG": 0.0, "U": 0.0}, "Y":  {"MAG": 1.0, "U": 1.5}, "ZR": {"MAG": 2.0, "U": 2.0},
         "NB": {"MAG": 3.0, "U": 1.5}, "MO": {"MAG": 3.0, "U": 0.0}, "TC": {"MAG": 5.0, "U": 1.0},
-        "RU": {"MAG": 4.0, "U": 2.0}, "RH": {"MAG": 3.0, "U": 2.5}, "PD": {"MAG": 0.0, "U": 0.0},
-        "AG": {"MAG": 1.0, "U": 1.5}, "CD": {"MAG": 0.0, "U": 0.0}, "LU": {"MAG": 0.0, "U": 0.0},
-        "HF": {"MAG": 2.0, "U": 2.0}, "TA": {"MAG": 3.0, "U": 2.0}, "W":  {"MAG": 4.0, "U": 0.0},
-        "RE": {"MAG": 5.0, "U": 1.5}, "OS": {"MAG": 4.0, "U": 2.0}, "IR": {"MAG": 3.0, "U": 3.0},
+        "RU": {"MAG": 4.0, "U": 1.5}, "RH": {"MAG": 3.0, "U": 2.0}, "PD": {"MAG": 0.0, "U": 0.0},
+        "AG": {"MAG": 1.0, "U": 1.0}, "CD": {"MAG": 0.0, "U": 0.0}, "LU": {"MAG": 0.0, "U": 0.0},
+        "HF": {"MAG": 2.0, "U": 1.5}, "TA": {"MAG": 3.0, "U": 1.5}, "W":  {"MAG": 4.0, "U": 0.0},
+        "RE": {"MAG": 5.0, "U": 1.0}, "OS": {"MAG": 4.0, "U": 1.5}, "IR": {"MAG": 3.0, "U": 2.0},
         "PT": {"MAG": 0.0, "U": 0.0}, "AU": {"MAG": 1.0, "U": 1.0}, "HG": {"MAG": 0.0, "U": 0.0}
     }
     
@@ -147,7 +148,7 @@ def run_cell_opt_workflow():
     with open(cell_opt_inp_abs_path, 'r', encoding='utf-8') as f: geo_lines = f.readlines()
     
     # =========================================================================
-    # 🧠 [核心增补防线]：电子自洽自适应自旋对账与奇偶校验大闸
+    # 🧠 自适应自旋对账与奇偶校验大闸
     # =========================================================================
     q_map = {}
     fallback_q = {
@@ -180,7 +181,6 @@ def run_cell_opt_workflow():
     print(f"  -> 全胞总价电子数 (Total Valence Electrons) = {total_valence_electrons}")
     print(f"  -> 初始拟定自旋多重度 (Initial MULTIPLICITY) = {calculated_multiplicity}")
     
-    # 物理防线判定：总价电子数与多重度之和必须为奇数（即同奇或同偶，以保持合法占有）
     if (total_valence_electrons + calculated_multiplicity) % 2 != 1:
         old_mult = calculated_multiplicity
         calculated_multiplicity += 1
