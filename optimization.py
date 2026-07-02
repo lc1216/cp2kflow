@@ -25,7 +25,7 @@ def run_cell_opt_workflow():
         element_counts[sym_up] = element_counts.get(sym_up, 0) + 1
     detected_elements = list(element_counts.keys())
     
-    # 🌟 核心重构：将 UZH / GTH 协议集交互大闸提至绝对第一步
+    # 伪势与基组协议集配置面板 (UZH / GTH)
     print("\n--------------------------------------------------------------")
     print(" 📄 伪势与基组协议集配置面板 (UZH / GTH):")
     print("     [1] 全新高精 UZH 协议集 (BASIS_MOLOPT_UZH & POTENTIAL_UZH - 推荐)")
@@ -42,7 +42,7 @@ def run_cell_opt_workflow():
         potential_file_path = "/home/user/conda3/cp2k-2025.1/data/POTENTIAL_UZH"
         print("     ➔ [协议集锁定]: 强力注入苏黎世大学 UZH 闭环高精矫正协议集库！")
         
-    # 适配 CP2K 高斯局域基组特性的中紧凑型黄金 U 推荐矩阵
+    # 适配 CP2K 高斯局域基组特性的中紧凑型黄金 U 推荐矩阵[cite: 5]
     transition_metals_master = {
         "SC": {"MAG": 1.0, "U": 1.5}, "TI": {"MAG": 1.0, "U": 2.0}, "V":  {"MAG": 2.0, "U": 2.0},
         "CR": {"MAG": 4.0, "U": 2.5}, "MN": {"MAG": 5.0, "U": 3.0}, "FE": {"MAG": 4.0, "U": 3.0},
@@ -140,7 +140,7 @@ def run_cell_opt_workflow():
         ot_opt_choice = input("        请输入子选项序号 (1/2, 默认1): ").strip() or "1"
         if ot_opt_choice == "2": 
             ot_minimizer = "CG"
-        print(f"     ➔ [模式锁死]: 已配置高级 OT 计算网络，MINIMIZER 设为 {ot_minimizer} (自动锁死 Gamma 采样)。")
+        print(f"     ➔ [模式锁死]: 已配置高级 OT 计算 network，MINIMIZER 设为 {ot_minimizer} (自动锁死 Gamma 采样)。")
         
     elif scf_algo_choice == "2":
         t_smear_input = input("     -> 请输入电子温度 ELECTRONIC_TEMPERATURE [K] [直接回车默认 580 (对应 0.05 eV)]: ").strip() or "580"
@@ -240,6 +240,7 @@ def run_cell_opt_workflow():
 
     final_geo_lines = []
     current_kind = None
+    current_q_suffix = ""  # 动态记录当前 Kinds 的价电子特征
     skip_scf_block = False
     skip_cell_opt_block = False
     skip_kpoints_block = False
@@ -330,8 +331,24 @@ def run_cell_opt_workflow():
         if cleaned.startswith("&KIND"):
             parts = cleaned.split()
             if len(parts) > 1: current_kind = parts[1].upper()
+            current_q_suffix = ""
             final_geo_lines.append(line)
             idx += 1; continue
+            
+        # 🌟 核心拦截重写线一：升级为单阶段独立非重叠清洗大闸，100% 杜绝二次重叠扩张[cite: 4, 5]
+        if current_kind and cleaned.startswith("BASIS_SET"):
+            match_q = re.search(r'-(q\d+)', cleaned, flags=re.IGNORECASE)
+            if match_q:
+                current_q_suffix = match_q.group(1).lower()
+            if protocol_choice == "1":
+                line = re.sub(r'MOLOPT-(?:SR-GTH|GTH|PBE-GTH)-(q\d+)', r'MOLOPT-PBE-GTH-\1', line, flags=re.IGNORECASE)
+                
+        # 🌟 核心拦截重写线二：将 POTENTIAL 的 GTH-PBE 转换为匹配的带价电子全称（如 GTH-PBE-q3），完成 UZH 库闭环[cite: 4]
+        if current_kind and cleaned.startswith("POTENTIAL"):
+            if protocol_choice == "1" and current_q_suffix:
+                if "GTH-PBE" in cleaned and current_q_suffix not in cleaned:
+                    line = re.sub(r'(GTH-PBE)', f'\\1-{current_q_suffix}', line, flags=re.IGNORECASE)
+                
         if current_kind and cleaned.startswith("&END KIND"):
             if consider_spin and current_kind in active_tm_configs:
                 cfg = active_tm_configs[current_kind]
@@ -340,6 +357,7 @@ def run_cell_opt_workflow():
                     final_geo_lines.append("      &DFT_PLUS_U\n        L 2\n")
                     final_geo_lines.append(f"        U_MINUS_J [eV] {cfg['U']}\n      &END DFT_PLUS_U\n")
             current_kind = None
+            current_q_suffix = ""
             final_geo_lines.append(line)
             idx += 1; continue
             
@@ -350,13 +368,13 @@ def run_cell_opt_workflow():
             final_geo_lines.append(f"    POTENTIAL_FILE_NAME  {potential_file_path}\n"); idx += 1; continue
             
         if cleaned.startswith("CUTOFF"):
-            final_geo_lines.append("    CUTOFF  500\n"); idx += 1; continue
+            final_geo_lines.append("    cutoff  500\n"); idx += 1; continue
         if cleaned.startswith("REL_CUTOFF"):
             final_geo_lines.append("    REL_CUTOFF  60\n"); idx += 1; continue
         if cleaned.startswith("CHARGE"):
             final_geo_lines.append("    CHARGE        0\n"); idx += 1; continue
             
-        # 倒格子空间 KPOINTS 精密并行线
+        # 倒格子空间 KPOINTS 精密分流编译线
         if cleaned.startswith("MULTIPLICITY"):
             final_geo_lines.append(f"    MULTIPLICITY  {calculated_multiplicity}\n")
             final_geo_lines.append(f"    UKS {' .TRUE.' if consider_spin else ' .FALSE.'}\n")
