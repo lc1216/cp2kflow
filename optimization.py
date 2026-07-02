@@ -25,6 +25,23 @@ def run_cell_opt_workflow():
         element_counts[sym_up] = element_counts.get(sym_up, 0) + 1
     detected_elements = list(element_counts.keys())
     
+    # 🌟 核心重构：将 UZH / GTH 协议集交互大闸提至绝对第一步
+    print("\n--------------------------------------------------------------")
+    print(" 📄 伪势与基组协议集配置面板 (UZH / GTH):")
+    print("     [1] 全新高精 UZH 协议集 (BASIS_MOLOPT_UZH & POTENTIAL_UZH - 推荐)")
+    print("     [2] 传统经典 GTH 常规集 (BASIS_MOLOPT & POTENTIAL)")
+    print("--------------------------------------------------------------")
+    protocol_choice = input("1. 请选择协议集类型序号 [1/2, 默认1]: ").strip() or "1"
+    
+    if protocol_choice == "2":
+        basis_file_path = "/home/user/conda3/cp2k-2025.1/data/BASIS_MOLOPT"
+        potential_file_path = "/home/user/conda3/cp2k-2025.1/data/POTENTIAL"
+        print("     ➔ [协议集锁定]: 传统经典 GTH 常规基组与势函数库。")
+    else:
+        basis_file_path = "/home/user/conda3/cp2k-2025.1/data/BASIS_MOLOPT_UZH"
+        potential_file_path = "/home/user/conda3/cp2k-2025.1/data/POTENTIAL_UZH"
+        print("     ➔ [协议集锁定]: 强力注入苏黎世大学 UZH 闭环高精矫正协议集库！")
+        
     # 适配 CP2K 高斯局域基组特性的中紧凑型黄金 U 推荐矩阵
     transition_metals_master = {
         "SC": {"MAG": 1.0, "U": 1.5}, "TI": {"MAG": 1.0, "U": 2.0}, "V":  {"MAG": 2.0, "U": 2.0},
@@ -44,7 +61,7 @@ def run_cell_opt_workflow():
         if elem in transition_metals_master:
             active_tm_configs[elem] = transition_metals_master[elem].copy()
             
-    spin_choice = input("\n1. 是否考虑自旋极化 (UKS)? [y/n, 默认y]: ").strip().lower()
+    spin_choice = input("\n2. 是否考虑自旋极化 (UKS)? [y/n, 默认y]: ").strip().lower()
     consider_spin = False if spin_choice == 'n' else True
     
     if consider_spin and active_tm_configs:
@@ -56,7 +73,7 @@ def run_cell_opt_workflow():
             print(f"  {elem:<5} | {active_tm_configs[elem]['MAG']:<26} | {active_tm_configs[elem]['U']:<22}")
         print("--------------------------------------------------------------")
         
-        use_default = input("2. 是否直接沿用上述默认的 Hubbard U 与磁矩配置? [y/n, 默认y]: ").strip().lower()
+        use_default = input("3. 是否直接沿用上述默认的 Hubbard U 与磁矩配置? [y/n, 默认y]: ").strip().lower()
         if use_default == 'n':
             print("\n[手动微调调校区] 请逐个配置数值（💡若直接按回车，将自动采用上述默认值）:")
             for elem in active_tm_configs:
@@ -106,7 +123,7 @@ def run_cell_opt_workflow():
     
     max_scf_input  = input("  -> 请输入电子自洽最大迭代步数 MAX_SCF         [直接回车默认 500]: ").strip() or "500"
     
-    print("  -> 请选择电子步自洽求解算法控制策略:")
+    print("\n  -> 请选择电子步自洽求解算法控制策略:")
     print("     [1] 稳健高级 OT (轨道变换器-适用于绝缘体/宽带隙半导体/部分磁性绝热体系)")
     print("     [2] 显式对角化 + 费米金属 Smear 调校 (适用于纯金属/窄带隙导体/金属间化合物)")
     scf_algo_choice = input("     请输入选项序号 (1/2, 默认1): ").strip() or "1"
@@ -116,9 +133,6 @@ def run_cell_opt_workflow():
     t_smear_input = "580"
     kpoints_input = ""
     
-    # =========================================================================
-    # 🟢 求解器分流控制台
-    # =========================================================================
     if scf_algo_choice == "1":
         print("     -> 请为高级 OT 轨道变换器配置加速求解器:")
         print("        [1] DIIS (传统外推加速-收敛极快，但极端几何形变步下易突发 Singular Matrix 风险)")
@@ -131,7 +145,6 @@ def run_cell_opt_workflow():
     elif scf_algo_choice == "2":
         t_smear_input = input("     -> 请输入电子温度 ELECTRONIC_TEMPERATURE [K] [直接回车默认 580 (对应 0.05 eV)]: ").strip() or "580"
         
-        # 🌟 格式解耦：唯有选择对角化（模式2）时，才激活并注入 VASPKIT 风格 K-Spacing/K-Points 空间格点大闸
         print("\n     -> [动量空间采样] 请配置 K-Points 网格矩阵策略:")
         k_spacing_raw = input("        请输入 K-Spacing 线性布点密度值 (单位: Angstrom^-1, 如 0.030，输入 0 切换手动) [默认 0]: ").strip() or "0"
         try:
@@ -330,10 +343,12 @@ def run_cell_opt_workflow():
             final_geo_lines.append(line)
             idx += 1; continue
             
+        # 动态注入用户选择的基组与势函数文件绝对路径协议
         if cleaned.startswith("BASIS_SET_FILE_NAME"):
-            final_geo_lines.append("    BASIS_SET_FILE_NAME  /home/user/conda3/cp2k-2025.1/data/BASIS_MOLOPT\n"); idx += 1; continue
+            final_geo_lines.append(f"    BASIS_SET_FILE_NAME  {basis_file_path}\n"); idx += 1; continue
         if cleaned.startswith("POTENTIAL_FILE_NAME"):
-            final_geo_lines.append("    POTENTIAL_FILE_NAME  /home/user/conda3/cp2k-2025.1/data/POTENTIAL\n"); idx += 1; continue
+            final_geo_lines.append(f"    POTENTIAL_FILE_NAME  {potential_file_path}\n"); idx += 1; continue
+            
         if cleaned.startswith("CUTOFF"):
             final_geo_lines.append("    CUTOFF  500\n"); idx += 1; continue
         if cleaned.startswith("REL_CUTOFF"):
