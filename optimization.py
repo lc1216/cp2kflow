@@ -89,7 +89,6 @@ def run_cell_opt_workflow():
     print("--------------------------------------------------------------")
     max_iter_input = input("  -> 请输入变胞优化最大几何迭代步数 MAX_ITER     [直接回车默认 200]: ").strip() or "200"
     
-    # 🌟 核心交互一：前端改用 eV 交互，后端自动除以 27.2114 转换为 Hartree 注入脚本
     eps_scf_ev_raw = input("  -> 请输入电子自洽步收敛判定精度 EPS_SCF (单位: eV) [直接回车默认 1.0E-5]: ").strip() or "1.0E-5"
     try:
         eps_scf_ev = float(eps_scf_ev_raw)
@@ -101,13 +100,16 @@ def run_cell_opt_workflow():
     eps_scf_input = f"{eps_scf_hartree:.2E}"
     print(f"     ➔ [单位转换对账]: {eps_scf_ev_raw} eV ──自动换装──> {eps_scf_input} Hartree")
     
-    # 🌟 核心交互二：紧跟在 SCF 精度后面的迭代步数控制大闸，默认 500
     max_scf_input  = input("  -> 请输入电子自洽最大迭代步数 MAX_SCF         [直接回车默认 500]: ").strip() or "500"
     
     print("  -> 请选择电子步自洽求解算法控制策略:")
     print("     [1] 稳健高级 OT (轨道变换器-适用于绝缘体/宽带隙半导体/部分磁性绝热体系)")
     print("     [2] 显式对角化 + 费米金属 Smear 调校 (适用于纯金属/窄带隙导体/金属间化合物)")
     scf_algo_choice = input("     请输入选项序号 (1/2, 默认1): ").strip() or "1"
+    
+    t_smear_input = "580"
+    if scf_algo_choice == "2":
+        t_smear_input = input("     -> 请输入电子温度 ELECTRONIC_TEMPERATURE [K] [直接回车默认 580 (对应 0.05 eV)]: ").strip() or "580"
     
     print("\n  -> 请配置变胞几何优化的收敛标准矩阵（&CELL_OPT）:")
     print("     💡 可输入具体期望的残余力收敛卡点线（如 0.05 或 0.03，单位: eV/Å），系统自动换算 4 项精密门禁。")
@@ -144,6 +146,49 @@ def run_cell_opt_workflow():
         
     with open(cell_opt_inp_abs_path, 'r', encoding='utf-8') as f: geo_lines = f.readlines()
     
+    # =========================================================================
+    # 🧠 [核心增补防线]：电子自洽自适应自旋对账与奇偶校验大闸
+    # =========================================================================
+    q_map = {}
+    fallback_q = {
+        "H": 1, "LI": 3, "BE": 2, "B": 3, "C": 4, "N": 5, "O": 6, "F": 7,
+        "NA": 9, "MG": 2, "AL": 3, "SI": 4, "P": 5, "S": 6, "CL": 7,
+        "K": 9, "CA": 10, "SC": 11, "TI": 12, "V": 13, "CR": 14, "MN": 15, "FE": 16,
+        "CO": 17, "NI": 18, "CU": 11, "ZN": 12, "CS": 9, "MO": 14, "W": 14
+    }
+    
+    tmp_kind = None
+    for line in geo_lines:
+        cl = line.strip().upper()
+        if cl.startswith("&KIND"):
+            parts = cl.split()
+            if len(parts) > 1: tmp_kind = parts[1]
+        elif cl.startswith("&END KIND"):
+            tmp_kind = None
+        elif tmp_kind and "POTENTIAL" in cl:
+            match_q = re.search(r'-Q(\d+)', cl)
+            if match_q:
+                q_map[tmp_kind] = int(match_q.group(1))
+
+    for elem in detected_elements:
+        if elem not in q_map:
+            q_map[elem] = fallback_q.get(elem, 0)
+
+    total_valence_electrons = sum(q_map.get(elem, 0) * count for elem, count in element_counts.items())
+    
+    print("\n[📢 电子对账单] 正在核对全胞总价电子数的自旋奇偶契合度:")
+    print(f"  -> 全胞总价电子数 (Total Valence Electrons) = {total_valence_electrons}")
+    print(f"  -> 初始拟定自旋多重度 (Initial MULTIPLICITY) = {calculated_multiplicity}")
+    
+    # 物理防线判定：总价电子数与多重度之和必须为奇数（即同奇或同偶，以保持合法占有）
+    if (total_valence_electrons + calculated_multiplicity) % 2 != 1:
+        old_mult = calculated_multiplicity
+        calculated_multiplicity += 1
+        print(f"  ⚠️  [奇偶死锁触发] 检测到总价电子数与多重度奇偶性冲突（会导致 CP2K LSD Abort）！")
+        print(f"     🚀 脚本已自动执行量子修正：MULTIPLICITY 强行由 {old_mult} 调整为 ──> {calculated_multiplicity}")
+    else:
+        print(f"  🎉 [校验通过] 总价电子数与多重度奇偶性完全匹配，物理置信度 100%。")
+
     final_geo_lines = []
     current_kind = None
     skip_scf_block = False
@@ -171,11 +216,11 @@ def run_cell_opt_workflow():
                 final_geo_lines.append("      &OT OFF\n      &END OT\n")
                 final_geo_lines.append("      SCF_GUESS ATOMIC\n")
                 final_geo_lines.append(f"      EPS_SCF  {eps_scf_input}\n")
-                final_geo_lines.append(f"      MAX_SCF  {max_scf_input}\n")  # 🎯 注入动态设置
+                final_geo_lines.append(f"      MAX_SCF  {max_scf_input}\n")
                 final_geo_lines.append("      ADDED_MOS 200\n")
                 final_geo_lines.append("      &SMEAR ON\n")
                 final_geo_lines.append("        METHOD FERMI_DIRAC\n")
-                final_geo_lines.append("        ELECTRONIC_TEMPERATURE [K] 800\n")
+                final_geo_lines.append(f"        ELECTRONIC_TEMPERATURE [K] {t_smear_input}\n")
                 final_geo_lines.append("      &END SMEAR\n")
                 final_geo_lines.append("      &MIXING\n")
                 final_geo_lines.append("        METHOD BROYDEN_MIXING\n")
@@ -186,7 +231,7 @@ def run_cell_opt_workflow():
             else:  # 黄金稳健常规 OT DIIS 大循环
                 final_geo_lines.append("    &SCF\n")
                 final_geo_lines.append("      SCF_GUESS ATOMIC\n")
-                final_geo_lines.append(f"      MAX_SCF {max_scf_input}\n")    # 🎯 注入动态设置
+                final_geo_lines.append(f"      MAX_SCF {max_scf_input}\n")
                 final_geo_lines.append(f"      EPS_SCF {eps_scf_input}\n")
                 final_geo_lines.append("      &OT ON\n")
                 final_geo_lines.append("        MINIMIZER DIIS\n")
