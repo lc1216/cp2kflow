@@ -25,7 +25,7 @@ def run_cell_opt_workflow():
         element_counts[sym_up] = element_counts.get(sym_up, 0) + 1
     detected_elements = list(element_counts.keys())
     
-    # 🌟 核心升级：全面重塑 Hubbard U 默认黄金推荐矩阵，完美适配 CP2K 高斯局域基组特性
+    # 适配 CP2K 高斯局域基组特性的中紧凑型黄金 U 推荐矩阵
     transition_metals_master = {
         "SC": {"MAG": 1.0, "U": 1.5}, "TI": {"MAG": 1.0, "U": 2.0}, "V":  {"MAG": 2.0, "U": 2.0},
         "CR": {"MAG": 4.0, "U": 2.5}, "MN": {"MAG": 5.0, "U": 3.0}, "FE": {"MAG": 4.0, "U": 3.0},
@@ -90,6 +90,9 @@ def run_cell_opt_workflow():
     print("--------------------------------------------------------------")
     max_iter_input = input("  -> 请输入变胞优化最大几何迭代步数 MAX_ITER     [直接回车默认 200]: ").strip() or "200"
     
+    # 步长硬门禁（信任半径）
+    trust_radius_input = input("  -> 请输入离子步最大步长限制 TRUST_RADIUS (单位: Angstrom) [直接回车默认 0.1]: ").strip() or "0.1"
+    
     eps_scf_ev_raw = input("  -> 请输入电子自洽步收敛判定精度 EPS_SCF (单位: eV) [直接回车默认 1.0E-5]: ").strip() or "1.0E-5"
     try:
         eps_scf_ev = float(eps_scf_ev_raw)
@@ -108,9 +111,46 @@ def run_cell_opt_workflow():
     print("     [2] 显式对角化 + 费米金属 Smear 调校 (适用于纯金属/窄带隙导体/金属间化合物)")
     scf_algo_choice = input("     请输入选项序号 (1/2, 默认1): ").strip() or "1"
     
+    # 状态参量初始化
+    ot_minimizer = "DIIS"
     t_smear_input = "580"
-    if scf_algo_choice == "2":
+    kpoints_input = ""
+    
+    # =========================================================================
+    # 🟢 求解器分流控制台
+    # =========================================================================
+    if scf_algo_choice == "1":
+        print("     -> 请为高级 OT 轨道变换器配置加速求解器:")
+        print("        [1] DIIS (传统外推加速-收敛极快，但极端几何形变步下易突发 Singular Matrix 风险)")
+        print("        [2] CG   (共轭梯度法-数学上绝对免疫奇异矩阵死锁，适用于困难杂化步)")
+        ot_opt_choice = input("        请输入子选项序号 (1/2, 默认1): ").strip() or "1"
+        if ot_opt_choice == "2": 
+            ot_minimizer = "CG"
+        print(f"     ➔ [模式锁死]: 已配置高级 OT 计算网络，MINIMIZER 设为 {ot_minimizer} (自动锁死 Gamma 采样)。")
+        
+    elif scf_algo_choice == "2":
         t_smear_input = input("     -> 请输入电子温度 ELECTRONIC_TEMPERATURE [K] [直接回车默认 580 (对应 0.05 eV)]: ").strip() or "580"
+        
+        # 🌟 格式解耦：唯有选择对角化（模式2）时，才激活并注入 VASPKIT 风格 K-Spacing/K-Points 空间格点大闸
+        print("\n     -> [动量空间采样] 请配置 K-Points 网格矩阵策略:")
+        k_spacing_raw = input("        请输入 K-Spacing 线性布点密度值 (单位: Angstrom^-1, 如 0.030，输入 0 切换手动) [默认 0]: ").strip() or "0"
+        try:
+            k_spacing = float(k_spacing_raw)
+        except ValueError:
+            k_spacing = 0.0
+            
+        if k_spacing > 0:
+            a_len, b_len, c_len = optimized_atoms_for_elements.cell.lengths()
+            na = max(1, int(round(1.0 / (a_len * k_spacing))))
+            nb = max(1, int(round(1.0 / (b_len * k_spacing))))
+            nc = max(1, int(round(1.0 / (c_len * k_spacing))))
+            kpoints_input = f"{na} {nb} {nc}"
+            print(f"        ➔ 🚀 [VASPKIT 智能对账成功]:")
+            print(f"           当前基矢分量: a={a_len:.3f} Å, b={b_len:.3f} Å, c={c_len:.3f} Å")
+            print(f"           自动计算生成 K-Mesh 采样网格 ──> 【 {kpoints_input} 】")
+        else:
+            kpoints_manual = input("        请输入手动常规 K-Points 网格密度 (例如 2 2 2) [直接回车默认单 Gamma 点采样]: ").strip()
+            kpoints_input = kpoints_manual if kpoints_manual else ""
     
     print("\n  -> 请配置变胞几何优化的收敛标准矩阵（&CELL_OPT）:")
     print("     💡 可输入具体期望的残余力收敛卡点线（如 0.05 或 0.03，单位: eV/Å），系统自动换算 4 项精密门禁。")
@@ -147,9 +187,7 @@ def run_cell_opt_workflow():
         
     with open(cell_opt_inp_abs_path, 'r', encoding='utf-8') as f: geo_lines = f.readlines()
     
-    # =========================================================================
-    # 🧠 自适应自旋对账与奇偶校验大闸
-    # =========================================================================
+    # 自适应自旋对账与奇偶校验大闸
     q_map = {}
     fallback_q = {
         "H": 1, "LI": 3, "BE": 2, "B": 3, "C": 4, "N": 5, "O": 6, "F": 7,
@@ -168,12 +206,10 @@ def run_cell_opt_workflow():
             tmp_kind = None
         elif tmp_kind and "POTENTIAL" in cl:
             match_q = re.search(r'-Q(\d+)', cl)
-            if match_q:
-                q_map[tmp_kind] = int(match_q.group(1))
+            if match_q: q_map[tmp_kind] = int(match_q.group(1))
 
     for elem in detected_elements:
-        if elem not in q_map:
-            q_map[elem] = fallback_q.get(elem, 0)
+        if elem not in q_map: q_map[elem] = fallback_q.get(elem, 0)
 
     total_valence_electrons = sum(q_map.get(elem, 0) * count for elem, count in element_counts.items())
     
@@ -193,6 +229,7 @@ def run_cell_opt_workflow():
     current_kind = None
     skip_scf_block = False
     skip_cell_opt_block = False
+    skip_kpoints_block = False
     idx = 0
     
     while idx < len(geo_lines):
@@ -208,6 +245,14 @@ def run_cell_opt_workflow():
             while idx < len(geo_lines) and not geo_lines[idx].strip().upper().startswith('&END STRESS_TENSOR'): idx += 1
             idx += 1; continue
         if 'STRESS_TENSOR' in cleaned: idx += 1; continue
+        
+        # 静默格式化防线：拆除原始无约束旧 KPOINTS 残留块防止标签污染
+        if cleaned.startswith("&KPOINTS") and not cleaned.startswith("&END"):
+            skip_kpoints_block = True
+            idx += 1; continue
+        if skip_kpoints_block:
+            if cleaned.startswith("&END KPOINTS"): skip_kpoints_block = False
+            idx += 1; continue
         
         if cleaned.startswith("&SCF") and not cleaned.startswith("&END"):
             skip_scf_block = True
@@ -228,13 +273,15 @@ def run_cell_opt_workflow():
                 final_geo_lines.append("        NBROYDEN 8\n")
                 final_geo_lines.append("      &END MIXING\n")
                 final_geo_lines.append("    &END SCF\n")
-            else:  # 黄金稳健常规 OT DIIS 大循环
+            else:  # 黄金稳健常规 OT 大循环
                 final_geo_lines.append("    &SCF\n")
                 final_geo_lines.append("      SCF_GUESS ATOMIC\n")
                 final_geo_lines.append(f"      MAX_SCF {max_scf_input}\n")
                 final_geo_lines.append(f"      EPS_SCF {eps_scf_input}\n")
                 final_geo_lines.append("      &OT ON\n")
-                final_geo_lines.append("        MINIMIZER DIIS\n")
+                final_geo_lines.append(f"        MINIMIZER {ot_minimizer}\n") 
+                if ot_minimizer == "CG":
+                    final_geo_lines.append("        LINE_SEARCH  2PNT\n")
                 final_geo_lines.append("        PRECONDITIONER FULL_SINGLE_INVERSE\n")
                 final_geo_lines.append("      &END OT\n")
                 final_geo_lines.append("      &OUTER_SCF\n")
@@ -257,6 +304,9 @@ def run_cell_opt_workflow():
             final_geo_lines.append(f"    RMS_DR {rms_dr}\n")
             final_geo_lines.append(f"    MAX_FORCE {max_force}\n")
             final_geo_lines.append(f"    RMS_FORCE {rms_force}\n")
+            final_geo_lines.append("    &BFGS\n")
+            final_geo_lines.append(f"      TRUST_RADIUS {trust_radius_input}\n")
+            final_geo_lines.append("    &END BFGS\n")
             final_geo_lines.append("  &END CELL_OPT\n")
             idx += 1; continue
             
@@ -290,9 +340,15 @@ def run_cell_opt_workflow():
             final_geo_lines.append("    REL_CUTOFF  60\n"); idx += 1; continue
         if cleaned.startswith("CHARGE"):
             final_geo_lines.append("    CHARGE        0\n"); idx += 1; continue
+            
+        # 倒格子空间 KPOINTS 精密并行线
         if cleaned.startswith("MULTIPLICITY"):
             final_geo_lines.append(f"    MULTIPLICITY  {calculated_multiplicity}\n")
             final_geo_lines.append(f"    UKS {' .TRUE.' if consider_spin else ' .FALSE.'}\n")
+            if scf_algo_choice == "2" and kpoints_input:
+                final_geo_lines.append("    &KPOINTS\n")
+                final_geo_lines.append(f"      SCHEME MONKHORST-PACK {kpoints_input}\n")
+                final_geo_lines.append("    &END KPOINTS\n")
             idx += 1; continue
         if cleaned.startswith("UKS"):
             idx += 1; continue
