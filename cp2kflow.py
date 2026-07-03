@@ -6,6 +6,7 @@ import conv
 import aimd
 import restart  # 原地接力重启模块
 import convert  # 逆向格式转换模块
+import esc      # 高阶电子结构分析模块
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
@@ -22,13 +23,15 @@ if __name__ == "__main__":
         optimization.run_cell_opt_workflow()
     elif cmd_arg == 'geo_opt':
         optimization.run_geo_opt_workflow()
+    elif cmd_arg == 'dos':
+        esc.run_pdos_workflow()
     elif cmd_arg == 'neb1':
-        neb.run_neb1_workflow(base_dir_arg)   
+        neb.run_neb1_workflow(base_dir_arg)  
     elif cmd_arg == 'neb2':
         neb.run_neb2_workflow(base_dir_arg)
     elif cmd_arg == 'neb3':
         frame_arg = sys.argv[2] if len(sys.argv) > 2 else "-1"
-        neb.run_neb3_workflow(frame_arg)  
+        neb.run_neb3_workflow(frame_arg) 
     elif cmd_arg == 'aimd1':
         aimd.run_aimd1_workflow(base_dir_arg)
     elif cmd_arg == 'aimd2':
@@ -56,7 +59,6 @@ if __name__ == "__main__":
             restart.run_restart_workflow()
             
     elif cmd_arg == 'convert':
-        # 🌟 核心双重载路由：深度解析 'pdb' 特征子标志
         if len(sys.argv) > 2:
             sub_flag = sys.argv[2].lower()
             if sub_flag == 'pdb':
