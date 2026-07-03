@@ -42,7 +42,7 @@ def run_cell_opt_workflow():
         potential_file_path = "/home/user/conda3/cp2k-2025.1/data/POTENTIAL_UZH"
         print("     ➔ [协议集锁定]: 强力注入苏黎世大学 UZH 闭环高精矫正协议集库！")
         
-    # 适配 CP2K 高斯局域基组特性的中紧凑型黄金 U 推荐矩阵[cite: 5]
+    # 适配 CP2K 高斯局域基组特性的中紧凑型黄金 U 推荐矩阵
     transition_metals_master = {
         "SC": {"MAG": 1.0, "U": 1.5}, "TI": {"MAG": 1.0, "U": 2.0}, "V":  {"MAG": 2.0, "U": 2.0},
         "CR": {"MAG": 4.0, "U": 2.5}, "MN": {"MAG": 5.0, "U": 3.0}, "FE": {"MAG": 4.0, "U": 3.0},
@@ -131,7 +131,6 @@ def run_cell_opt_workflow():
     # 状态参量初始化
     ot_minimizer = "DIIS"
     t_smear_input = "580"
-    kpoints_input = ""
     
     if scf_algo_choice == "1":
         print("     -> 请为高级 OT 轨道变换器配置加速求解器:")
@@ -140,30 +139,11 @@ def run_cell_opt_workflow():
         ot_opt_choice = input("        请输入子选项序号 (1/2, 默认1): ").strip() or "1"
         if ot_opt_choice == "2": 
             ot_minimizer = "CG"
-        print(f"     ➔ [模式锁死]: 已配置高级 OT 计算 network，MINIMIZER 设为 {ot_minimizer} (自动锁死 Gamma 采样)。")
+        print(f"     ➔ [模式锁死]: 已配置高级 OT 计算 network，MINIMIZER 设为 {ot_minimizer} (锁死纯 Gamma 采样)。")
         
     elif scf_algo_choice == "2":
         t_smear_input = input("     -> 请输入电子温度 ELECTRONIC_TEMPERATURE [K] [直接回车默认 580 (对应 0.05 eV)]: ").strip() or "580"
-        
-        print("\n     -> [动量空间采样] 请配置 K-Points 网格矩阵策略:")
-        k_spacing_raw = input("        请输入 K-Spacing 线性布点密度值 (单位: Angstrom^-1, 如 0.030，输入 0 切换手动) [默认 0]: ").strip() or "0"
-        try:
-            k_spacing = float(k_spacing_raw)
-        except ValueError:
-            k_spacing = 0.0
-            
-        if k_spacing > 0:
-            a_len, b_len, c_len = optimized_atoms_for_elements.cell.lengths()
-            na = max(1, int(round(1.0 / (a_len * k_spacing))))
-            nb = max(1, int(round(1.0 / (b_len * k_spacing))))
-            nc = max(1, int(round(1.0 / (c_len * k_spacing))))
-            kpoints_input = f"{na} {nb} {nc}"
-            print(f"        ➔ 🚀 [VASPKIT 智能对账成功]:")
-            print(f"           当前基矢分量: a={a_len:.3f} Å, b={b_len:.3f} Å, c={c_len:.3f} Å")
-            print(f"           自动计算生成 K-Mesh 采样网格 ──> 【 {kpoints_input} 】")
-        else:
-            kpoints_manual = input("        请输入手动常规 K-Points 网格密度 (例如 2 2 2) [直接回车默认单 Gamma 点采样]: ").strip()
-            kpoints_input = kpoints_manual if kpoints_manual else ""
+        print(f"     ➔ [模式锁死]: 已配置显式对角化引擎 (锁死纯 Gamma 采样)。")
     
     print("\n  -> 请配置变胞几何优化的收敛标准矩阵（&CELL_OPT）:")
     print("     💡 可输入具体期望的残余力收敛卡点线（如 0.05 或 0.03，单位: eV/Å），系统自动换算 4 项精密门禁。")
@@ -184,8 +164,7 @@ def run_cell_opt_workflow():
             max_force, rms_force, max_dr, rms_dr = "1.0E-3", "6.5E-4", "4.4E-4", "2.2E-4"
         else:
             max_force_val = target_ev / 51.422067
-            max_force, rms_force = f"{max_force_val:.2E}", f"{(max_force_val / 1.5):.2E}"
-            max_dr, rms_dr = f"{(max_force_val / 2.25):.2E}", f"{(max_force_val / 4.5):.2E}"
+            max_force, rms_force, max_dr, rms_dr = f"{max_force_val:.2E}", f"{(max_force_val / 1.5):.2E}", f"{(max_force_val / 2.25):.2E}", f"{(max_force_val / 4.5):.2E}"
 
     print("\n[📢 管道启动] 正在调用绝对路径加载 POSCAR 并推入 Multiwfn 控制管线...")
     commands = [poscar_abs_path, "cp2k", cell_opt_inp_abs_path, "-1", "4", "0", "q"]
@@ -240,7 +219,7 @@ def run_cell_opt_workflow():
 
     final_geo_lines = []
     current_kind = None
-    current_q_suffix = ""  # 动态记录当前 Kinds 的价电子特征
+    current_q_suffix = ""
     skip_scf_block = False
     skip_cell_opt_block = False
     skip_kpoints_block = False
@@ -260,7 +239,7 @@ def run_cell_opt_workflow():
             idx += 1; continue
         if 'STRESS_TENSOR' in cleaned: idx += 1; continue
         
-        # 静默格式化防线：拆除原始无约束旧 KPOINTS 残留块防止标签污染
+        # 静默防线：强制剥离 Multiwfn 可能残留的任何 KPOINTS 块，确保纯 Gamma 计算
         if cleaned.startswith("&KPOINTS") and not cleaned.startswith("&END"):
             skip_kpoints_block = True
             idx += 1; continue
@@ -276,11 +255,13 @@ def run_cell_opt_workflow():
                 final_geo_lines.append("      SCF_GUESS ATOMIC\n")
                 final_geo_lines.append(f"      EPS_SCF  {eps_scf_input}\n")
                 final_geo_lines.append(f"      MAX_SCF  {max_scf_input}\n")
-                final_geo_lines.append("      ADDED_MOS 200\n")
+                # 纯 Gamma 阵列下完美兼容 -1，自动吃满上限轨道
+                final_geo_lines.append("      ADDED_MOS -1\n")
                 final_geo_lines.append("      &SMEAR ON\n")
                 final_geo_lines.append("        METHOD FERMI_DIRAC\n")
                 final_geo_lines.append(f"        ELECTRONIC_TEMPERATURE [K] {t_smear_input}\n")
                 final_geo_lines.append("      &END SMEAR\n")
+                # 纯 Gamma 下重获神级对角化混合器：BROYDEN_MIXING
                 final_geo_lines.append("      &MIXING\n")
                 final_geo_lines.append("        METHOD BROYDEN_MIXING\n")
                 final_geo_lines.append("        ALPHA 0.03\n")
@@ -335,7 +316,6 @@ def run_cell_opt_workflow():
             final_geo_lines.append(line)
             idx += 1; continue
             
-        # 🌟 核心拦截重写线一：升级为单阶段独立非重叠清洗大闸，100% 杜绝二次重叠扩张[cite: 4, 5]
         if current_kind and cleaned.startswith("BASIS_SET"):
             match_q = re.search(r'-(q\d+)', cleaned, flags=re.IGNORECASE)
             if match_q:
@@ -343,7 +323,6 @@ def run_cell_opt_workflow():
             if protocol_choice == "1":
                 line = re.sub(r'MOLOPT-(?:SR-GTH|GTH|PBE-GTH)-(q\d+)', r'MOLOPT-PBE-GTH-\1', line, flags=re.IGNORECASE)
                 
-        # 🌟 核心拦截重写线二：将 POTENTIAL 的 GTH-PBE 转换为匹配的带价电子全称（如 GTH-PBE-q3），完成 UZH 库闭环[cite: 4]
         if current_kind and cleaned.startswith("POTENTIAL"):
             if protocol_choice == "1" and current_q_suffix:
                 if "GTH-PBE" in cleaned and current_q_suffix not in cleaned:
@@ -361,7 +340,6 @@ def run_cell_opt_workflow():
             final_geo_lines.append(line)
             idx += 1; continue
             
-        # 动态注入用户选择的基组与势函数文件绝对路径协议
         if cleaned.startswith("BASIS_SET_FILE_NAME"):
             final_geo_lines.append(f"    BASIS_SET_FILE_NAME  {basis_file_path}\n"); idx += 1; continue
         if cleaned.startswith("POTENTIAL_FILE_NAME"):
@@ -374,15 +352,11 @@ def run_cell_opt_workflow():
         if cleaned.startswith("CHARGE"):
             final_geo_lines.append("    CHARGE        0\n"); idx += 1; continue
             
-        # 倒格子空间 KPOINTS 精密分流编译线
         if cleaned.startswith("MULTIPLICITY"):
             final_geo_lines.append(f"    MULTIPLICITY  {calculated_multiplicity}\n")
             final_geo_lines.append(f"    UKS {' .TRUE.' if consider_spin else ' .FALSE.'}\n")
-            if scf_algo_choice == "2" and kpoints_input:
-                final_geo_lines.append("    &KPOINTS\n")
-                final_geo_lines.append(f"      SCHEME MONKHORST-PACK {kpoints_input}\n")
-                final_geo_lines.append("    &END KPOINTS\n")
             idx += 1; continue
+            
         if cleaned.startswith("UKS"):
             idx += 1; continue
             
