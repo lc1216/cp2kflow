@@ -7,7 +7,7 @@ import glob
 
 def run_pdos_workflow():
     print("\n==================================================")
-    print("  🚀 工作流: 基于优化超胞的纯 Gamma 点 GW-PDOS 架构  ")
+    print("  🚀 工作流: 基于优化超胞的纯 Gamma 点 GW-DOS 架构  ")
     print("==================================================")
     
     cwd = os.getcwd()
@@ -22,133 +22,214 @@ def run_pdos_workflow():
         print("[错误] 当前工作流启动失败！目录下未检测到必备的 CONTCAR 或 POSCAR 结构底相！")
         sys.exit(1)
         
-    pdos_dir = os.path.join(cwd, "pdos")
-    if not os.path.exists(pdos_dir):
-        os.makedirs(pdos_dir)
-        print(f"  ➔ [空间拓荒]: 成功创建独立的电子结构工作夹: {pdos_dir}")
+    dos_dir = os.path.join(cwd, "dos")
+    if not os.path.exists(dos_dir):
+        os.makedirs(dos_dir)
+        print(f"  ➔ [空间拓荒]: 成功创建独立的电子结构工作夹: {dos_dir}")
         
-    target_poscar = os.path.join(pdos_dir, "POSCAR")
+    target_poscar = os.path.join(dos_dir, "POSCAR")
     shutil.copy(source_structure, target_poscar)
     
+    # 1. 初始化高精度自适应继承账本
+    basis_set_file = "/home/user/conda3/cp2k-2025.1/data/BASIS_MOLOPT_UZH"
+    potential_file = "/home/user/conda3/cp2k-2025.1/data/POTENTIAL_UZH"
+    charge_val = "0"
     mult_val = "1"
     uks_val = " .FALSE."
-    parent_inps = glob.glob(os.path.join(cwd, "*.inp"))
-    for inp in parent_inps:
-        if "cell_opt" in inp.lower() or "geo_opt" in inp.lower():
-            with open(inp, 'r', encoding='utf-8') as f:
-                content = f.read()
-                m_match = re.search(r'MULTIPLICITY\s+(\d+)', content, re.IGNORECASE)
-                u_match = re.search(r'UKS\s+(\.\w+\.)', content, re.IGNORECASE)
-                if m_match: mult_val = m_match.group(1)
-                if u_match: uks_val = u_match.group(1).upper()
-            break
-    print(f"  ➔ [量子账本对齐]: 成功从优化母版同步自旋设置: MULTIPLICITY={mult_val}, UKS={uks_val}")
+    cutoff_val = "500"
+    rel_cutoff_val = "60"
+    eps_scf_val = "1.0E-6"
+    eps_default_val = "1.0E-11"  # 🎯 新增：EPS_DEFAULT 默认初始化防线
+    kind_blocks = {}
 
-    os.chdir(pdos_dir)
-    commands = ["POSCAR", "cp2k", "pdos.inp", "0", "q"]
+    # 2. 挂载母版，精准提取纯净的物理特征数值（自动剥离尾部注释）
+    parent_inp = None
+    for f in glob.glob(os.path.join(cwd, "*.inp")):
+        if "cell_opt" in f.lower() or "geo_opt" in f.lower():
+            parent_inp = f
+            break
+    if not parent_inp:
+        inps = [f for f in glob.glob(os.path.join(cwd, "*.inp")) if "dos.inp" not in f]
+        if inps: parent_inp = inps[0]
+
+    if parent_inp:
+        print(f"  ➔ [参数继承]: 成功挂载上一级主控制流母版 {os.path.basename(parent_inp)}")
+        with open(parent_inp, 'r', encoding='utf-8') as f:
+            lines = f.readlines()
+            
+        in_kind = False
+        cur_kind_name = None
+        
+        for line in lines:
+            # 🎯 核心改进：先剔除 # 和 ! 后面的注释，防止切片抓错数据
+            clean_line = line.split('#')[0].split('!')[0].strip()
+            cl = clean_line.upper()
+            
+            if cl.startswith("BASIS_SET_FILE_NAME"):
+                basis_set_file = clean_line.split(None, 1)[1].strip()
+            elif cl.startswith("POTENTIAL_FILE_NAME"):
+                potential_file = clean_line.split(None, 1)[1].strip()
+            elif cl.startswith("CHARGE"):
+                charge_val = cl.split()[-1]
+            elif cl.startswith("MULTIPLICITY"):
+                mult_val = cl.split()[-1]
+            elif cl.startswith("UKS"):
+                uks_val = clean_line.split(None, 1)[1].strip()
+            elif cl.startswith("CUTOFF"):
+                cutoff_val = cl.split()[-1]
+            elif cl.startswith("REL_CUTOFF"):
+                rel_cutoff_val = cl.split()[-1]
+            elif cl.startswith("EPS_SCF"):
+                eps_scf_val = cl.split()[-1]
+            elif cl.startswith("EPS_DEFAULT"):
+                eps_default_val = cl.split()[-1]  # 🎯 核心变更：捕获母版的全域精度
+                
+            if cl.startswith("&KIND"):
+                in_kind = True
+                parts = cl.split()
+                cur_kind_name = parts[1] if len(parts) > 1 else "UNKNOWN"
+                kind_blocks[cur_kind_name] = []
+                continue
+            if in_kind:
+                if cl.startswith("&END KIND"):
+                    in_kind = False
+                    cur_kind_name = None
+                    continue
+                if cur_kind_name:
+                    kind_blocks[cur_kind_name].append(clean_line)
+        print("  🎉 [参数对账成功]: 母版物理参量及 KIND 磁性矩阵已成功解耦。")
+    else:
+        print("  ⚠️  [参数对账警报]: 未发现变胞母版，将启用系统标准安全默认值。")
+
+    # 3. 强行切入 dos 目录激活 Multiwfn 自动建模
+    os.chdir(dos_dir)
+    commands = ["POSCAR", "cp2k", "dos.inp", "0", "q"]
     input_stream = "\n".join(commands) + "\n"
     
     try:
-        subprocess.run(["Multiwfn"], input=input_stream, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        subprocess.run(["bash", "-ic", "Multiwfn"], input=input_stream, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except Exception as e:
         print(f"[错误] Multiwfn 倒格子建档管线突发爆裂: {str(e)}")
         os.chdir(cwd)
         sys.exit(1)
         
-    if not os.path.exists("pdos.inp"):
-        print("[错误] Multiwfn 未能成功就地写出目标控制流元文件 pdos.inp")
+    if not os.path.exists("dos.inp"):
+        print("[错误] Multiwfn 未能成功就地写出目标控制流元文件 dos.inp")
         os.chdir(cwd)
         sys.exit(1)
         
-    with open("pdos.inp", 'r', encoding='utf-8') as f:
-        lines = f.readlines()
+    # 4. 仅从 Multiwfn 导出的文件中提取纯几何结构数据
+    with open("dos.inp", 'r', encoding='utf-8') as f:
+        m_lines = f.readlines()
         
-    final_lines = []
-    idx = 0
-    skip_keywords = ["&SCF", "&XC", "&K_POINTS", "&KPOINTS", "&PRINT", "MULTIPLICITY", "UKS"]
-    current_kind = None
-    current_q_suffix = ""
+    cell_lines = []
+    coord_lines = []
+    in_cell = False
+    in_coord = False
     
-    while idx < len(lines):
-        line = lines[idx]
-        cleaned = line.strip().upper()
-        
-        if any(cleaned.startswith(kw) and not cleaned.startswith("&END") for kw in skip_keywords if kw.startswith("&")):
-            matched_kw = [kw for kw in skip_keywords if cleaned.startswith(kw)][0]
-            end_tag = f"&END {matched_kw.replace('&', '')}"
-            idx += 1
-            while idx < len(lines):
-                cur_cl = lines[idx].strip().upper()
-                if cur_cl.startswith(end_tag) or (matched_kw in ["&KPOINTS", "&K_POINTS"] and cur_cl.startswith("&END KPOINTS")):
-                    idx += 1
-                    break
-                idx += 1
+    for line in m_lines:
+        cl = line.strip().upper()
+        if cl.startswith("&CELL") and not cl.startswith("&END"):
+            in_cell = True
+            continue
+        if in_cell:
+            if cl.startswith("&END CELL"):
+                in_cell = False
+                continue
+            cell_lines.append(line.strip())
             continue
             
-        if any(cleaned.startswith(kw) for kw in ["MULTIPLICITY", "UKS"]):
-            idx += 1; continue
-            
-        if cleaned.startswith("BASIS_SET_FILE_NAME"):
-            final_lines.append("    BASIS_SET_FILE_NAME  /home/user/conda3/cp2k-2025.1/data/BASIS_MOLOPT_UZH\n")
-            idx += 1; continue
-        if cleaned.startswith("POTENTIAL_FILE_NAME"):
-            final_lines.append("    POTENTIAL_FILE_NAME  /home/user/conda3/cp2k-2025.1/data/POTENTIAL_UZH\n")
-            idx += 1; continue
-            
-        if cleaned.startswith("&KIND"):
-            parts = cleaned.split()
-            if len(parts) > 1: current_kind = parts[1].upper()
-            current_q_suffix = ""
-            
-        if current_kind and cleaned.startswith("BASIS_SET"):
-            match_q = re.search(r'-(q\d+)', cleaned, flags=re.IGNORECASE)
-            if match_q: current_q_suffix = match_q.group(1).lower()
-            line = re.sub(r'MOLOPT-(?:SR-GTH|GTH|PBE-GTH)-(q\d+)', r'MOLOPT-PBE-GTH-\1', line, flags=re.IGNORECASE)
-            
-        if current_kind and cleaned.startswith("POTENTIAL"):
-            if current_q_suffix and "GTH-PBE" in cleaned and current_q_suffix not in cleaned:
-                line = re.sub(r'(GTH-PBE)', f'\\1-{current_q_suffix}', line, flags=re.IGNORECASE)
-                
-        if cleaned.startswith("&END KIND"):
-            current_kind = None
-            current_q_suffix = ""
-            
-        if cleaned.startswith("&END DFT"):
-            final_lines.append(f"    MULTIPLICITY  {mult_val}\n")
-            final_lines.append(f"    UKS  {uks_val}\n")
-            final_lines.append("    &SCF\n")
-            final_lines.append("      MAX_SCF 500\n")
-            final_lines.append("      EPS_SCF 1.0E-6\n")
-            final_lines.append("      &OT ON\n")
-            final_lines.append("        MINIMIZER DIIS\n")
-            final_lines.append("        PRECONDITIONER FULL_SINGLE_INVERSE\n")
-            final_lines.append("      &END OT\n")
-            final_lines.append("    &END SCF\n")
-            final_lines.append("    &XC\n")
-            final_lines.append("      &XC_FUNCTIONAL PBE\n")
-            final_lines.append("      &END XC_FUNCTIONAL\n")
-            final_lines.append("      &WF_CORRELATION\n")
-            final_lines.append("        &RI_RPA\n")
-            final_lines.append("          QUADRATURE_POINTS 30\n")
-            final_lines.append("          &GW\n")
-            final_lines.append("            SELF_CONSISTENCY EV_GW0\n")
-            final_lines.append("          &END GW\n")
-            final_lines.append("        &END RI_RPA\n")
-            final_lines.append("      &END WF_CORRELATION\n")
-            final_lines.append("    &END XC\n")
-            final_lines.append("    &PRINT\n")
-            final_lines.append("      &PDOS\n")
-            final_lines.append("        APPEND F\n")
-            final_lines.append("        COMPONENTS T\n")
-            final_lines.append("        NLUMO 100\n")
-            final_lines.append("      &END PDOS\n")
-            final_lines.append("    &END PRINT\n")
-            
-        final_lines.append(line)
-        idx += 1
+        if cl.startswith("&COORD") and not cl.startswith("&END"):
+            in_coord = True
+            continue
+        if in_coord:
+            if cl.startswith("&END COORD"):
+                in_coord = False
+                continue
+            coord_lines.append(line.strip())
+            continue
+
+    # 5. 黄金顺序模板重组
+    final_lines = []
+    final_lines.append("&GLOBAL\n")
+    final_lines.append("  PROJECT dos\n")
+    final_lines.append("  RUN_TYPE ENERGY\n")
+    final_lines.append("  PRINT_LEVEL LOW\n")
+    final_lines.append("&END GLOBAL\n\n")
+    
+    final_lines.append("&FORCE_EVAL\n")
+    final_lines.append("  METHOD Quickstep\n\n")
+    
+    # &SUBSYS 拓扑结构置于上方
+    final_lines.append("  &SUBSYS\n")
+    final_lines.append("    &CELL\n")
+    for line in cell_lines:
+        final_lines.append(f"      {line}\n")
+    final_lines.append("    &END CELL\n\n")
+    
+    final_lines.append("    &COORD\n")
+    for line in coord_lines:
+        final_lines.append(f"      {line}\n")
+    final_lines.append("    &END COORD\n\n")
+    
+    # 完美注入格式化后的 KIND 磁性账本
+    for k_name, k_paras in kind_blocks.items():
+        final_lines.append(f"    &KIND {k_name}\n")
+        for para in k_paras:
+            final_lines.append(f"      {para}\n")
+        final_lines.append("    &END KIND\n\n")
         
-    with open("pdos.inp", 'w', encoding='utf-8') as f:
+    final_lines.append("  &END SUBSYS\n\n")
+    
+    # &DFT 电子步控制块沉底
+    final_lines.append("  &DFT\n")
+    final_lines.append(f"    BASIS_SET_FILE_NAME  {basis_set_file}\n")
+    final_lines.append(f"    POTENTIAL_FILE_NAME  {potential_file}\n")
+    final_lines.append(f"    CHARGE        {charge_val}\n")
+    final_lines.append(f"    MULTIPLICITY  {mult_val}\n")
+    final_lines.append(f"    UKS           {uks_val}\n")
+    final_lines.append(f"    EPS_DEFAULT   {eps_default_val}\n\n")  # 🎯 核心变更：完美继承母版全域精度
+    
+    final_lines.append("    &MGRID\n")
+    final_lines.append(f"      CUTOFF  {cutoff_val}\n")
+    final_lines.append(f"      REL_CUTOFF  {rel_cutoff_val}\n")
+    final_lines.append("    &END MGRID\n\n")
+    
+    final_lines.append("    &SCF\n")
+    final_lines.append("      MAX_SCF 500\n")
+    final_lines.append(f"      EPS_SCF {eps_scf_val}\n")
+    final_lines.append("      &OT ON\n")
+    final_lines.append("        MINIMIZER DIIS\n")
+    final_lines.append("        PRECONDITIONER FULL_SINGLE_INVERSE\n")
+    final_lines.append("      &END OT\n")
+    final_lines.append("    &END SCF\n\n")
+    
+    final_lines.append("    &XC\n")
+    final_lines.append("      &XC_FUNCTIONAL PBE\n")
+    final_lines.append("      &END XC_FUNCTIONAL\n")
+    final_lines.append("      &WF_CORRELATION\n")
+    final_lines.append("        &RI_RPA\n")
+    final_lines.append("          QUADRATURE_POINTS 30\n")
+    final_lines.append("          &GW\n")
+    final_lines.append("            SELF_CONSISTENCY EV_GW0\n")
+    final_lines.append("          &END GW\n")
+    final_lines.append("        &END RI_RPA\n")
+    final_lines.append("      &END WF_CORRELATION\n")
+    final_lines.append("    &END XC\n\n")
+    
+    final_lines.append("    &PRINT\n")
+    final_lines.append("      &PDOS\n")
+    final_lines.append("        APPEND F\n")
+    final_lines.append("        COMPONENTS T\n")
+    final_lines.append("        NLUMO 100\n")
+    final_lines.append("      &END PDOS\n")
+    final_lines.append("    &END PRINT\n")
+    final_lines.append("  &END DFT\n")
+    
+    final_lines.append("&END FORCE_EVAL\n")
+    
+    with open("dos.inp", 'w', encoding='utf-8') as f:
         f.writelines(final_lines)
         
     os.chdir(cwd)
-    print("\n" + "="*50 + "\n🎉 超胞纯 Gamma 点高级 GW-PDOS 专属控制流重组完毕！\n -> 目标脚本就地安全落盘 : pdos/pdos.inp\n" + "="*50)
+    print("\n" + "="*50 + "\n🎉 超胞纯 Gamma 点规范化继承版 GW-DOS 规整完毕！\n -> 完美缩位控制流安全落盘 : dos/dos.inp\n" + "="*50)
