@@ -39,12 +39,14 @@ def run_pdos_workflow():
         with open(slurm_dst, 'r', encoding='utf-8') as sf:
             s_content = sf.read()
             
-        s_content = re.sub(r'INPUT_FILE\s*=\s*["\'].*?["\']', 'INPUT_FILE="dos.inp"', s_content)
-        s_content = re.sub(r'OUTPUT_FILE\s*=\s*["\'].*?["\']', 'OUTPUT_FILE="dos.out"', s_content)
+        # 🌟 核心优化点：联动修改有效声明行，并追加对 SBATCH 作业名称的强行覆盖
+        s_content = re.sub(r'^\s*INPUT_FILE\s*=\s*["\'].*?["\']', 'INPUT_FILE="dos.inp"', s_content, flags=re.M)
+        s_content = re.sub(r'^\s*OUTPUT_FILE\s*=\s*["\'].*?["\']', 'OUTPUT_FILE="dos.out"', s_content, flags=re.M)
+        s_content = re.sub(r'^\s*#SBATCH\s+(-J|--job-name=)\s*\S+', '#SBATCH -J cp2k_dos', s_content, flags=re.M)
         
         with open(slurm_dst, 'w', encoding='utf-8') as sf:
             sf.write(s_content)
-        print("  🎉 [脚本对账成功]: 已将 cp2k_slurm.sh 的参数修正为 dos.inp / dos.out")
+        print("  🎉 [脚本对账成功]: 已将 cp2k_slurm.sh 的有效变量修正为 dos.inp / dos.out，作业名已重塑为 cp2k_dos")
     else:
         print("  ⚠️  [脚本同步提示]: 未在当前目录下发现 cp2k_slurm.sh，跳过同步修改流程")
 
@@ -231,7 +233,7 @@ def run_pdos_workflow():
     final_lines.append("        &RI_RPA\n")
     final_lines.append("          QUADRATURE_POINTS 30\n")
     final_lines.append("          &GW\n")
-    final_lines.append("            SELF_CONSISTENCY EVGW0\n")  # 🎯 核心修复点：去除下划线，完全适配 CP2K 底层枚举标记
+    final_lines.append("            SELF_CONSISTENCY EVGW0\n")
     final_lines.append("          &END GW\n")
     final_lines.append("        &END RI_RPA\n")
     final_lines.append("      &END WF_CORRELATION\n")
