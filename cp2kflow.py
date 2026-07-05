@@ -2,9 +2,10 @@ import sys
 from help_menu import print_help_menu
 from opt import cell_opt
 from opt import geo_opt
+from aimd import aimd1
+from aimd import aimd2
 import neb
 import conv
-import aimd
 import restart
 import convert
 import esc
@@ -27,16 +28,17 @@ if __name__ == "__main__":
     elif cmd_arg == 'dos':
         esc.run_pdos_workflow()
     elif cmd_arg == 'neb1':
-        neb.run_neb1_workflow(base_dir_arg)  
+        neb.run_neb1_workflow(base_dir_arg) 
     elif cmd_arg == 'neb2':
         neb.run_neb2_workflow(base_dir_arg)
     elif cmd_arg == 'neb3':
         frame_arg = sys.argv[2] if len(sys.argv) > 2 else "-1"
         neb.run_neb3_workflow(frame_arg) 
+        
     elif cmd_arg == 'aimd1':
-        aimd.run_aimd1_workflow(base_dir_arg)
+        aimd1.run_aimd1_workflow(base_dir_arg)
     elif cmd_arg == 'aimd2':
-        aimd.run_aimd2_workflow(base_dir_arg)
+        aimd2.run_aimd2_workflow(base_dir_arg)
         
     elif cmd_arg == 'restart':
         if len(sys.argv) > 2:
