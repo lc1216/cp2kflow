@@ -1,12 +1,13 @@
 import sys
 from help_menu import print_help_menu
-import optimization
+from opt import cell_opt
+from opt import geo_opt
 import neb
 import conv
 import aimd
-import restart  # 原地接力重启模块
-import convert  # 逆向格式转换模块
-import esc      # 高阶电子结构分析模块
+import restart
+import convert
+import esc
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
@@ -20,9 +21,9 @@ if __name__ == "__main__":
     # 🟢 核心命令路由控制枢纽
     # =========================================================================
     if cmd_arg == 'cell':
-        optimization.run_cell_opt_workflow()
-    elif cmd_arg == 'geo_opt':
-        optimization.run_geo_opt_workflow()
+        cell_opt.run_cell_opt_workflow()
+    elif cmd_arg == 'geo':
+        geo_opt.run_geo_opt_workflow()
     elif cmd_arg == 'dos':
         esc.run_pdos_workflow()
     elif cmd_arg == 'neb1':
@@ -63,6 +64,8 @@ if __name__ == "__main__":
             sub_flag = sys.argv[2].lower()
             if sub_flag == 'pdb':
                 convert.run_pdb_to_contcar_workflow()
+            elif sub_flag == 'pdb_xyz':
+                convert.run_pdb_to_cell_xyz_workflow()
             else:
                 print_help_menu()
                 sys.exit(1)

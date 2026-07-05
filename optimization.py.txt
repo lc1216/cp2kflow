@@ -368,61 +368,172 @@ def run_cell_opt_workflow():
 
 def run_geo_opt_workflow():
     print("\n==================================================")
-    print("     工作流 4 (geo_opt): POSCAR 生成与 1对1精准置换    ")
+    print("     工作流 4 (geo_opt): 基于 cell_opt 母版高精缝合    ")
     print("==================================================")
+    pwd = os.getcwd()
+    
+    # 1. 优先锁定最新的弛豫完结晶格结构
     optimized_atoms = parse_last_frame(".")
-    if optimized_atoms is None: sys.exit(1)
-    poscar_name = "POSCAR"; ase_write(poscar_name, optimized_atoms, format="vasp", direct=True)
+    if optimized_atoms is None:
+        if os.path.exists("CONTCAR"):
+            optimized_atoms = ase_read("CONTCAR")
+            print("  ➔ [结构锁定]: 成功读取最新的松弛态全量结构 CONTCAR")
+        elif os.path.exists("POSCAR"):
+            optimized_atoms = ase_read("POSCAR")
+            print("  ⚠️  [结构锁定]: 缺失 CONTCAR，自动拉取 POSCAR 作为基底")
+        else:
+            print("[错误] 未检测到任何弛豫完结的结构文件(轨迹/CONTCAR/POSCAR)！")
+            sys.exit(1)
+            
+    poscar_name = "POSCAR"
+    ase_write(poscar_name, optimized_atoms, format="vasp", direct=True)
+    poscar_abs_path = os.path.join(pwd, poscar_name)
+    geo_opt_inp_abs_path = os.path.join(pwd, "geo_opt.inp")
     
-    pwd = os.getcwd(); poscar_abs_path = os.path.join(pwd, poscar_name); geo_opt_inp_abs_path = os.path.join(pwd, "geo_opt.inp")
-    template_filename = [f for f in glob.glob("*.inp") if "geo_opt" not in f.lower() and "cell_opt" not in f.lower() and "neb" not in f.lower()][0]
+    # 2. 锁定变胞母版 cell_opt.inp 作为绝对继承基底
+    cell_opt_template = os.path.join(pwd, "cell_opt.inp")
+    if not os.path.exists(cell_opt_template):
+        inps = glob.glob(os.path.join(pwd, "*cell_opt*.inp")) + glob.glob(os.path.join(pwd, "*.inp"))
+        inps = [f for f in inps if "geo_opt" not in f.lower() and "neb" not in f.lower() and "dos" not in f.lower()]
+        if inps:
+            cell_opt_template = inps[0]
+        else:
+            print("[错误] 目录下未检测到任何可供继承的 cell_opt.inp 母版控制流！")
+            sys.exit(1)
+            
+    print(f"  ➔ [母版挂载]: 成功锁定变胞控制流源头: {os.path.basename(cell_opt_template)}")
     
-    target_keywords = ["BASIS_SET_FILE_NAME", "POTENTIAL_FILE_NAME", "REL_CUTOFF", "CUTOFF", "UKS", "CHARGE", "MULTIPLICITY", "MAX_ITER", "MAX_DR", "RMS_DR", "MAX_FORCE", "RMS_FORCE"]
-    template_keywords = {}; scf_block = []; in_scf = False
-    
-    with open(template_filename, 'r', encoding='utf-8') as f:
-        for line in f:
-            cleaned = line.strip().upper()
-            for kw in target_keywords:
-                if kw in cleaned: template_keywords[kw] = line; break
-            if cleaned.startswith('&SCF') and not cleaned.startswith('&END'): in_scf = True; scf_block.append(line); continue
-            if in_scf:
-                scf_block.append(line)
-                if cleaned.startswith('&END SCF'): in_scf = False
-
-    print("\n[🤖 后台处理中] Multiwfn 正在静默对齐单胞控制流...")
-    commands = [poscar_abs_path, "cp2k", geo_opt_inp_abs_path, "-1", "3", "0", "q"]
+    # 3. 借助 Multiwfn 快速提取 CONTCAR 在 CP2K 下的标准非正交点阵表示形式
+    tmp_multiwfn_inp = os.path.join(pwd, "tmp_multiwfn.inp")
+    commands = [poscar_abs_path, "cp2k", tmp_multiwfn_inp, "-1", "3", "0", "q"]
     input_stream = "\n".join(commands) + "\n"
     try: 
         subprocess.run(["bash", "-ic", "Multiwfn"], input=input_stream, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except Exception: sys.exit(1)
+    except Exception as e:
+        print(f"[错误] Multiwfn 点阵提取管线突发爆裂: {str(e)}")
+        sys.exit(1)
         
-    with open(geo_opt_inp_abs_path, 'r', encoding='utf-8') as f: geo_lines = f.readlines()
-    final_geo_lines = []; UKS_injected = False; idx = 0
-    while idx < len(geo_lines):
-        line = geo_lines[idx]; cleaned = line.strip().upper()
-        if cleaned.startswith('&STRESS_TENSOR'):
-            while idx < len(geo_lines) and not geo_lines[idx].strip().upper().startswith('&END STRESS_TENSOR'): idx += 1
+    if not os.path.exists(tmp_multiwfn_inp):
+        print("[错误] Multiwfn 未能成功就地生成几何映射元文件")
+        sys.exit(1)
+        
+    # 4. 从临时文件中抽取最新生成的标准 CELL & COORD 块
+    with open(tmp_multiwfn_inp, 'r', encoding='utf-8') as f:
+        m_lines = f.readlines()
+        
+    cell_lines = []
+    coord_lines = []
+    in_cell = False
+    in_coord = False
+    
+    for line in m_lines:
+        cl = line.strip().upper()
+        if cl.startswith("&CELL") and not cl.startswith("&END"):
+            in_cell = True
+            continue
+        if in_cell:
+            if cl.startswith("&END CELL"):
+                in_cell = False
+                continue
+            cell_lines.append(line.strip())
+            continue
+        if cl.startswith("&COORD") and not cl.startswith("&END"):
+            in_coord = True
+            continue
+        if in_coord:
+            if cl.startswith("&END COORD"):
+                in_coord = False
+                continue
+            coord_lines.append(line.strip())
+            continue
+            
+    if os.path.exists(tmp_multiwfn_inp):
+        os.remove(tmp_multiwfn_inp)
+        
+    # 5. 状态机流式重组编译器：cell_opt.inp ──> geo_opt.inp 无损并轨
+    with open(cell_opt_template, 'r', encoding='utf-8') as f:
+        orig_lines = f.readlines()
+        
+    final_geo_lines = []
+    idx = 0
+    in_orig_cell_block = False
+    in_orig_coord_block = False
+    in_subsys = False
+    
+    while idx < len(orig_lines):
+        line = orig_lines[idx]
+        clean_line = line.split('#')[0].split('!')[0].strip()
+        cl = clean_line.upper()
+        
+        # 🟢 A. 更动运行模式为固定单胞优化
+        if cl.startswith("RUN_TYPE"):
+            indent = line[:line.find("RUN_TYPE")]
+            final_geo_lines.append(f"{indent}RUN_TYPE GEO_OPT\n")
             idx += 1; continue
-        if 'STRESS_TENSOR' in cleaned: idx += 1; continue
-        if cleaned.startswith('&SCF') and not cleaned.startswith('&END'):
-            if scf_block: final_geo_lines.extend(scf_block)
-            else: final_geo_lines.append(line)
-            idx += 1
-            while idx < len(geo_lines):
-                if geo_lines[idx].strip().upper().startswith('&END SCF'): break
+            
+        # 🟢 B. 剔除变胞专属的分析应力张量行
+        if cl.startswith("STRESS_TENSOR"):
+            idx += 1; continue
+        if cl.startswith("&STRESS_TENSOR"):
+            while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END STRESS_TENSOR"):
                 idx += 1
             idx += 1; continue
-        matched_kw = None
-        for kw in target_keywords:
-            if kw in cleaned: matched_kw = kw; break
-        if matched_kw and matched_kw in template_keywords:
-            final_geo_lines.append(template_keywords[matched_kw])
-            if matched_kw == "UKS": UKS_injected = True
-        else:
+            
+        # 🟢 C. 核心继承：将变胞 &CELL_OPT 换装重组为固定单胞的 &GEO_OPT，实现精度与力学标准完美传承！
+        if cl.startswith("&CELL_OPT"):
+            indent = line[:line.find("&CELL_OPT")]
+            final_geo_lines.append(f"{indent}&GEO_OPT\n")
+            idx += 1; continue
+        if cl.startswith("&END CELL_OPT"):
+            indent = line[:line.find("&END CELL_OPT")]
+            final_geo_lines.append(f"{indent}&END GEO_OPT\n")
+            idx += 1; continue
+            
+        # 🟢 D. 切入子系统，即时缝合来自 CONTCAR 的全新空间群拓扑位置
+        if cl.startswith("&SUBSYS"):
+            in_subsys = True
             final_geo_lines.append(line)
-            if "MULTIPLICITY" in cleaned and not UKS_injected and "UKS" in template_keywords:
-                final_geo_lines.append(template_keywords["UKS"]); UKS_injected = True
+            
+            final_geo_lines.append("    &CELL\n")
+            for c_l in cell_lines:
+                final_geo_lines.append(f"      {c_l}\n")
+            final_geo_lines.append("    &END CELL\n\n")
+            
+            final_geo_lines.append("    &COORD\n")
+            for co_l in coord_lines:
+                final_geo_lines.append(f"      {co_l}\n")
+            final_geo_lines.append("    &END COORD\n\n")
+            
+            idx += 1; continue
+            
+        if cl.startswith("&END SUBSYS"):
+            in_subsys = False
+            final_geo_lines.append(line)
+            idx += 1; continue
+            
+        # 🟢 E. 过滤 SUBSYS 内部原本过时陈旧的旧格子与旧坐标
+        if in_subsys:
+            if cl.startswith("&CELL"):
+                in_orig_cell_block = True
+                idx += 1; continue
+            if in_orig_cell_block:
+                if cl.startswith("&END CELL"):
+                    in_orig_cell_block = False
+                idx += 1; continue
+                
+            if cl.startswith("&COORD"):
+                in_orig_coord_block = True
+                idx += 1; continue
+            if in_orig_coord_block:
+                if cl.startswith("&END COORD"):
+                    in_orig_coord_block = False
+                idx += 1; continue
+                
+        # 🟢 F. 包含磁性 Hubbard U 账本在内的其他所有高阶参数全量原样无损放行
+        final_geo_lines.append(line)
         idx += 1
-    with open(geo_opt_inp_abs_path, 'w', encoding='utf-8') as f: f.writelines(final_geo_lines)
-    print("🎉 固定单胞高精度输入控制流 geo_opt.inp 组装完毕！")
+        
+    with open(geo_opt_inp_abs_path, 'w', encoding='utf-8') as f:
+        f.writelines(final_geo_lines)
+        
+    print("\n" + "="*50 + "\n🎉 固定单胞高精度控制流 geo_opt.inp 组装完毕！\n -> 精度与 FORMAT 无损放行，&CELL_OPT 已完美换装为 &GEO_OPT 门禁线。\n" + "="*50)

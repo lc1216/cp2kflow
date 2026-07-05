@@ -30,6 +30,24 @@ def run_pdos_workflow():
     target_poscar = os.path.join(dos_dir, "POSCAR")
     shutil.copy(source_structure, target_poscar)
     
+    slurm_src = os.path.join(cwd, "cp2k_slurm.sh")
+    if os.path.exists(slurm_src):
+        slurm_dst = os.path.join(dos_dir, "cp2k_slurm.sh")
+        shutil.copy(slurm_src, slurm_dst)
+        print("  ➔ [脚本同步]: 成功复制 cp2k_slurm.sh 至 dos 文件夹")
+        
+        with open(slurm_dst, 'r', encoding='utf-8') as sf:
+            s_content = sf.read()
+            
+        s_content = re.sub(r'INPUT_FILE\s*=\s*["\'].*?["\']', 'INPUT_FILE="dos.inp"', s_content)
+        s_content = re.sub(r'OUTPUT_FILE\s*=\s*["\'].*?["\']', 'OUTPUT_FILE="dos.out"', s_content)
+        
+        with open(slurm_dst, 'w', encoding='utf-8') as sf:
+            sf.write(s_content)
+        print("  🎉 [脚本对账成功]: 已将 cp2k_slurm.sh 的参数修正为 dos.inp / dos.out")
+    else:
+        print("  ⚠️  [脚本同步提示]: 未在当前目录下发现 cp2k_slurm.sh，跳过同步修改流程")
+
     # 1. 初始化高精度自适应继承账本
     basis_set_file = "/home/user/conda3/cp2k-2025.1/data/BASIS_MOLOPT_UZH"
     potential_file = "/home/user/conda3/cp2k-2025.1/data/POTENTIAL_UZH"
@@ -39,7 +57,7 @@ def run_pdos_workflow():
     cutoff_val = "500"
     rel_cutoff_val = "60"
     eps_scf_val = "1.0E-6"
-    eps_default_val = "1.0E-11"  # 🎯 新增：EPS_DEFAULT 默认初始化防线
+    eps_default_val = "1.0E-11"
     kind_blocks = {}
 
     # 2. 挂载母版，精准提取纯净的物理特征数值（自动剥离尾部注释）
@@ -61,7 +79,6 @@ def run_pdos_workflow():
         cur_kind_name = None
         
         for line in lines:
-            # 🎯 核心改进：先剔除 # 和 ! 后面的注释，防止切片抓错数据
             clean_line = line.split('#')[0].split('!')[0].strip()
             cl = clean_line.upper()
             
@@ -82,7 +99,7 @@ def run_pdos_workflow():
             elif cl.startswith("EPS_SCF"):
                 eps_scf_val = cl.split()[-1]
             elif cl.startswith("EPS_DEFAULT"):
-                eps_default_val = cl.split()[-1]  # 🎯 核心变更：捕获母版的全域精度
+                eps_default_val = cl.split()[-1]
                 
             if cl.startswith("&KIND"):
                 in_kind = True
@@ -187,8 +204,11 @@ def run_pdos_workflow():
     final_lines.append(f"    POTENTIAL_FILE_NAME  {potential_file}\n")
     final_lines.append(f"    CHARGE        {charge_val}\n")
     final_lines.append(f"    MULTIPLICITY  {mult_val}\n")
-    final_lines.append(f"    UKS           {uks_val}\n")
-    final_lines.append(f"    EPS_DEFAULT   {eps_default_val}\n\n")  # 🎯 核心变更：完美继承母版全域精度
+    final_lines.append(f"    UKS           {uks_val}\n\n")
+    
+    final_lines.append("    &QS\n")
+    final_lines.append(f"      EPS_DEFAULT  {eps_default_val}\n")
+    final_lines.append("    &END QS\n\n")
     
     final_lines.append("    &MGRID\n")
     final_lines.append(f"      CUTOFF  {cutoff_val}\n")
@@ -211,7 +231,7 @@ def run_pdos_workflow():
     final_lines.append("        &RI_RPA\n")
     final_lines.append("          QUADRATURE_POINTS 30\n")
     final_lines.append("          &GW\n")
-    final_lines.append("            SELF_CONSISTENCY EV_GW0\n")
+    final_lines.append("            SELF_CONSISTENCY EVGW0\n")  # 🎯 核心修复点：去除下划线，完全适配 CP2K 底层枚举标记
     final_lines.append("          &END GW\n")
     final_lines.append("        &END RI_RPA\n")
     final_lines.append("      &END WF_CORRELATION\n")
@@ -232,4 +252,4 @@ def run_pdos_workflow():
         f.writelines(final_lines)
         
     os.chdir(cwd)
-    print("\n" + "="*50 + "\n🎉 超胞纯 Gamma 点规范化继承版 GW-DOS 规整完毕！\n -> 完美缩位控制流安全落盘 : dos/dos.inp\n" + "="*50)
+    print("\n" + "="*50 + "\n🎉 超胞纯 Gamma 点规范化继承版 GW-DOS 规整完毕！\n -> 完美缩位控制流及 Slurm 脚本已安全落盘 : dos/\n" + "="*50)

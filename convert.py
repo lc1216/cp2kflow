@@ -1,81 +1,252 @@
 import os
 import sys
 import glob
-from common import ase_write
-from ase import Atoms
+import re
+import numpy as np
 
-def run_pdb_to_contcar_workflow():
-    print("\n======================================================================================\n ♻️  CP2K PDB 轨迹逆向衍生大闸 (convert pdb): 正在扫描目标 PDB 变胞资产...\n======================================================================================")
-    
-    # 严格特征过滤：筛选当前目录下文件名包含 "pos" 且以 ".pdb" 结尾的轨迹文件
-    pdb_files = [f for f in glob.glob("*.pdb") if "pos" in f.lower()]
-    if not pdb_files:
-        print("❌ [错误] 当前工作区内未发现任何符合条件（文件名含 'pos' 且后缀为 .pdb）的结构轨迹文件！")
-        print("======================================================================================\n")
-        return
-
-    # 锁定最新修改的有效目标文件（如 cell_opt-pos-1.pdb）
-    target_pdb = sorted(pdb_files, key=os.path.getmtime, reverse=True)[0]
-    print(f" -> 🎯 已成功捕获目标变胞位置轨迹文件: {target_pdb}")
-    
-    with open(target_pdb, 'r', encoding='utf-8', errors='ignore') as f:
+def parse_pdb_to_frames_matrix(pdb_path):
+    """🧠 高精单 pass 状态机流式文本解析器：彻底免疫 CP2K 各种多帧间距变异与多行前瞻错位"""
+    with open(pdb_path, 'r', encoding='utf-8') as f:
         lines = f.readlines()
         
     frames = []
-    current_frame_atoms = []
-    current_cell = None
     
-    # 流式状态机解析器：横向剥离多帧 CRYST1 点阵参数与 ATOM 坐标映射
+    def create_empty_frame():
+        return {
+            'step': None,
+            'time': 0.0,
+            'energy': 0.0,
+            'vec_A': [0.0, 0.0, 0.0],
+            'vec_B': [0.0, 0.0, 0.0],
+            'vec_C': [0.0, 0.0, 0.0],
+            'has_remark_vectors': False,
+            'a': 0.0, 'b': 0.0, 'c': 0.0,
+            'alpha': 90.0, 'beta': 90.0, 'gamma': 90.0,
+            'atoms': []
+        }
+        
+    current_frame = create_empty_frame()
+    
     for line in lines:
-        line_strip = line.strip()
-        if not line_strip: continue
-        tokens = line_strip.split()
-        
-        if tokens[0] == 'CRYST1':
-            try:
-                a = float(tokens[1])
-                b = float(tokens[2])
-                c = float(tokens[3])
-                alpha = float(tokens[4])
-                beta = float(tokens[5])
-                gamma = float(tokens[6])
-                current_cell = [a, b, c, alpha, beta, gamma]
-            except (ValueError, IndexError): pass
-        elif tokens[0] == 'ATOM':
-            try:
-                sym = tokens[2]
-                x = float(tokens[3])
-                y = float(tokens[4])
-                z = float(tokens[5])
-                current_frame_atoms.append((sym, [x, y, z]))
-            except (ValueError, IndexError): pass
-        elif tokens[0] == 'END':
-            if current_frame_atoms and current_cell:
-                frames.append((current_cell, current_frame_atoms))
-            current_frame_atoms = []
+        u_line = line.strip().upper()
+        if not u_line:
+            continue
             
-    if current_frame_atoms and current_cell:
-        frames.append((current_cell, current_frame_atoms))
+        # 拦截帧结束符，就地结算存盘
+        if u_line.startswith("END") or u_line.startswith("ENDMDL"):
+            if current_frame['atoms']:
+                frames.append(current_frame)
+                current_frame = create_empty_frame()
+            continue
+            
+        # 拦截新帧标志物（防线：若当前已有原子坐标，先结算上一帧再启动新帧）
+        if u_line.startswith("TITLE") and len(current_frame['atoms']) > 0:
+            frames.append(current_frame)
+            current_frame = create_empty_frame()
+            
+        if u_line.startswith("TITLE"):
+            s_match = re.search(r'STEP\s+(\d+)', line, re.I)
+            t_match = re.search(r'TIME\s*=\s*([\d\.-]+)', line, re.I)
+            e_match = re.search(r'E\s*=\s*([\d\.-]+)', line, re.I)
+            if s_match: current_frame['step'] = int(s_match.group(1))
+            if t_match: current_frame['time'] = float(t_match.group(1))
+            if e_match: current_frame['energy'] = float(e_match.group(1))
+            
+        elif u_line.startswith("REMARK"):
+            # 🎯 精准锁定并征用 CP2K 专属的 REMARK 物理账本线 (Step 与 E)
+            s_match = re.search(r'Step\s+(\d+)', line, re.I)
+            e_match = re.search(r'E\s*=\s*([\d\.-]+)', line, re.I)
+            t_match = re.search(r'Time\s*=\s*([\d\.-]+)', line, re.I)
+            if s_match: current_frame['step'] = int(s_match.group(1))
+            if e_match: current_frame['energy'] = float(e_match.group(1))
+            if t_match: current_frame['time'] = float(t_match.group(1))
+            
+            # 向后兼容非正交显式备注矢量
+            if "A =" in line or "A=" in u_line:
+                floats = re.findall(r'[-+]?\d*\.\d+|\d+', line)
+                if len(floats) >= 3:
+                    current_frame['vec_A'] = [float(x) for x in floats[-3:]]
+                    current_frame['has_remark_vectors'] = True
+            elif "B =" in line or "B=" in u_line:
+                floats = re.findall(r'[-+]?\d*\.\d+|\d+', line)
+                if len(floats) >= 3:
+                    current_frame['vec_B'] = [float(x) for x in floats[-3:]]
+            elif "C =" in line or "C=" in u_line:
+                floats = re.findall(r'[-+]?\d*\.\d+|\d+', line)
+                if len(floats) >= 3:
+                    current_frame['vec_C'] = [float(x) for x in floats[-3:]]
+                    
+        elif u_line.startswith("CRYST1"):
+            parts = line.split()
+            if len(parts) >= 7:
+                try:
+                    current_frame['a'] = float(parts[1])
+                    current_frame['b'] = float(parts[2])
+                    current_frame['c'] = float(parts[3])
+                    current_frame['alpha'] = float(parts[4])
+                    current_frame['beta'] = float(parts[5])
+                    current_frame['gamma'] = float(parts[6])
+                except ValueError:
+                    pass
+                    
+        elif u_line.startswith("ATOM") or u_line.startswith("HETATM"):
+            el = line[76:78].strip()
+            if not el:
+                el = ''.join([c for c in line[12:16] if c.isalpha()]).strip()
+            try:
+                x_c = float(line[30:38])
+                y_c = float(line[38:46])
+                z_c = float(line[46:54])
+                current_frame['atoms'].append((el, x_c, y_c, z_c))
+            except ValueError:
+                pass
+                
+    if current_frame['atoms']:
+        frames.append(current_frame)
         
+    return frames
+
+def run_pdb_to_cell_xyz_workflow():
+    """💡 功能一：PDB 轨迹全量级联解耦为高精度标准 .cell 与 .xyz 轨迹"""
+    print("\n==================================================")
+    print("  ♻️  工作流: PDB 轨迹级联流解耦为 CELL & XYZ 模块  ")
+    print("==================================================")
+    
+    cwd = os.getcwd()
+    pdb_files = glob.glob(os.path.join(cwd, "*-pos-1.pdb")) + glob.glob(os.path.join(cwd, "*.pdb"))
+    pdb_files = list(dict.fromkeys(pdb_files))
+    
+    if not pdb_files:
+        print("[错误] 当前工作目录下未检测到任何有效后缀的 .pdb 轨迹物理文件！")
+        sys.exit(1)
+        
+    pdb_path = pdb_files[0]
+    print(f"  ➔ [目标锁定]: 正在深度解析 PDB 轨迹文件: {os.path.basename(pdb_path)}")
+    
+    base_name = os.path.splitext(os.path.basename(pdb_path))[0]
+    cell_out_path = os.path.join(cwd, f"{base_name}.cell")
+    xyz_out_path = os.path.join(cwd, f"{base_name}.xyz")
+    
+    frames = parse_pdb_to_frames_matrix(pdb_path)
     if not frames:
-        print(f"❌ [错误] 文件 {target_pdb} 解析失败，内部未包含合规的 CRYST1 或 ATOM 数据流！")
-        print("======================================================================================\n")
-        return
+        print("[错误] 未能在 PDB 文件中提取到任何有效几何帧坐标数据！")
+        sys.exit(1)
         
-    # 强行拦截提取最后一帧
-    last_cell, last_atoms = frames[-1]
-    total_frames = len(frames)
-    print(f" -> 📈 成功透视该轨迹全量时空断层，共计检索到 {total_frames} 帧几何松弛步。")
-    print(f" -> ⚖️  末帧点阵矢轨对账: a={last_cell[0]} Å, b={last_cell[1]} Å, c={last_cell[2]} Å")
+    with open(cell_out_path, 'w', encoding='utf-8') as f_cell, open(xyz_out_path, 'w', encoding='utf-8') as f_xyz:
+        f_cell.write("#   Step   Time [fs]       Ax [Angstrom]       Ay [Angstrom]       Az [Angstrom]       Bx [Angstrom]       By [Angstrom]       Bz [Angstrom]       Cx [Angstrom]       Cy [Angstrom]       Cz [Angstrom]       Volume [Angstrom^3]\n")
+        
+        for idx, frame in enumerate(frames):
+            step_val = frame['step'] if frame['step'] is not None else (idx + 1)
+            time_val = frame['time']
+            energy_val = frame['energy']
+            atoms_list = frame['atoms']
+            num_atoms = len(atoms_list)
+            
+            # 三角函数非正交晶格张量转换
+            if not frame['has_remark_vectors'] and frame['a'] > 0:
+                alpha_rad = np.radians(frame['alpha'])
+                beta_rad = np.radians(frame['beta'])
+                gamma_rad = np.radians(frame['gamma'])
+                
+                vec_A = [frame['a'], 0.0, 0.0]
+                vec_B = [frame['b'] * np.cos(gamma_rad), frame['b'] * np.sin(gamma_rad), 0.0]
+                cx = frame['c'] * np.cos(beta_rad)
+                cy = frame['c'] * (np.cos(alpha_rad) - np.cos(beta_rad) * np.cos(gamma_rad)) / np.sin(gamma_rad)
+                cz = np.sqrt(max(0.0, frame['c']**2 - cx**2 - cy**2))
+                vec_C = [cx, cy, cz]
+            else:
+                vec_A = frame['vec_A']
+                vec_B = frame['vec_B']
+                vec_C = frame['vec_C']
+                
+            # 三矢标量三重积计算真实体积
+            cross_prod = [
+                vec_B[1]*vec_C[2] - vec_B[2]*vec_C[1],
+                vec_B[2]*vec_C[0] - vec_B[0]*vec_C[2],
+                vec_B[0]*vec_C[1] - vec_B[1]*vec_C[0]
+            ]
+            volume = abs(vec_A[0]*cross_prod[0] + vec_A[1]*cross_prod[1] + vec_A[2]*cross_prod[2])
+            if volume == 0.0 and frame['a'] > 0:
+                volume = frame['a'] * frame['b'] * frame['c']
+                
+            # 严格对齐间距写入 .cell
+            f_cell.write(f"{step_val:>8d} {time_val:>12.3f} "
+                         f"{vec_A[0]:>20.10f} {vec_A[1]:>20.10f} {vec_A[2]:>20.10f} "
+                         f"{vec_B[0]:>20.10f} {vec_B[1]:>20.10f} {vec_B[2]:>20.10f} "
+                         f"{vec_C[0]:>20.10f} {vec_C[1]:>20.10f} {vec_C[2]:>20.10f} "
+                         f"{volume:>25.10f}\n")
+                         
+            # 严格对齐间距写入 .xyz
+            f_xyz.write(f"{num_atoms:>8d}\n")
+            f_xyz.write(f" i = {step_val:>8d}, E = {energy_val:>20.10f}\n")
+            for el, x, y, z in atoms_list:
+                f_xyz.write(f" {el:<2s}        {x:>14.10f}        {y:>14.10f}        {z:>14.10f}\n")
+                
+    print(f"\n🎉 PDB 级联转换成功！成功解耦导出 {len(frames)} 帧时空轨迹数据矩阵。")
+
+def run_pdb_to_contcar_workflow():
+    """💡 功能二：将 PDB 轨迹文件的最后一帧（最优松弛态）逆向提取并导出为标准的 VASP CONTCAR"""
+    print("\n==================================================")
+    print("  ♻️  工作流: PDB 最后一帧逆向提取为 VASP CONTCAR   ")
+    print("==================================================")
     
-    symbols = [atom[0] for atom in last_atoms]
-    positions = [atom[1] for atom in last_atoms]
+    cwd = os.getcwd()
+    pdb_files = glob.glob(os.path.join(cwd, "*-pos-1.pdb")) + glob.glob(os.path.join(cwd, "*.pdb"))
+    pdb_files = list(dict.fromkeys(pdb_files))
     
-    # 装配并调用高精无损写出大闸
-    atoms_obj = Atoms(symbols=symbols, positions=positions, cell=last_cell, pbc=True)
-    output_contcar = "CONTCAR"
+    if not pdb_files:
+        print("[错误] 当前工作目录下未检测到任何有效后缀的 .pdb 轨迹物理文件！")
+        sys.exit(1)
+        
+    pdb_path = pdb_files[0]
+    print(f"  ➔ [目标锁定]: 正在提取 PDB 最后一帧结构: {os.path.basename(pdb_path)}")
     
-    ase_write(output_contcar, atoms_obj, format="vasp", direct=True)
+    frames = parse_pdb_to_frames_matrix(pdb_path)
+    if not frames:
+        print("[错误] 未能在 PDB 文件中找到任何有效几何数据结构！")
+        sys.exit(1)
+        
+    last_frame = frames[-1]
     
-    print(f" 🎉 [格式转换成功] 已将最优末帧（Step {total_frames}）完美逆向导出至标准 VASP 资产 : {output_contcar}")
-    print("======================================================================================\n")
+    # 构建晶格矢量
+    if not last_frame['has_remark_vectors'] and last_frame['a'] > 0:
+        alpha_rad = np.radians(last_frame['alpha'])
+        beta_rad = np.radians(last_frame['beta'])
+        gamma_rad = np.radians(last_frame['gamma'])
+        
+        vec_A = [last_frame['a'], 0.0, 0.0]
+        vec_B = [last_frame['b'] * np.cos(gamma_rad), last_frame['b'] * np.sin(gamma_rad), 0.0]
+        cx = last_frame['c'] * np.cos(beta_rad)
+        cy = last_frame['c'] * (np.cos(alpha_rad) - np.cos(beta_rad) * np.cos(gamma_rad)) / np.sin(gamma_rad)
+        cz = np.sqrt(max(0.0, last_frame['c']**2 - cx**2 - cy**2))
+        vec_C = [cx, cy, cz]
+    else:
+        vec_A = last_frame['vec_A']
+        vec_B = last_frame['vec_B']
+        vec_C = last_frame['vec_C']
+        
+    # 依据 VASP 标准按元素类别对原子序列进行分组聚集
+    element_order = []
+    element_groups = {}
+    
+    for el, x, y, z in last_frame['atoms']:
+        if el not in element_groups:
+            element_order.append(el)
+            element_groups[el] = []
+        element_groups[el].append((x, y, z))
+        
+    contcar_path = os.path.join(cwd, "CONTCAR")
+    with open(contcar_path, 'w', encoding='utf-8') as f_out:
+        f_out.write(f"CONTCAR generated from last frame of PDB (Step {last_frame['step']})\n")
+        f_out.write("1.0\n")
+        f_out.write(f"   {vec_A[0]:>14.9f}  {vec_A[1]:>14.9f}  {vec_A[2]:>14.9f}\n")
+        f_out.write(f"   {vec_B[0]:>14.9f}  {vec_B[1]:>14.9f}  {vec_B[2]:>14.9f}\n")
+        f_out.write(f"   {vec_C[0]:>14.9f}  {vec_C[1]:>14.9f}  {vec_C[2]:>14.9f}\n")
+        f_out.write("   " + "   ".join(element_order) + "\n")
+        f_out.write("   " + "   ".join(str(len(element_groups[el])) for el in element_order) + "\n")
+        f_out.write("Cartesian\n")
+        for el in element_order:
+            for x, y, z in element_groups[el]:
+                f_out.write(f"   {x:>14.9f}  {y:>14.9f}  {z:>14.9f}\n")
+                
+    print(f"🎉 最后一帧几何松弛态逆向抽离成功！已安全导出为标准 VASP CONTCAR 文件。")
