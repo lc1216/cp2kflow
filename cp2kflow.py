@@ -27,6 +27,7 @@ if __name__ == "__main__":
         geo_opt.run_geo_opt_workflow()
     elif cmd_arg == 'dos':
         esc.run_pdos_workflow()
+        
     elif cmd_arg == 'neb1':
         neb.run_neb1_workflow(base_dir_arg) 
     elif cmd_arg == 'neb2':
