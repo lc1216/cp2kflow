@@ -65,8 +65,11 @@ def run_aimd1_workflow(target_dir="md"):
             deleted_indices = random.sample(elem_indices, num_to_delete)
             print(f" 🎉 随机选中全局原子序号: {', '.join(map(str, sorted([idx + 1 for idx in deleted_indices])))}")
         elif method_choice == '2':
-            idx_str = input(" -> 请输入指定原子编号 (如 1,2,7): ").strip()
-            deleted_indices = [int(x)-1 for x in idx_str.split(",") if x.strip()]
+            # 🌟 核心修复点：明确提示用户输入“局部序号”，并将输入映射到全局真实索引
+            idx_str = input(f" -> 请输入指定【{matched_elem}】的局部相对编号 (1 - {total_count}, 如 1,2,7): ").strip()
+            local_indices = [int(x) - 1 for x in idx_str.split(",") if x.strip()]
+            deleted_indices = [elem_indices[li] for li in local_indices if 0 <= li < len(elem_indices)]
+            print(f" 🎉 精准锁定并映射全局原子序号: {', '.join(map(str, sorted([idx + 1 for idx in deleted_indices])))}")
             
         keep_indices = [i for i in range(len(all_symbols)) if i not in deleted_indices]
         optimized_atoms = optimized_atoms[keep_indices]
