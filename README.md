@@ -44,3 +44,157 @@ CP2K 的局域基组架构与积分网格策略不适合原子数过少的极小
     CP2K 核心采用 GPW（高斯与平面波混合）方法，高斯局域轨道天生驻扎在**实空间（Real Space）**。强行引入多 K 点网络会导致实空间重叠矩阵转化为极度复杂的复数矩阵。这不仅会让 CP2K 丧失其引以为傲的 $O(N)$ 线性标度极速求解能力，还会导致众多高级王牌算法（如极速 OT 轨道变换算法、实空间 Broyden 密度混合、以及部分解析应力求导模块）直接失效或引发底层 Bug（如 `ADDED_MOS -1` 内存死锁、`Method not implemented` 闪退等）。
 *   **最佳实践建议（Supercell + Gamma-Only）**：
     在 CP2K 的世界里，**“退一步海阔天空，扩胞做 Gamma 点才是王道”**。与其在极小单胞下死磕极不成熟的多 K 点网络，不如直接扩建超胞（结合第 1 点原则）。当体系在实空间足够大时，倒空间会自动坍缩为一点。此时只需关闭 K 点配置（单 $\Gamma$ 点采样），即可火力全开解锁 CP2K 的完全体性能，实现计算速度、收敛稳定性与物理精度的全面共赢。
+
+    这是一份为你定制的 **README.md**。它完整梳理了我们刚刚在线拆解、调试并最终在 **RTX 5090 (Blackwell)** 节点上完美通关的 CP2K 2026.1 异构并行编译流水线。
+
+你可以直接将以下内容保存为 `README.md`，方便日后维护或在其他节点上快速复现。
+
+---
+
+# CP2K 2026.1 (GPU/CUDA) 编译与安装指南 (RTX 5090 优化版)
+
+本指南记录了在含有多套 MPI/OpenMP 环境的 Slurm 超算节点上，使用 **GCC 13 + OpenMPI 5 + CUDA 12.8/13.1** 完美总装 **CP2K 2026.1** 混合并行版 (`psmp`) 且精准释放 **RTX 5090 (Blackwell 架构, 算力 100)** 硬件加速核心的完整流程。
+
+---
+
+## 一、 编译前环境排查与预检
+
+在开始编译前，必须确保核心编译器、CUDA 工具链以及 MPI 通信网版本握手正确。
+
+### 1. 快速排查组合命令
+```bash
+echo "=== Compiler ===" && gfortran --version | head -n 1
+echo "=== MPI ==="      && mpirun --version | head -n 1
+echo "=== CUDA ==="     && nvcc --version | head -n 4 | tail -n 1
+
+```
+
+### 2. 细项环境检查清单
+
+* **GNU 编译器检查**：`gfortran --version` / `gcc --version` (推荐 GCC 13+)
+* **Intel 编译器检查 (备选)**：`ifx --version` / `icx --version`
+* **CUDA 环境检查**：`nvcc --version` 以及 `nvidia-smi`（确认驱动状态）
+* **MPI 编译环境**：`mpif90 --version` / `mpirun --version`
+* **OpenMPI 的 CUDA 支撑**：`ompi_info | grep -i cuda`
+* **数学库路径变量**：`echo $MKLROOT` / `echo $CUDA_HOME`
+
+---
+
+## 二、 第一阶段：Toolchain 依赖库构建
+
+Toolchain 主要负责编译 CP2K 依赖的底层复杂子库（如 Libint2, Libxc, SIRIUS, DBCSR 等）。最新的 2026.1 版本重构了 CUDA 传参语法，并且由于尚未原生枚举 Blackwell (sm_100) 架构，此处采用 **“H100 伪装借道”** 策略。
+
+### 1. 注入动态库路径与编译容错变量
+
+为了防止子库（如 ELPA）找不到 `cublas` 导致死锁，以及 GCC 13 对旧代码的严苛语法检查，先注入以下变量：
+
+```bash
+# 切换至指定的 OpenMPI 5.0 环境
+source $HOME/switch_mpi.sh 5.0
+
+# 声明 CUDA 路径
+export CUDA_PATH=/usr/local/cuda
+export PATH=$CUDA_PATH/bin:$PATH
+export LD_LIBRARY_PATH=$CUDA_PATH/lib64:$LD_LIBRARY_PATH
+
+# 注入旧版 Fortran 容错旗标
+export FFLAGS="-std=legacy"
+export FCFLAGS="-std=legacy"
+
+```
+
+### 2. 执行 Toolchain 脚本
+
+切入 toolchain 目录，**必须把 CMake 交给 toolchain 自动升级安装**，以避开现代子库（如 SIRIUS）对旧版 CMake 策略的硬报错：
+
+```bash
+cd tools/toolchain
+
+./install_cp2k_toolchain.sh --with-gcc=system \
+                            --with-openmpi=system \
+                            --enable-cuda \
+                            --gpu-ver=H100 \
+                            --with-cmake=install
+
+```
+
+*注：编译大约需要 15~30 分钟，直到终端打印出 `Done! ... source .../setup` 字样代表通过。*
+
+---
+
+## 三、 第二阶段：主工程现代化 CMake 配置与算力解锁
+
+CP2K 2026.1 已经彻底废弃了 legacy 的 `local.psmp` 文本配置生成。我们直接使用现代 CMake，并在命令行中**精准解锁 RTX 5090 的 `sm_100` 原生算力**。
+
+### 1. 解决 OpenMP 符号隐式抢道冲突
+
+由于节点上同时存在 NVIDIA HPC SDK 和系统 GCC Toolset 13，两者的 `libgomp.so` 会发生隐式冲突，导致 CMake 判定 MPI 混合并行环境存在异常而强制降级为串行多线程（`ssmp`）。
+
+在主目录执行 CMake 前，必须注入以下 Rpath 变量**强行压制 NVIDIA 路径符号抢道**：
+
+```bash
+cd ../../
+source tools/toolchain/install/setup
+
+export LDFLAGS="-Wl,-rpath,/opt/rh/gcc-toolset-13/root/usr/lib64 -L/opt/rh/gcc-toolset-13/root/usr/lib64"
+
+```
+
+### 2. 现代 CMake 精准“做减法”配置
+
+彻底清空旧缓存，直接强硬绑定 `openmpi-5.0.10` 绝对路径编译器，挂载 Toolchain 依赖，激活 `CUDA` 并注入 **`CMAKE_CUDA_ARCHITECTURES=100`**。同时，一次性关闭未在 Toolchain 中编译的冷门/实验性色散与机器学习势函数库：
+
+```bash
+rm -rf build
+
+cmake -S . -B build \
+  -DCMAKE_C_COMPILER=/home/user/software/openmpi-5.0.10/bin/mpicc \
+  -DCMAKE_CXX_COMPILER=/home/user/software/openmpi-5.0.10/bin/mpic++ \
+  -DCMAKE_Fortran_COMPILER=/home/user/software/openmpi-5.0.10/bin/mpifort \
+  -DCMAKE_PREFIX_PATH=/home/user/conda3/cp2k-2026.1/tools/toolchain/install \
+  -DCP2K_USE_ACCEL=CUDA \
+  -DCMAKE_CUDA_ARCHITECTURES=100 \
+  -DCP2K_USE_MPI=ON \
+  -DCP2K_USE_GREENX=OFF \
+  -DCP2K_USE_MIMIC=OFF \
+  -DCP2K_USE_TREXIO=OFF \
+  -DCP2K_USE_ACE=OFF \
+  -DCP2K_USE_DEEPMD=OFF \
+  -DCP2K_USE_LIBTORCH=OFF \
+  -DCP2K_USE_LIBSMEAGOL=OFF \
+  -DCP2K_USE_DFTD4=OFF \
+  -DCP2K_USE_TBLITE=OFF \
+  -DCP2K_USE_PLUMED=OFF \
+  -DCP2K_USE_DLAF=OFF \
+  -DCP2K_USE_PEXSI=OFF
+
+```
+
+#### 🎯 关键通关检查点：
+
+配置完成时，输出的摘要必须显示：
+
+1. **`Hardware Acceleration: CUDA (GPU architecture number: 100)`** 且 PW、GRID、DBM 模块皆为 **`ON`**。
+2. 尾部引导测试行必须显示为 **`psmp`**（代表混合并行成功激活，没有降级为 `ssmp`）。
+
+---
+
+## 四、 第三阶段：最终总装编译与验证
+
+### 1. 并行编译
+
+配置无误后，调用 16 个核心开足马力进行最终熔炼：
+
+```bash
+cmake --build build -j 16
+
+```
+
+直到终端显示 `[100%] Built target cp2k-bin` 代表全线总装完成。
+
+### 2. 终极版本校验
+
+```bash
+./build/bin/cp2k.psmp --version
+
+```
