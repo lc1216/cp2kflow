@@ -6,18 +6,38 @@ import numpy as np
 import subprocess
 from common import ase_read, ase_write, find_mic, NEB, parse_cell_from_inp, parse_last_frame_with_explicit_cell
 
+def load_structure_from_dir(folder, explicit_cell):
+    """
+    优先读取文件夹下的 CONTCAR 文件；若不存在，则回退解析 .xyz/.out 结构轨迹。
+    """
+    contcar_file = os.path.join(folder, "CONTCAR")
+    if os.path.exists(contcar_file):
+        try:
+            atoms = ase_read(contcar_file, format="vasp")
+            print(f"  [成功] 从 '{folder}' 目录找到并解析 CONTCAR 结构。")
+            return atoms
+        except Exception as e:
+            print(f"  [警告] 读取 {contcar_file} 失败 ({e})，尝试寻找轨迹文件...")
+    
+    # 备用：从轨迹解析
+    return parse_last_frame_with_explicit_cell(folder, explicit_cell)
+
 def run_neb2_workflow(base_dir="neb"):
-    if base_dir == "neb" and not os.path.exists(os.path.join(base_dir, 'IS')) and os.path.exists('IS'): base_dir = "."
+    if base_dir == "neb" and not os.path.exists(os.path.join(base_dir, 'IS')) and os.path.exists('IS'): 
+        base_dir = "."
     print("\n==================================================")
     print(f"      工作流 3 (neb2): Multiwfn 自动生成 NEB 路径 -> [目标主目录: {base_dir if base_dir != '.' else os.path.basename(os.getcwd())}]   ")
     print("==================================================")
     is_dir, fs_dir, path_dir = os.path.join(base_dir, 'IS'), os.path.join(base_dir, 'FS'), os.path.join(base_dir, 'path')
     xyz_dir = os.path.join(path_dir, 'xyz')
-    if not os.path.exists(is_dir) or not os.path.exists(fs_dir): sys.exit(1)
+    if not os.path.exists(is_dir) or not os.path.exists(fs_dir): 
+        print(f"[错误] 未能找到 IS 或 FS 目录，请检查路径！")
+        sys.exit(1)
 
     is_inp_path = glob.glob(os.path.join(is_dir, "*.inp"))[0]
     is_cell, fs_cell = parse_cell_from_inp(is_inp_path), parse_cell_from_inp(glob.glob(os.path.join(fs_dir, "*.inp"))[0])
-    if is_cell is None or fs_cell is None: sys.exit(1)
+    if is_cell is None or fs_cell is None: 
+        sys.exit(1)
 
     basis_line = potential_line = cutoff_line = rel_cutoff_line = UKS_line = charge_line = multiplicity_line = None
     scf_block = []; in_scf = False; scf_nesting = 0
@@ -31,7 +51,8 @@ def run_neb2_workflow(base_dir="neb"):
             elif cl_in.startswith("UKS"): UKS_line = line_in
             elif cl_in.startswith("CHARGE"): charge_line = line_in
             elif cl_in.startswith("MULTIPLICITY"): multiplicity_line = line_in
-            if cl_in.startswith("&SCF") and not cl_in.startswith("&END"): in_scf = True; scf_nesting = 1; scf_block.append(line_in); continue
+            if cl_in.startswith("&SCF") and not cl_in.startswith("&END"): 
+                in_scf = True; scf_nesting = 1; scf_block.append(line_in); continue
             if in_scf:
                 scf_block.append(line_in)
                 if cl_in.startswith("&") and not cl_in.startswith("&END"): scf_nesting += 1
@@ -75,10 +96,18 @@ def run_neb2_workflow(base_dir="neb"):
         nproc_rep = max(1, int(total_cores // n_replicas))
         new_slurm_lines = [('INPUT_FILE="neb.inp"\n' if l.strip().startswith("INPUT_FILE=") else ('OUTPUT_FILE="neb.out"\n' if l.strip().startswith("OUTPUT_FILE=") else l)) for l in slurm_content.splitlines()]
         with open(os.path.join(path_dir, "cp2k_slurm.sh"), 'w', encoding='utf-8') as sf: sf.write("\n".join(new_slurm_lines) + "\n")
-    else: nproc_rep = 1
+    else: 
+        nproc_rep = 1
 
-    is_atoms, fs_atoms = parse_last_frame_with_explicit_cell(is_dir, is_cell), parse_last_frame_with_explicit_cell(fs_dir, fs_cell)
-    if is_atoms is None or fs_atoms is None: sys.exit(1)
+    # --- 升级改动：优先读取 IS 和 FS 目录下的 CONTCAR 文件 ---
+    print("\n🔍 正在抓取 IS 和 FS 初末态端点结构...")
+    is_atoms = load_structure_from_dir(is_dir, is_cell)
+    fs_atoms = load_structure_from_dir(fs_dir, fs_cell)
+    
+    if is_atoms is None or fs_atoms is None:
+        print("[错误] 无法定位并读取 IS 或 FS 的端点结构文件！")
+        sys.exit(1)
+
     cell, pbc = is_atoms.get_cell(), is_atoms.get_pbc()
     diff_mic, _ = find_mic(fs_atoms.get_positions() - is_atoms.get_positions(), cell, pbc)
     fs_atoms.set_positions(is_atoms.get_positions() + diff_mic)
@@ -86,19 +115,23 @@ def run_neb2_workflow(base_dir="neb"):
     print(f"\n[3/5] 🏃 正在基于 【{interp_method.upper()}】 算法跨周期切割插值路径...")
     images = [is_atoms] + [is_atoms.copy() for _ in range(n_replicas - 2)] + [fs_atoms]
     neb = NEB(images, method='improvedtangent')
-    try: neb.interpolate(method=interp_method, mic=False)
+    try: 
+        neb.interpolate(method=interp_method, mic=False)
     except Exception:
         images = [is_atoms] + [is_atoms.copy() for _ in range(n_replicas - 2)] + [fs_atoms]
-        neb = NEB(images, method='improvedtangent'); neb.interpolate(method='linear', mic=False)
+        neb = NEB(images, method='improvedtangent')
+        neb.interpolate(method='linear', mic=False)
 
-    os.makedirs(xyz_dir, exist_ok=True); all_pos = np.array([img.get_positions() for img in images])
+    os.makedirs(xyz_dir, exist_ok=True)
+    all_pos = np.array([img.get_positions() for img in images])
     dist = np.array([np.linalg.norm(find_mic(all_pos[-1][i] - all_pos[0][i], cell, True)[0]) for i in range(len(images[0]))])
     adaptive_threshold = max(1.8, np.max(dist) * 0.65)
     migrating_idx, framework_idx = np.where(dist >= adaptive_threshold)[0], np.where(dist < adaptive_threshold)[0]
 
     from ase import Atoms
     overlay_structure = Atoms(symbols=[is_atoms[i].symbol for i in framework_idx], positions=np.mean(all_pos[:, framework_idx, :], axis=0), cell=cell, pbc=pbc)
-    for i in range(len(images)): overlay_structure += Atoms(symbols=[is_atoms[k].symbol for k in migrating_idx], positions=all_pos[i, migrating_idx, :])
+    for i in range(len(images)): 
+        overlay_structure += Atoms(symbols=[is_atoms[k].symbol for k in migrating_idx], positions=all_pos[i, migrating_idx, :])
     ase_write(os.path.join(xyz_dir, "POSCAR_overlay"), overlay_structure, format="vasp", direct=True)
 
     for idx, img in enumerate(images):

@@ -1,32 +1,58 @@
 import os
 import sys
 import re
-from common import ase_read, parse_last_frame
+from common import ase_read
 
 def run_neb1_workflow(base_dir="neb"):
     print("\n==================================================")
-    print(f"  工作流 2 (neb1): 基于 geo_opt.inp 智能衍生缺陷端点 -> [目标主目录: {base_dir}]  ")
+    print(f"  工作流 2 (neb1): 基于 geo_opt.inp 与 CONTCAR 智能衍生缺陷端点 -> [目标主目录: {base_dir}]  ")
     print("==================================================")
+    
+    # 1. 检查母版模板 geo_opt.inp
     geo_template = "geo_opt.inp"
     if not os.path.exists(geo_template):
         print(f"[错误] 无法定位到母版模板 {geo_template} 文件！请先跑完 Bulk 固定晶胞几何优化。")
         sys.exit(1)
-        
-    optimized_atoms = parse_last_frame(".")
-    if optimized_atoms is None: sys.exit(1)
-    with open(geo_template, 'r', encoding='utf-8') as f: geo_inp_lines = f.readlines()
+
+    # 2. 强制校验并读取 CONTCAR 文件
+    contcar_path = "CONTCAR"
+    if not os.path.exists(contcar_path):
+        print(f"[错误] 无法在当前目录下找到前置结构文件 {contcar_path}！")
+        print("请确保当前目录下存在标准的 VASP 格式 CONTCAR 文件。")
+        sys.exit(1)
+
+    try:
+        optimized_atoms = ase_read(contcar_path, format="vasp")
+        print(f"[成功] 已成功从 {contcar_path} 加载前置结构 (共包含 {len(optimized_atoms)} 个原子)。")
+    except Exception as e:
+        print(f"[错误] 读取 {contcar_path} 失败，详细原因: {e}")
+        sys.exit(1)
+
+    with open(geo_template, 'r', encoding='utf-8') as f: 
+        geo_inp_lines = f.readlines()
 
     spin_choice = input("\n是否考虑自旋极化 (UKS)? [y/n, 默认y]: ").strip().lower()
     consider_spin = False if spin_choice == 'n' else True
 
     print("\n[📢 额外控制参数配置] 请配置 IS/FS 端点结构优化控制参数:")
     trust_radius_input = input("  -> 请输入步长限制 TRUST_RADIUS (单位: Angstrom) [直接回车默认 0.05]: ").strip() or "0.05"
-    eps_scf_input      = input("  -> 请输入电子自洽精度 EPS_SCF                     [直接回车默认 1.0E-6]: ").strip() or "1.0E-6"
     
+    # --- EPS_SCF eV -> Hartree 自动换算 ---
+    eps_scf_raw = input("  -> 请输入电子自洽精度 EPS_SCF (单位: eV) [直接回车默认 1.0E-6]: ").strip() or "1.0E-6"
+    try:
+        eps_scf_ev = float(eps_scf_raw)
+    except ValueError:
+        eps_scf_ev = 1.0E-6
+    # 1 Hartree = 27.2113863793 eV
+    eps_scf_ha_val = eps_scf_ev / 27.2113863793
+    eps_scf_input = f"{eps_scf_ha_val:.2E}"
+    print(f"     💡 已自动将 EPS_SCF 从 {eps_scf_ev:.2E} eV 转换为 CP2K 单位: {eps_scf_input} Ha")
+
     print("\n  -> 请配置端点结构优化的几何受力与位移收敛标准矩阵（&GEO_OPT）:")
     print("     💡 可输入具体期望的力学阈值数值（如 0.05 或 0.02，单位: eV/Å），系统将自动联动换算 4 项控制线。")
     conv_input = input("  -> 请输入选择/数值 [直接回车默认 0.05]: ").strip().lower()
 
+    # --- 4 项控制线联动计算与实时打印 ---
     if conv_input == 'n':
         max_force = input("     -> 请输入最大残余受力 MAX_FORCE    (建议 1.0E-3): ").strip() or "1.0E-3"
         rms_force = input("     -> 请输入均方根残余受力 RMS_FORCE  (建议 6.5E-4): ").strip() or "6.5E-4"
@@ -35,20 +61,32 @@ def run_neb1_workflow(base_dir="neb"):
     else:
         target_ev = 0.05
         if conv_input:
-            try: target_ev = float(conv_input)
-            except ValueError: target_ev = 0.05
+            try: 
+                target_ev = float(conv_input)
+            except ValueError: 
+                target_ev = 0.05
         
-        if abs(target_ev - 0.05) < 1e-5:
-            max_force, rms_force, max_dr, rms_dr = "1.0E-3", "6.5E-4", "4.4E-4", "2.2E-4"
-        else:
-            max_force_val = target_ev / 51.422067
-            max_force, rms_force = f"{max_force_val:.2E}", f"{(max_force_val / 1.5):.2E}"
-            max_dr, rms_dr = f"{(max_force_val / 2.25):.2E}", f"{(max_force_val / 4.5):.2E}"
+        # 换算 CP2K (Hartree/Bohr) 标准：1 Hartree/Bohr ≈ 51.422067 eV/Å
+        max_force_val = target_ev / 51.422067
+        max_force = f"{max_force_val:.2E}"
+        rms_force = f"{(max_force_val / 1.5):.2E}"
+        max_dr    = f"{(max_force_val / 2.25):.2E}"
+        rms_dr    = f"{(max_force_val / 4.5):.2E}"
+
+    print("\n--------------------------------------------------")
+    print(f"📊 [GEO_OPT 几何优化四项收敛矩阵已锁定]")
+    print(f"  ├─ MAX_FORCE : {max_force:<10} (最大残余受力, Hartree/Bohr)")
+    print(f"  ├─ RMS_FORCE : {rms_force:<10} (均方根残余受力, Hartree/Bohr)")
+    print(f"  ├─ MAX_DR    : {max_dr:<10} (最大坐标位移, Bohr)")
+    print(f"  └─ RMS_DR    : {rms_dr:<10} (均方根坐标位移, Bohr)")
+    print("--------------------------------------------------")
             
     ot_is_on = False
     for line in geo_inp_lines:
         cl = line.split('#')[0].split('!')[0].strip().upper()
-        if cl.startswith("&OT") and "OFF" not in cl: ot_is_on = True; break
+        if cl.startswith("&OT") and "OFF" not in cl: 
+            ot_is_on = True
+            break
             
     close_ot_choice, t_smear = 'n', "800"
     if ot_is_on:
@@ -183,4 +221,4 @@ def run_neb1_workflow(base_dir="neb"):
         new_slurm_lines = [('INPUT_FILE="geo_opt.inp"\n' if l.strip().startswith("INPUT_FILE=") else ('OUTPUT_FILE="geo_opt.out"\n' if l.strip().startswith("OUTPUT_FILE=") else l)) for l in slurm_lines]
         for d in ['IS', 'FS']:
             with open(os.path.join(base_dir, d, slurm_filename), 'w', encoding='utf-8') as f: f.writelines(new_slurm_lines)
-    print("\n" + "="*50 + f"\n🎉 [NEB1 缺陷端点衍生完毕]\n -> 初态和末态输入文件已成功渲染落盘。\n" + "="*50)
+    print("\n" + "="*50 + f"\n🎉 [NEB1 缺陷端点衍生完毕]\n -> 初态和末态输入文件已成功读取 CONTCAR 并渲染落盘。\n" + "="*50)
