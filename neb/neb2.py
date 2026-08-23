@@ -19,7 +19,6 @@ def load_structure_from_dir(folder, explicit_cell):
         except Exception as e:
             print(f"  [警告] 读取 {contcar_file} 失败 ({e})，尝试寻找轨迹文件...")
     
-    # 备用：从轨迹解析
     return parse_last_frame_with_explicit_cell(folder, explicit_cell)
 
 def run_neb2_workflow(base_dir="neb"):
@@ -74,7 +73,10 @@ def run_neb2_workflow(base_dir="neb"):
     if opt_type == 'diis':
         max_steps_val = int(input("  -> 请输入最大优化步数 [直接回车默认 300]: ").strip() or "300")
 
-    print("\n[2/5] 🎯 请配置橡皮筋能带优化的收敛标准矩阵（CONVERGENCE_INFO）:")
+    # 重启备份文件控制控件
+    backup_copies = int(input("  -> 请输入最多保留的历史 RESTART 备份份数 BACKUP_COPIES [直接回车默认 1]: ").strip() or "1")
+
+    print("\n[2/5] 🎯 请配置橡皮筋能带优化的收敛标准矩阵（CONVERGENCE_CONTROL）:")
     conv_input = input("  -> 请输入选择/数值 [直接回车默认 0.05]: ").strip().lower()
     if conv_input == 'n':
         max_force = input("     -> 请输入最大残余受力 MAX_FORCE    (建议 1.0E-3): ") or "1.0E-3"
@@ -99,7 +101,6 @@ def run_neb2_workflow(base_dir="neb"):
     else: 
         nproc_rep = 1
 
-    # --- 升级改动：优先读取 IS 和 FS 目录下的 CONTCAR 文件 ---
     print("\n🔍 正在抓取 IS 和 FS 初末态端点结构...")
     is_atoms = load_structure_from_dir(is_dir, is_cell)
     fs_atoms = load_structure_from_dir(fs_dir, fs_cell)
@@ -207,9 +208,35 @@ def run_neb2_workflow(base_dir="neb"):
                 if cleaned == "&END" or cleaned.startswith("&END REPLICA"): in_replica = False
                 idx += 1; continue
             if cleaned.startswith("&END BAND"):
-                final_neb_lines.extend(["    &CONVERGENCE_INFO\n", f"      MAX_DR       {max_dr}\n", f"      RMS_DR       {rms_dr}\n", f"      MAX_FORCE    {max_force}\n", f"      RMS_FORCE    {rms_force}\n", "    &END CONVERGENCE_INFO\n\n", "    &REPLICA\n      COORD_FILE_NAME xyz/reactant.xyz\n    &END REPLICA\n"])
+                final_neb_lines.extend([
+                    "    &CONVERGENCE_CONTROL\n",
+                    f"      MAX_DR       {max_dr}\n",
+                    f"      RMS_DR       {rms_dr}\n",
+                    f"      MAX_FORCE    {max_force}\n",
+                    f"      RMS_FORCE    {rms_force}\n",
+                    "    &END CONVERGENCE_CONTROL\n\n",
+                    "    &PRINT\n",
+                    "      &CONVERGENCE_INFO ON\n",
+                    "        &EACH\n",
+                    "          BAND 1\n",
+                    "        &END EACH\n",
+                    "      &END CONVERGENCE_INFO\n",
+                    "    &END PRINT\n\n",
+                    "    &REPLICA\n      COORD_FILE_NAME xyz/reactant.xyz\n    &END REPLICA\n"
+                ])
                 for r_idx in range(1, n_replicas - 1): final_neb_lines.append(f"    &REPLICA\n      COORD_FILE_NAME xyz/replica_{r_idx:02d}.xyz\n    &END REPLICA\n")
-                final_neb_lines.extend(["    &REPLICA\n      COORD_FILE_NAME xyz/product.xyz\n    &END REPLICA\n", line, "  &PRINT\n    &RESTART\n      BACKUP_COPIES 0\n    &END RESTART\n  &END PRINT\n"])
+                final_neb_lines.extend([
+                    "    &REPLICA\n      COORD_FILE_NAME xyz/product.xyz\n    &END REPLICA\n",
+                    line,
+                    "  &PRINT\n",
+                    "    &RESTART\n",
+                    f"      BACKUP_COPIES {backup_copies}\n",
+                    "      &EACH\n",
+                    "        BAND 1\n",
+                    "      &END EACH\n",
+                    "    &END RESTART\n",
+                    "  &END PRINT\n"
+                ])
                 idx += 1; continue
             final_neb_lines.append(line); idx += 1
         with open(abs_path_neb_inp, 'w', encoding='utf-8') as f: f.writelines(final_neb_lines)

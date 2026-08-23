@@ -31,11 +31,26 @@ def run_neb3_workflow(frame_idx="-1"):
             
     opt_type = 'md' if input("  -> 请选择重启 NEB 橡皮筋路径优化算法控制策略: [1] MD 阻尼退火  [2] DIIS 极限门禁\n     请输入选项序号 (1/2, 默认1): ").strip() != '2' else 'diis'
     max_steps_val = int(input("  -> 请输入最大优化步数 [直接回车默认 300]: ").strip() or 300)
+    backup_copies = int(input("  -> 请输入最多保留的历史 RESTART 备份份数 BACKUP_COPIES [直接回车默认 1]: ").strip() or "1")
 
     with open(inp_path, 'r', encoding='utf-8') as f: neb_lines = f.readlines()
-    final_neb_lines = []; in_optimize_band = False; idx = 0
+    final_neb_lines = []; in_optimize_band = in_conv_info = in_print = False; idx = 0
     while idx < len(neb_lines):
         line = neb_lines[idx]; cleaned = line.strip().upper()
+        
+        # 兼容与清洗：自动将旧输入中误写的 &CONVERGENCE_INFO 重定向替换为 &CONVERGENCE_CONTROL
+        if cleaned.startswith("&CONVERGENCE_INFO"):
+            final_neb_lines.append("    &CONVERGENCE_CONTROL\n")
+            in_conv_info = True
+            idx += 1; continue
+        if in_conv_info:
+            if cleaned.startswith("&END CONVERGENCE_INFO"):
+                final_neb_lines.append("    &END CONVERGENCE_CONTROL\n")
+                in_conv_info = False
+            else:
+                final_neb_lines.append(line)
+            idx += 1; continue
+
         if cleaned.startswith("&PRINT"):
             while idx < len(neb_lines) and not neb_lines[idx].strip().upper().startswith("&END PRINT"): idx += 1
             idx += 1; continue
@@ -52,7 +67,24 @@ def run_neb3_workflow(frame_idx="-1"):
             while idx < len(neb_lines) and not neb_lines[idx].strip().upper().startswith("&END PROGRAM_RUN_INFO"): idx += 1
             idx += 1; continue
         if cleaned.startswith("&END BAND"):
-            final_neb_lines.extend([line, "  &PRINT\n    &RESTART\n      BACKUP_COPIES 0\n    &END RESTART\n  &END PRINT\n"])
+            final_neb_lines.extend([
+                "    &PRINT\n",
+                "      &CONVERGENCE_INFO ON\n",
+                "        &EACH\n",
+                "          BAND 1\n",
+                "        &END EACH\n",
+                "      &END CONVERGENCE_INFO\n",
+                "    &END PRINT\n",
+                line,
+                "  &PRINT\n",
+                "    &RESTART\n",
+                f"      BACKUP_COPIES {backup_copies}\n",
+                "      &EACH\n",
+                "        BAND 1\n",
+                "      &END EACH\n",
+                "    &END RESTART\n",
+                "  &END PRINT\n"
+            ])
             idx += 1; continue
         final_neb_lines.append(line); idx += 1
         
