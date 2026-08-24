@@ -34,26 +34,18 @@ def run_neb3_workflow(frame_idx="-1"):
     backup_copies = int(input("  -> 请输入最多保留的历史 RESTART 备份份数 BACKUP_COPIES [直接回车默认 1]: ").strip() or "1")
 
     with open(inp_path, 'r', encoding='utf-8') as f: neb_lines = f.readlines()
-    final_neb_lines = []; in_optimize_band = in_conv_info = in_print = False; idx = 0
+    final_neb_lines = []; in_optimize_band = False; idx = 0
     while idx < len(neb_lines):
         line = neb_lines[idx]; cleaned = line.strip().upper()
         
-        # 兼容与清洗：自动将旧输入中误写的 &CONVERGENCE_INFO 重定向替换为 &CONVERGENCE_CONTROL
+        # 清洗掉旧文件中可能存在的 &CONVERGENCE_INFO 与外部 &PRINT 块，统一定位重构
         if cleaned.startswith("&CONVERGENCE_INFO"):
-            final_neb_lines.append("    &CONVERGENCE_CONTROL\n")
-            in_conv_info = True
+            while idx < len(neb_lines) and not neb_lines[idx].strip().upper().startswith("&END CONVERGENCE_INFO"): idx += 1
             idx += 1; continue
-        if in_conv_info:
-            if cleaned.startswith("&END CONVERGENCE_INFO"):
-                final_neb_lines.append("    &END CONVERGENCE_CONTROL\n")
-                in_conv_info = False
-            else:
-                final_neb_lines.append(line)
-            idx += 1; continue
-
         if cleaned.startswith("&PRINT"):
             while idx < len(neb_lines) and not neb_lines[idx].strip().upper().startswith("&END PRINT"): idx += 1
             idx += 1; continue
+
         if cleaned.startswith("&OPTIMIZE_BAND"):
             in_optimize_band = True
             if opt_type == 'md': final_neb_lines.extend(["    &OPTIMIZE_BAND\n", "      OPT_TYPE MD\n", "      OPTIMIZE_END_POINTS F\n", "      &MD\n", "        TIMESTEP [fs] 0.5\n", "        &VEL_CONTROL\n", "          ANNEALING 0.95\n", "        &END VEL_CONTROL\n", "      &END MD\n", "      &DIIS\n", f"        MAX_STEPS {max_steps_val}\n", "      &END DIIS\n", "    &END OPTIMIZE_BAND\n"])
@@ -68,13 +60,11 @@ def run_neb3_workflow(frame_idx="-1"):
             idx += 1; continue
         if cleaned.startswith("&END BAND"):
             final_neb_lines.extend([
-                "    &PRINT\n",
-                "      &CONVERGENCE_INFO ON\n",
-                "        &EACH\n",
-                "          BAND 1\n",
-                "        &END EACH\n",
-                "      &END CONVERGENCE_INFO\n",
-                "    &END PRINT\n",
+                "    &CONVERGENCE_INFO ON\n",
+                "      &EACH\n",
+                "        BAND 1\n",
+                "      &END EACH\n",
+                "    &END CONVERGENCE_INFO\n",
                 line,
                 "  &PRINT\n",
                 "    &RESTART\n",

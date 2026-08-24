@@ -73,7 +73,6 @@ def run_neb2_workflow(base_dir="neb"):
     if opt_type == 'diis':
         max_steps_val = int(input("  -> 请输入最大优化步数 [直接回车默认 300]: ").strip() or "300")
 
-    # 重启备份文件控制控件
     backup_copies = int(input("  -> 请输入最多保留的历史 RESTART 备份份数 BACKUP_COPIES [直接回车默认 1]: ").strip() or "1")
 
     print("\n[2/5] 🎯 请配置橡皮筋能带优化的收敛标准矩阵（CONVERGENCE_CONTROL）:")
@@ -215,13 +214,11 @@ def run_neb2_workflow(base_dir="neb"):
                     f"      MAX_FORCE    {max_force}\n",
                     f"      RMS_FORCE    {rms_force}\n",
                     "    &END CONVERGENCE_CONTROL\n\n",
-                    "    &PRINT\n",
-                    "      &CONVERGENCE_INFO ON\n",
-                    "        &EACH\n",
-                    "          BAND 1\n",
-                    "        &END EACH\n",
-                    "      &END CONVERGENCE_INFO\n",
-                    "    &END PRINT\n\n",
+                    "    &CONVERGENCE_INFO ON\n",
+                    "      &EACH\n",
+                    "        BAND 1\n",
+                    "      &END EACH\n",
+                    "    &END CONVERGENCE_INFO\n\n",
                     "    &REPLICA\n      COORD_FILE_NAME xyz/reactant.xyz\n    &END REPLICA\n"
                 ])
                 for r_idx in range(1, n_replicas - 1): final_neb_lines.append(f"    &REPLICA\n      COORD_FILE_NAME xyz/replica_{r_idx:02d}.xyz\n    &END REPLICA\n")
