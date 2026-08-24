@@ -246,6 +246,8 @@ def run_neb2_workflow(base_dir="neb"):
                     "    &REPLICA\n      COORD_FILE_NAME xyz/product.xyz\n    &END REPLICA\n",
                     line,
                     "  &PRINT\n",
+                    "    &RESTART_HISTORY OFF\n",
+                    "    &END RESTART_HISTORY\n",
                     "    &RESTART\n",
                     f"      BACKUP_COPIES {backup_copies}\n",
                     "      &EACH\n",
