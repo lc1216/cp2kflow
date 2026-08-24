@@ -45,7 +45,6 @@ def run_neb_energy_workflow(window_size=15):
 
     all_steps_data = []
 
-    # 策略 1：优先解析主控日志 neb.out（直接抓取全局同步步数与能量）
     candidate_main_outs = ["neb.out"] + [f for f in glob.glob("*.out") if not os.path.splitext(os.path.basename(f))[0].isdigit() and "slurm" not in f.lower() and "-BAND" not in f and "-r-" not in f]
     main_out = candidate_main_outs[0] if os.path.exists(candidate_main_outs[0]) else (candidate_main_outs[1] if len(candidate_main_outs) > 1 else None)
 
@@ -59,7 +58,6 @@ def run_neb_energy_workflow(window_size=15):
             if energies:
                 all_steps_data.append((int(step_str), energies))
 
-    # 策略 2：回退兼容模式 —— 从各 Replica 日志分别抓取并对齐
     if not all_steps_data:
         files = glob.glob("*-BAND*.out")
         if files:
@@ -97,11 +95,9 @@ def run_neb_energy_workflow(window_size=15):
         for val in row_energies:
             row_str += f" | {val:>14.6f}"
 
-        # 1 Hartree = 27.211386 eV
         max_min_val = (max(row_energies) - min(row_energies)) * 27.211386
         row_str += f" | {max_min_val:>16.4f}"
 
-        # 空间拓扑过滤器
         is_energy, fs_energy = row_energies[0], row_energies[-1]
         has_sink = False
         for i in range(1, len(row_energies) - 1):
@@ -134,9 +130,6 @@ def run_neb_energy_workflow(window_size=15):
     if total_valid > 0:
         actual_window = min(window_size, total_valid)
         
-        # =========================================================================
-        # 🟢 方案一：无拓扑过滤（纯数学滑动窗口稳定性分析）
-        # =========================================================================
         best_range_unfiltered = float('inf')
         best_start_unfiltered = 0
         for i in range(total_valid - actual_window + 1):
@@ -159,9 +152,6 @@ def run_neb_energy_workflow(window_size=15):
         print(f"  🚀 【推荐参考过渡态帧】              : 推荐选用历史 Step 【{rec_step_unfiltered}】")
         print(f"     [拓扑状态审计]                    : 目标帧拓扑形态为 {topo_status_strings[rec_step_unfiltered]}")
         
-        # =========================================================================
-        # 🔵 方案二：拓扑严格过滤（刚性单峰物理约束防御窗口）
-        # =========================================================================
         best_range_filtered = float('inf')
         best_start_filtered = -1
         
@@ -208,42 +198,94 @@ def run_neb_energy_workflow(window_size=15):
 
 def run_neb_force_workflow():
     print("\n======================================================================================\n 📊 NEB Convergence Control (conv neb_force): Extracting Global Path Convergence Metrics...\n======================================================================================")
-    candidate_outs = ["neb.out"] + glob.glob("*-BAND1.out") + glob.glob("*-BAND01.out") + glob.glob("*-BAND1.log")
-    candidate_outs += [f for f in glob.glob("*.out") if not os.path.splitext(os.path.basename(f))[0].isdigit() and "slurm" not in f.lower()]
-    candidate_outs = list(dict.fromkeys([f for f in candidate_outs if os.path.exists(f)]))
     
-    if not candidate_outs:
+    files = sorted(glob.glob("*-BAND*.out"))
+    if not files:
+        files = [f for f in glob.glob("*.out") if not os.path.splitext(os.path.basename(f))[0].isdigit() and "slurm" not in f.lower() and "-r-" not in f]
+    
+    if not files:
         print("[错误] 未找到任何可用于提取 NEB 受力收敛的日志文件！")
         sys.exit(1)
-        
-    target_out = candidate_outs[0]
-    print(f" -> 正在解析 NEB 能带受力与位移收敛日志: {target_out}")
-    with open(target_out, 'r', encoding='utf-8', errors='ignore') as f_obj: lines = f_obj.readlines()
-    
-    records, current_step, idx = [], 0, 0
-    while idx < len(lines):
-        match_step = re.search(r'STEP\s*NUMBER\s*:\s*(\d+)', lines[idx], re.I) or re.search(r'Band\s+Step\s+Nr\s*.\s*:\s*(\d+)', lines[idx], re.I) or re.search(r'STEP NUMBER\s*=\s*(\d+)', lines[idx], re.I)
-        if match_step: current_step = int(match_step.group(1))
-        if "RMS DISPLACEMENT" in lines[idx]:
-            window = "".join(lines[max(0, idx-2):min(len(lines), idx+8)])
-            rms_disp = re.search(r'RMS DISPLACEMENT\s*[=:]?\s*([-\d\.]+)\s*\[\s*([-\d\.]+)\s*\]\s*\(\s*(\w+)\)', window, re.I)
-            max_disp = re.search(r'MAX DISPLACEMENT\s*[=:]?\s*([-\d\.]+)\s*\[\s*([-\d\.]+)\s*\]\s*\(\s*(\w+)\)', window, re.I)
-            rms_force = re.search(r'RMS FORCE\s*[=:]?\s*([-\d\.]+)\s*\[\s*([-\d\.]+)\s*\]\s*\(\s*(\w+)\)', window, re.I)
-            max_force = re.search(r'MAX FORCE\s*[=:]?\s*([-\d\.]+)\s*\[\s*([-\d\.]+)\s*\]\s*\(\s*(\w+)\)', window, re.I)
-            if rms_disp and max_disp and rms_force and max_force:
-                records.append({
-                    "step": current_step, 
-                    "rms_disp": f"{rms_disp.group(1)} [{rms_disp.group(2)}] ( {rms_disp.group(3)} )", 
-                    "max_disp": f"{max_disp.group(1)} [{max_disp.group(2)}] ( {max_disp.group(3)} )", 
-                    "rms_force": f"{rms_force.group(1)} [{rms_force.group(2)}] ( {rms_force.group(3)} )", 
-                    "max_force": f"{max_force.group(1)} [{max_force.group(2)}] ( {max_force.group(3)} )"
-                })
-        idx += 1
-        
-    if not records:
-        print("⚠️ [提示] 尚未在日志中捕获到能带受力收敛记录。")
+
+    step_metrics = {}
+
+    for fname in files:
+        band_match = re.search(r'-BAND(\d+)\.out', fname, re.I)
+        band_id = int(band_match.group(1)) if band_match else 0
+
+        try:
+            with open(fname, 'r', encoding='utf-8', errors='ignore') as f_obj:
+                lines = f_obj.readlines()
+        except Exception:
+            continue
+
+        current_step = 0
+        step_found_explicitly = False
+        seq_step = 0
+
+        for idx, line in enumerate(lines):
+            match_step = (re.search(r'STEP\s*NUMBER\s*:\s*(\d+)', line, re.I) or 
+                          re.search(r'Band\s+Step\s+Nr\s*.\s*:\s*(\d+)', line, re.I) or 
+                          re.search(r'STEP NUMBER\s*=\s*(\d+)', line, re.I) or
+                          re.search(r'Step\s+number\s+(\d+)', line, re.I))
+            if match_step:
+                current_step = int(match_step.group(1))
+                step_found_explicitly = True
+
+            if "RMS DISPLACEMENT" in line:
+                window = "".join(lines[max(0, idx-2):min(len(lines), idx+8)])
+                rms_disp = re.search(r'RMS DISPLACEMENT\s*[=:]?\s*([-\d\.]+)\s*\[\s*([-\d\.]+)\s*\]', window, re.I)
+                max_disp = re.search(r'MAX DISPLACEMENT\s*[=:]?\s*([-\d\.]+)\s*\[\s*([-\d\.]+)\s*\]', window, re.I)
+                rms_force = re.search(r'RMS FORCE\s*[=:]?\s*([-\d\.]+)\s*\[\s*([-\d\.]+)\s*\]', window, re.I)
+                max_force = re.search(r'MAX FORCE\s*[=:]?\s*([-\d\.]+)\s*\[\s*([-\d\.]+)\s*\]', window, re.I)
+
+                if rms_disp and max_disp and rms_force and max_force:
+                    actual_step = current_step if step_found_explicitly else seq_step
+                    seq_step += 1
+
+                    if actual_step not in step_metrics:
+                        step_metrics[actual_step] = {
+                            'rms_disp': [],
+                            'max_disp': [],
+                            'rms_force': [],
+                            'max_force': []
+                        }
+
+                    step_metrics[actual_step]['rms_disp'].append((float(rms_disp.group(1)), rms_disp.group(2), band_id))
+                    step_metrics[actual_step]['max_disp'].append((float(max_disp.group(1)), max_disp.group(2), band_id))
+                    step_metrics[actual_step]['rms_force'].append((float(rms_force.group(1)), rms_force.group(2), band_id))
+                    step_metrics[actual_step]['max_force'].append((float(max_force.group(1)), max_force.group(2), band_id))
+
+    if not step_metrics:
+        print("⚠️ [提示] 遍历所有日志均未捕获到能带受力/位移收敛记录（可能尚未完成首步力学弛豫计算）。")
         return
 
+    sorted_steps = sorted(step_metrics.keys())
+    records = []
+
+    for st in sorted_steps:
+        m = step_metrics[st]
+        
+        def format_max_metric(entry_list):
+            if not entry_list:
+                return "N/A"
+            val, target, band_id = max(entry_list, key=lambda x: x[0])
+            try:
+                target_val = float(target)
+                conv_str = "YES" if val <= target_val else "NO"
+            except ValueError:
+                conv_str = "N/A"
+            return f"{val:<8.5f} [ {target} ] ( {conv_str:>3} )"
+
+        records.append({
+            "step": st,
+            "rms_disp": format_max_metric(m['rms_disp']),
+            "max_disp": format_max_metric(m['max_disp']),
+            "rms_force": format_max_metric(m['rms_force']),
+            "max_force": format_max_metric(m['max_force'])
+        })
+
+    print(f" -> 已完成全路径能带扫描：四项指标均动态取各 Replica 中【最大残差】作为最严格全局收敛判据。")
     header = f"{'Step':^6} | {'RMS Displacement':^26} | {'Max Displacement':^26} | {'RMS Force':^22} | {'Max Force':^22}"
     print(header + f"\n{'-'*6}-+-{'-'*26}-+-{'-'*26}-+-{'-'*22}-+-{'-'*22}")
     for r in records: 
