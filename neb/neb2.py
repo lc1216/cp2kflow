@@ -76,16 +76,36 @@ def run_neb2_workflow(base_dir="neb"):
     backup_copies = int(input("  -> 请输入最多保留的历史 RESTART 备份份数 BACKUP_COPIES [直接回车默认 1]: ").strip() or "1")
 
     print("\n[2/5] 🎯 请配置橡皮筋能带优化的收敛标准矩阵（CONVERGENCE_CONTROL）:")
+    print("     💡 可输入具体期望的力学阈值数值（如 0.05 或 0.02，单位: eV/Å），系统将自动联动换算 4 项控制线。")
     conv_input = input("  -> 请输入选择/数值 [直接回车默认 0.05]: ").strip().lower()
+    
     if conv_input == 'n':
-        max_force = input("     -> 请输入最大残余受力 MAX_FORCE    (建议 1.0E-3): ") or "1.0E-3"
-        rms_force = input("     -> 请输入均方根残余受力 RMS_FORCE  (建议 6.5E-4): ") or "6.5E-4"
-        max_dr = input("     -> 请输入最大坐标位移 MAX_DR       (建议 4.4E-4): ") or "4.4E-4"
-        rms_dr = input("     -> 请输入均方根坐标位移 RMS_DR     (建议 2.2E-4): ") or "2.2E-4"
+        max_force = input("     -> 请输入最大残余受力 MAX_FORCE    (建议 1.0E-3): ").strip() or "1.0E-3"
+        rms_force = input("     -> 请输入均方根残余受力 RMS_FORCE  (建议 6.5E-4): ").strip() or "6.5E-4"
+        max_dr = input("     -> 请输入最大坐标位移 MAX_DR       (建议 4.4E-4): ").strip() or "4.4E-4"
+        rms_dr = input("     -> 请输入均方根坐标位移 RMS_DR     (建议 2.2E-4): ").strip() or "2.2E-4"
     else:
-        target_ev = float(conv_input) if conv_input else 0.05
+        target_ev = 0.05
+        if conv_input:
+            try:
+                target_ev = float(conv_input)
+            except ValueError:
+                target_ev = 0.05
+        
+        # 换算 CP2K (Hartree/Bohr) 标准：1 Hartree/Bohr ≈ 51.422067 eV/Å
         max_force_val = target_ev / 51.422067
-        max_force, rms_force, max_dr, rms_dr = f"{max_force_val:.2E}", f"{(max_force_val/1.5):.2E}", f"{(max_force_val/2.25):.2E}", f"{(max_force_val/4.5):.2E}"
+        max_force = f"{max_force_val:.2E}"
+        rms_force = f"{(max_force_val / 1.5):.2E}"
+        max_dr    = f"{(max_force_val / 2.25):.2E}"
+        rms_dr    = f"{(max_force_val / 4.5):.2E}"
+
+    print("\n--------------------------------------------------")
+    print(f"📊 [BAND 橡皮筋优化四项收敛矩阵已锁定]")
+    print(f"  ├─ MAX_FORCE : {max_force:<10} (最大残余受力, Hartree/Bohr)")
+    print(f"  ├─ RMS_FORCE : {rms_force:<10} (均方根残余受力, Hartree/Bohr)")
+    print(f"  ├─ MAX_DR    : {max_dr:<10} (最大坐标位移, Bohr)")
+    print(f"  └─ RMS_DR    : {rms_dr:<10} (均方根坐标位移, Bohr)")
+    print("--------------------------------------------------")
 
     os.makedirs(path_dir, exist_ok=True)
 
