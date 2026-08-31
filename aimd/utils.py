@@ -1,14 +1,13 @@
 def rebuild_inp_for_aimd(orig_lines, current_atoms, steps, timestep, temp, ensemble, scf_choice, 
-                            final_charge, final_mult, inherited_uks, print_forces,
-                            print_freq, restart_freq, backup_copies, csvr_timecon, eps_scf_val,
-                            baro_press="1.0", baro_timecon="100.0"):
+                        final_charge, final_mult, inherited_uks, print_forces,
+                        print_freq, restart_freq, backup_copies, csvr_timecon, eps_scf_val,
+                        baro_press="1.0", baro_timecon="100.0"):
     """🧠 高精动力学状态机流式文本编译器：深度支持 NVT / NVE / NPT 全系综与手动 I/O 控制线"""
     final_lines = []
     idx = 0
     in_global = False
     in_subsys = False
     skip_coord = False
-    in_qs = False
     in_scf = False
     in_outer_scf = False
     
@@ -103,7 +102,8 @@ def rebuild_inp_for_aimd(orig_lines, current_atoms, steps, timestep, temp, ensem
                 final_lines.append("        NBROYDEN 8\n")
                 final_lines.append("      &END MIXING\n")
                 final_lines.append("    &END SCF\n")
-                while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END SCF"): idx += 1
+                while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END SCF"): 
+                    idx += 1
                 idx += 1; continue
             elif scf_choice == "ot_diis":
                 final_lines.append("    &SCF\n")
@@ -119,7 +119,8 @@ def rebuild_inp_for_aimd(orig_lines, current_atoms, steps, timestep, temp, ensem
                 final_lines.append(f"        EPS_SCF {eps_scf_val}\n")
                 final_lines.append("      &END OUTER_SCF\n")
                 final_lines.append("    &END SCF\n")
-                while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END SCF"): idx += 1
+                while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END SCF"): 
+                    idx += 1
                 idx += 1; continue
             else:
                 in_scf = True
@@ -150,7 +151,8 @@ def rebuild_inp_for_aimd(orig_lines, current_atoms, steps, timestep, temp, ensem
                 final_lines.append(line)
                 idx += 1; continue
             if s.startswith("&PRINT"):
-                while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END PRINT"): idx += 1
+                while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END PRINT"): 
+                    idx += 1
                 idx += 1; continue
             final_lines.append(line)
             idx += 1; continue
@@ -204,7 +206,8 @@ def rebuild_inp_for_aimd(orig_lines, current_atoms, steps, timestep, temp, ensem
             final_lines.append("    &RESTART_HISTORY OFF\n    &END RESTART_HISTORY\n")
             final_lines.append("  &END PRINT\n")
             
-            while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END MOTION"): idx += 1
+            while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END MOTION"): 
+                idx += 1
             final_lines.append("&END MOTION\n")
             idx += 1; continue
 

@@ -90,16 +90,18 @@ def run_neb1_workflow(base_dir="neb"):
             
     close_ot_choice, t_smear = 'n', "800"
     if ot_is_on:
-        print("\n[📊 OT状态检测] 检测到母版 geo_opt.inp 中的 &OT 处于开启状态（模式二）。")
-        user_close_ot = input("是否关闭 OT 并强行换装为【模式一】（显式对角化+金属/开壳层防线）? [y/n, 默认y]: ").strip().lower()
-        if user_close_ot != 'n':
+        print("\n[📊 OT状态检测] 检测到母版 geo_opt.inp 中的 &OT 处于开启状态。")
+        user_close_ot = input("是否关闭 OT 并换装为显式对角化+金属Smear防线? [y/n, 默认n]: ").strip().lower()
+        if user_close_ot == 'y':
             close_ot_choice = 'y'
             t_smear = input("  -> 请输入电子温度 ELECTRONIC_TEMPERATURE [K] [直接回车默认 800]: ").strip() or "800"
 
     q_map = {}; current_kind = None
     for line in geo_inp_lines:
         cl = line.strip().upper()
-        if cl.startswith("&KIND"): current_kind = cl.split()[1]
+        if cl.startswith("&KIND"): 
+            parts = cl.split()
+            if len(parts) > 1: current_kind = parts[1]
         elif cl.startswith("&END KIND"): current_kind = None
         elif current_kind and "BASIS_SET" in cl and "-Q" in cl:
             try: q_map[current_kind] = int(''.join(filter(str.isdigit, cl.split("-Q")[-1].split()[0])))
@@ -130,8 +132,12 @@ def run_neb1_workflow(base_dir="neb"):
         except ValueError: pass
 
     global_start_idx = elem_entries[idx_start - 1]; global_target_idx = elem_entries[idx_target - 1]
-    is_atoms = optimized_atoms.copy(); target_pos = is_atoms[global_target_idx].position.copy(); del is_atoms[global_target_idx]
-    fs_atoms = is_atoms.copy(); moving_idx_in_is = global_start_idx - 1 if global_start_idx > global_target_idx else global_start_idx
+    is_atoms = optimized_atoms.copy()
+    target_pos = is_atoms[global_target_idx].position.copy()
+    del is_atoms[global_target_idx]
+    
+    fs_atoms = is_atoms.copy()
+    moving_idx_in_is = global_start_idx - 1 if global_start_idx > global_target_idx else global_start_idx
     fs_atoms[moving_idx_in_is].position = target_pos
 
     total_valence = sum(q_map.get(atom.symbol.upper(), 0) for atom in is_atoms)
@@ -145,17 +151,20 @@ def run_neb1_workflow(base_dir="neb"):
 
     def rebuild_inp_for_neb(orig_lines, current_cell, current_atoms, final_mult, final_charge, final_uks,
                             t_rad, e_scf, f_max, f_rms, dr_max, dr_rms):
-        final_lines = []; in_subsys = skip_cell = skip_coord = in_geo_opt = in_bfgs = in_scf = skip_mode = False
-        for line in orig_lines:
-            cleaned = line.strip(); s = cleaned.upper()
-            if skip_mode:
-                if s.startswith('&END DFT'): skip_mode = False
-                else: continue
+        final_lines = []
+        in_subsys = skip_cell = skip_coord = in_geo_opt = in_bfgs = False
+        idx = 0
+        while idx < len(orig_lines):
+            line = orig_lines[idx]
+            cleaned = line.strip()
+            s = cleaned.upper()
+
             if not cleaned or cleaned.startswith('#') or cleaned.startswith('!'):
-                if not (in_scf and close_ot_choice == 'y'): final_lines.append(line)
+                final_lines.append(line)
+                idx += 1
                 continue
+
             if s.startswith("&SCF") and not s.startswith("&END"):
-                in_scf = True
                 if close_ot_choice == 'y':
                     final_lines.append("    &SCF\n")
                     final_lines.append("      &OT OFF\n      &END OT\n")
@@ -173,43 +182,118 @@ def run_neb1_workflow(base_dir="neb"):
                     final_lines.append("        NBROYDEN 8\n")
                     final_lines.append("      &END MIXING\n")
                     final_lines.append("    &END SCF\n")
-                    skip_mode = True; continue
-            if s.startswith('EPS_SCF'): final_lines.append(f"      EPS_SCF  {e_scf}\n"); continue
-            if s.startswith('MULTIPLICITY'):
-                final_lines.extend([f"    MULTIPLICITY    {final_mult}\n", f"    CHARGE          {final_charge}\n", f"    UKS             {' .TRUE.' if final_uks else ' .FALSE.'}\n"])
-                continue
-            if s.startswith('CHARGE') or s.startswith('UKS'): continue
-            if s.startswith('&SUBSYS'): in_subsys = True
-            elif s.startswith('&END SUBSYS'): in_subsys = False
-            if in_subsys and s.startswith('&CELL') and not s.startswith('&CELL_OPT'):
-                skip_cell = True; final_lines.append("    &CELL\n")
-                for i, char in enumerate(['A','B','C']): final_lines.append(f"      {char}     {current_cell[i][0]:>14.8f}    {current_cell[i][1]:>14.8f}    {current_cell[i][2]:>14.8f}\n")
-                final_lines.append("      PERIODIC XYZ\n    &END CELL\n"); continue
-            if skip_cell:
-                if s.startswith('&END CELL'): skip_cell = False
-                continue
-            if in_subsys and s.startswith('&COORD'):
-                skip_coord = True; final_lines.append("    &COORD\n")
-                for atom in current_atoms: final_lines.append(f"      {atom.symbol:<10}    {atom.position[0]:>14.8f}    {atom.position[1]:>14.8f}    {atom.position[2]:>14.8f}\n")
-                final_lines.append("    &END COORD\n"); continue
-            if skip_coord:
-                if s.startswith('&END COORD'): skip_coord = False
-                continue
-            if s.startswith('&GEO_OPT'): in_geo_opt = True; final_lines.append(line); continue
-            if in_geo_opt:
-                if s.startswith('&BFGS'): in_bfgs = True; final_lines.append(line); continue
-                if in_bfgs:
-                    if s.startswith('TRUST_RADIUS'): continue 
-                    if s.startswith('&END BFGS') or s.startswith('&END'):
-                        in_bfgs = False; final_lines.extend([f"        TRUST_RADIUS {t_rad}\n", line]); continue
+                    while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END SCF"):
+                        idx += 1
+                    idx += 1
+                    continue
                 else:
-                    if s.startswith('MAX_DR') or s.startswith('RMS_DR') or s.startswith('MAX_FORCE') or s.startswith('RMS_FORCE'): continue 
+                    final_lines.append(line)
+                    idx += 1
+                    continue
+
+            if s.startswith('EPS_SCF'):
+                final_lines.append(f"      EPS_SCF  {e_scf}\n")
+                idx += 1
+                continue
+
+            if s.startswith('MULTIPLICITY'):
+                final_lines.extend([
+                    f"    MULTIPLICITY    {final_mult}\n",
+                    f"    CHARGE          {final_charge}\n",
+                    f"    UKS             {' .TRUE.' if final_uks else ' .FALSE.'}\n"
+                ])
+                idx += 1
+                continue
+
+            if s.startswith('CHARGE') or s.startswith('UKS'):
+                idx += 1
+                continue
+
+            if s.startswith('&SUBSYS'):
+                in_subsys = True
+                final_lines.append(line)
+                idx += 1
+                continue
+            elif s.startswith('&END SUBSYS'):
+                in_subsys = False
+                final_lines.append(line)
+                idx += 1
+                continue
+
+            if in_subsys and s.startswith('&CELL') and not s.startswith('&CELL_OPT'):
+                skip_cell = True
+                final_lines.append("    &CELL\n")
+                for i, char in enumerate(['A', 'B', 'C']):
+                    final_lines.append(f"      {char}     {current_cell[i][0]:>14.8f}    {current_cell[i][1]:>14.8f}    {current_cell[i][2]:>14.8f}\n")
+                final_lines.append("      PERIODIC XYZ\n    &END CELL\n")
+                idx += 1
+                continue
+
+            if skip_cell:
+                if s.startswith('&END CELL'):
+                    skip_cell = False
+                idx += 1
+                continue
+
+            if in_subsys and s.startswith('&COORD'):
+                skip_coord = True
+                final_lines.append("    &COORD\n")
+                for atom in current_atoms:
+                    final_lines.append(f"      {atom.symbol:<10}    {atom.position[0]:>14.8f}    {atom.position[1]:>14.8f}    {atom.position[2]:>14.8f}\n")
+                final_lines.append("    &END COORD\n")
+                idx += 1
+                continue
+
+            if skip_coord:
+                if s.startswith('&END COORD'):
+                    skip_coord = False
+                idx += 1
+                continue
+
+            if s.startswith('&GEO_OPT'):
+                in_geo_opt = True
+                final_lines.append(line)
+                idx += 1
+                continue
+
+            if in_geo_opt:
+                if s.startswith('&BFGS'):
+                    in_bfgs = True
+                    final_lines.append(line)
+                    idx += 1
+                    continue
+                if in_bfgs:
+                    if s.startswith('TRUST_RADIUS'):
+                        idx += 1
+                        continue
+                    if s.startswith('&END BFGS') or s.startswith('&END'):
+                        in_bfgs = False
+                        final_lines.extend([f"        TRUST_RADIUS {t_rad}\n", line])
+                        idx += 1
+                        continue
+                else:
+                    if s.startswith('MAX_DR') or s.startswith('RMS_DR') or s.startswith('MAX_FORCE') or s.startswith('RMS_FORCE'):
+                        idx += 1
+                        continue
                     if s.startswith('&END GEO_OPT') or s.startswith('&END'):
-                        in_geo_opt = False; final_lines.extend([f"      MAX_DR       {dr_max}\n", f"      RMS_DR       {dr_rms}\n", f"      MAX_FORCE    {f_max}\n", f"      RMS_FORCE    {f_rms}\n", line]); continue
+                        in_geo_opt = False
+                        final_lines.extend([
+                            f"      MAX_DR       {dr_max}\n",
+                            f"      RMS_DR       {dr_rms}\n",
+                            f"      MAX_FORCE    {f_max}\n",
+                            f"      RMS_FORCE    {f_rms}\n",
+                            line
+                        ])
+                        idx += 1
+                        continue
+
             final_lines.append(line)
+            idx += 1
         return final_lines
 
-    os.makedirs(os.path.join(base_dir, 'IS'), exist_ok=True); os.makedirs(os.path.join(base_dir, 'FS'), exist_ok=True)
+    os.makedirs(os.path.join(base_dir, 'IS'), exist_ok=True)
+    os.makedirs(os.path.join(base_dir, 'FS'), exist_ok=True)
+
     with open(os.path.join(base_dir, 'IS', 'geo_opt.inp'), 'w', encoding='utf-8') as f: 
         f.writelines(rebuild_inp_for_neb(geo_inp_lines, optimized_atoms.get_cell(), is_atoms, final_mult, new_charge, new_uks, trust_radius_input, eps_scf_input, max_force, rms_force, max_dr, rms_dr))
     with open(os.path.join(base_dir, 'FS', 'geo_opt.inp'), 'w', encoding='utf-8') as f: 
@@ -217,8 +301,11 @@ def run_neb1_workflow(base_dir="neb"):
     
     slurm_filename = "cp2k_slurm.sh"
     if os.path.exists(slurm_filename):
-        with open(slurm_filename, 'r', encoding='utf-8') as f: slurm_lines = f.readlines()
+        with open(slurm_filename, 'r', encoding='utf-8') as f: 
+            slurm_lines = f.readlines()
         new_slurm_lines = [('INPUT_FILE="geo_opt.inp"\n' if l.strip().startswith("INPUT_FILE=") else ('OUTPUT_FILE="geo_opt.out"\n' if l.strip().startswith("OUTPUT_FILE=") else l)) for l in slurm_lines]
         for d in ['IS', 'FS']:
-            with open(os.path.join(base_dir, d, slurm_filename), 'w', encoding='utf-8') as f: f.writelines(new_slurm_lines)
+            with open(os.path.join(base_dir, d, slurm_filename), 'w', encoding='utf-8') as f: 
+                f.writelines(new_slurm_lines)
+                
     print("\n" + "="*50 + f"\n🎉 [NEB1 缺陷端点衍生完毕]\n -> 初态和末态输入文件已成功读取 CONTCAR 并渲染落盘。\n" + "="*50)

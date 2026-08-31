@@ -1,10 +1,13 @@
+import os
 import sys
+
+# 确保脚本根目录加入 Python 搜索路径
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+
 from help_menu import print_help_menu
-from opt import cell_opt
-from opt import geo_opt
-from aimd import aimd1
-from aimd import aimd2
-import neb
+from opt import run_cell_opt_workflow, run_geo_opt_workflow
+from aimd import run_aimd1_workflow, run_aimd2_workflow
+from neb import run_neb1_workflow, run_neb2_workflow, run_neb3_workflow
 import conv
 import restart
 import convert
@@ -22,24 +25,24 @@ if __name__ == "__main__":
     # 🟢 核心命令路由控制枢纽
     # =========================================================================
     if cmd_arg == 'cell':
-        cell_opt.run_cell_opt_workflow()
+        run_cell_opt_workflow()
     elif cmd_arg == 'geo':
-        geo_opt.run_geo_opt_workflow()
+        run_geo_opt_workflow()
     elif cmd_arg == 'dos':
         esc.run_pdos_workflow()
         
     elif cmd_arg == 'neb1':
-        neb.run_neb1_workflow(base_dir_arg) 
+        run_neb1_workflow(base_dir_arg) 
     elif cmd_arg == 'neb2':
-        neb.run_neb2_workflow(base_dir_arg)
+        run_neb2_workflow(base_dir_arg)
     elif cmd_arg == 'neb3':
         frame_arg = sys.argv[2] if len(sys.argv) > 2 else "-1"
-        neb.run_neb3_workflow(frame_arg) 
+        run_neb3_workflow(frame_arg) 
         
     elif cmd_arg == 'aimd1':
-        aimd1.run_aimd1_workflow(base_dir_arg)
+        run_aimd1_workflow(base_dir_arg)
     elif cmd_arg == 'aimd2':
-        aimd2.run_aimd2_workflow(base_dir_arg)
+        run_aimd2_workflow(base_dir_arg)
         
     elif cmd_arg == 'restart':
         if len(sys.argv) > 2:
