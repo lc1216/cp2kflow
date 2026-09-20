@@ -27,6 +27,7 @@ def print_help_menu():
     print("                   AIMD 模块将自动寻找并读取优化收敛后的结构文件 (geo_opt-1.restart)。")
     print("    - python cp2kflow.py aimd1 [文件夹]       : 单点缺陷动力学特异化造样 (支持 Na/Li 离子定点/随机空位剔除，注入 ASPC 外推机制与 CSVR 恒温器)")
     print("    - python cp2kflow.py aimd2 [文件夹]       : 浓度格栅梯度全自动批量建档 (依据可选步长 n 进行增量级联式批量裁剪，自适应电荷死锁，删除账本 txt 自动落盘)")
+    print("    - python cp2kflow.py aimd_grad [文件夹]   : 梯度累计扣取原子 AIMD (支持步长阶梯扣除、随机种子可复现锁定、自适应时长与 eV 收敛门禁)")
     print("")
     print("【🔄 RESTART 模块 - 原地断点接力大闸】")
     print("   - python cp2kflow.py restart              : 原地独立接力续跑控制 (自适应捞取最新 *.restart 断点树，自动备份历史主日志为 .out.bak，一键衍生 cp2k_restart.sh 并生成手动递交引导)")

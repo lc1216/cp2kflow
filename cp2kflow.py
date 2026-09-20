@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from help_menu import print_help_menu
 from opt import run_cell_opt_workflow, run_geo_opt_workflow
-from aimd import run_aimd1_workflow, run_aimd2_workflow
+from aimd import run_aimd1_workflow, run_aimd2_workflow, run_aimd_grad_workflow
 from neb import run_neb1_workflow, run_neb2_workflow, run_neb3_workflow
 import conv
 import restart
@@ -43,6 +43,9 @@ if __name__ == "__main__":
         run_aimd1_workflow(base_dir_arg)
     elif cmd_arg == 'aimd2':
         run_aimd2_workflow(base_dir_arg)
+    elif cmd_arg == 'aimd_grad':
+        target_dir = sys.argv[2] if len(sys.argv) > 2 else "gradient_md"
+        run_aimd_grad_workflow(target_dir)
         
     elif cmd_arg == 'restart':
         if len(sys.argv) > 2:
