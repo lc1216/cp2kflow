@@ -48,7 +48,7 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
         print(f"  -> 元素 【{elem:<2}】: 包含 {count:>3} 个原子")
     
     # 1. 目标原子及梯度数量设定
-    target_elem = input("\n[1/4] 🎯 请输入期望梯度扣取的原子种类 (如 Li/Na): ").strip()
+    target_elem = input("\n[1/5] 🎯 请输入期望梯度扣取的原子种类 (如 Li/Na): ").strip()
     matched_elem = next((e for e in element_counts if e.upper() == target_elem.upper()), None)
     if not matched_elem:
         print(f"❌ 体系中未找到指定元素: {target_elem}")
@@ -89,7 +89,7 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
     # 3. 自洽场求解算法选择
     scf_choice = "keep"
     if ot_is_on:
-        print("\n[2/4] ⚡ 电子步 SCF 求解策略:")
+        print("\n[2/5] ⚡ 电子步 SCF 求解策略:")
         print("  [1] 保持母版 OT-CG (推荐，最为稳健)")
         print("  [2] 换装高速 OT-DIIS (绝缘体/宽带隙加速推荐)")
         print("  [3] 关闭 OT，退回传统对角化+Broyden混合 (金属/导体体系适用)")
@@ -98,7 +98,7 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
         elif scf_input == '3': scf_choice = "diis_diag"
 
     # 4. 动力学控制参数配置（支持总时长与步数换算、系综与控温选择）
-    print("\n[3/4] ⏱️ 动力学时长、系综与热力学参数控制:")
+    print("\n[3/5] ⏱️ 动力学时长、系综与热力学参数控制:")
     timestep = float(input("  -> 积分时间步长 TIMESTEP (fs) [默认 1.0]: ").strip() or "1.0")
     
     time_or_steps = input("  -> 是否通过总时长 (ps) 设定模拟长度? [y/n, 默认 n 直接指定步数]: ").strip().lower()
@@ -123,7 +123,7 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
         baro_timecon = input("  -> NPT 控压时间常数 TIMECON (fs) [默认 100.0]: ").strip() or "100.0"
 
     # 5. 收敛标准（eV 单位换算）与轨迹输出落盘
-    print("\n[4/4] 🔬 收敛精度门禁与输出配置:")
+    print("\n[4/5] 🔬 收敛精度门禁与输出配置:")
     print("  -> SCF 收敛判定标准 (单位: eV)")
     print("     [默认推荐]: 常规 AIMD 平衡精度推荐 1.0E-5 eV (约 3.67E-7 Hartree)")
     eps_scf_ev_str = input("  -> 请输入 EPS_SCF 能量收敛门禁 (eV) [默认 1.0E-5]: ").strip() or "1.0E-5"
@@ -141,6 +141,29 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
     backup_copies = input("  -> RESTART 备份份数 [默认 2]: ").strip() or "2"
     print_forces = True if input("  -> 是否输出受力轨迹 (*-frc-1.xyz)? [y/n, 默认 n]: ").strip().lower() == 'y' else False
 
+    # 6. 【新增】所有 AIMD 参数输入完后，询问并配置 Slurm 计算时间
+    print("\n[5/5] ⏳ HPC Slurm 调度计算时间控制:")
+    default_walltime = "120:00:00"
+    # 自动探测母版中的已有时间设置
+    if os.path.exists("cp2k_slurm.sh"):
+        with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:
+            for line in f_sh:
+                m = re.match(r'^\s*#SBATCH\s+(-t|--time=)\s*(\S+)', line)
+                if m:
+                    default_walltime = m.group(2)
+                    break
+
+    walltime_input = input(f"  -> 请输入 Slurm 作业最大运行时间限制 [默认 {default_walltime}]: ").strip()
+    if not walltime_input:
+        chosen_walltime = default_walltime
+    else:
+        # 支持纯数字（如输入 24 自动转为 24:00:00）
+        if walltime_input.isdigit():
+            chosen_walltime = f"{walltime_input}:00:00"
+        else:
+            chosen_walltime = walltime_input
+    print(f"     => Slurm 计算墙钟时间已设定为: {chosen_walltime}")
+
     # 生成扣除序列（全生命周期保证同种子同顺序）
     elem_indices = [i for i, sym in enumerate(all_symbols) if sym.upper() == matched_elem.upper()]
     # 打乱原子池，作为统一抽取的顺序链
@@ -153,6 +176,7 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
         f"梯度每次扣除步长: {step_del}\n",
         f"伪随机种子 RANDOM_SEED: {seed_val}\n",
         f"SCF 收敛标准: {eps_scf_ev_str} eV ({eps_scf_val} Hartree)\n",
+        f"Slurm 计算时限: {chosen_walltime}\n",
         "=" * 60 + "\n"
     ]
 
@@ -168,7 +192,7 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
         sub_dir = os.path.join(target_dir, folder_name)
         os.makedirs(sub_dir, exist_ok=True)
 
-        # 核心：累计扣取（从同一随机序列切片取出前 num_del 个，实现后一个基于前一个扣除）
+        # 核心：累计扣取（从同一随机序列切片取出前 num_del 个）
         accumulated_del_indices = shuffled_del_pool[:num_del]
         keep_indices = [i for i in range(len(all_symbols)) if i not in accumulated_del_indices]
         folder_atoms = base_atoms[keep_indices]
@@ -185,7 +209,7 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
         summary_log.append(f"[{folder_name}] 累计扣除: {num_del} 个 | 剔除原子全局序号: {del_id_str} | CHARGE={folder_charge}, MULT={folder_mult}\n")
         print(f" -> 编译梯度子目录: {folder_name} (累计扣除 {num_del:2d} 个原子) | CHARGE: {folder_charge}, MULT: {folder_mult}")
 
-        # 生成输入文件（rebuild_inp_for_aimd 会自动开启 xyz 和 cell 轨迹输出）
+        # 生成输入文件
         aimd_inp = rebuild_inp_for_aimd(
             orig_lines=geo_inp_lines,
             current_atoms=folder_atoms,
@@ -210,18 +234,33 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
         with open(os.path.join(sub_dir, "aimd.inp"), 'w', encoding='utf-8') as f:
             f.writelines(aimd_inp)
 
-        # 衍生 Slurm 脚本并重定向至 aimd.out
+        # 衍生 Slurm 脚本：重定向 aimd.inp / aimd.out，并覆写计算时间
         if os.path.exists("cp2k_slurm.sh"):
             with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:
                 slurm_lines = f_sh.readlines()
+            
+            new_slurm_lines = []
+            time_modified = False
+            for line in slurm_lines:
+                # 1. 替换 -t 或 --time
+                if re.match(r'^\s*#SBATCH\s+(-t|--time=)', line):
+                    new_slurm_lines.append(f"#SBATCH -t {chosen_walltime}\n")
+                    time_modified = True
+                # 2. 替换输入文件
+                elif line.strip().startswith("INPUT_FILE="):
+                    new_slurm_lines.append('INPUT_FILE="aimd.inp"\n')
+                # 3. 替换输出文件
+                elif line.strip().startswith("OUTPUT_FILE="):
+                    new_slurm_lines.append('OUTPUT_FILE="aimd.out"\n')
+                else:
+                    new_slurm_lines.append(line)
+            
+            # 若原始脚本中无时间行，在 #!/bin/bash 后自动补齐
+            if not time_modified:
+                new_slurm_lines.insert(1, f"#SBATCH -t {chosen_walltime}\n")
+
             with open(os.path.join(sub_dir, "cp2k_slurm.sh"), 'w', encoding='utf-8') as f_sh:
-                for line in slurm_lines:
-                    if line.strip().startswith("INPUT_FILE="):
-                        f_sh.write('INPUT_FILE="aimd.inp"\n')
-                    elif line.strip().startswith("OUTPUT_FILE="):
-                        f_sh.write('OUTPUT_FILE="aimd.out"\n')
-                    else:
-                        f_sh.write(line)
+                f_sh.writelines(new_slurm_lines)
 
     # 导出扣取明细对账单
     with open(os.path.join(target_dir, "gradient_records.txt"), 'w', encoding='utf-8') as f_rec:
@@ -231,5 +270,6 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
     print("🎉 【aimd_grad 梯度扣取 AIMD 任务部署完成】")
     print(f"📁 梯度总目录路径 : {os.path.abspath(target_dir)}")
     print(f"📄 原子扣除审计对账单 : {os.path.abspath(os.path.join(target_dir, 'gradient_records.txt'))}")
+    print(f"⏰ Slurm 最大运行时间 : {chosen_walltime}")
     print("📌 各子文件夹内计算时将生成: aimd-pos-1.xyz, aimd-1.cell 以及输出日志 aimd.out")
     print("=" * 68 + "\n")
