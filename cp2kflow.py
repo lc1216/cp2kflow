@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from help_menu import print_help_menu
 from opt import run_cell_opt_workflow, run_geo_opt_workflow
 from aimd import run_aimd_single_workflow, run_aimd_grad_workflow
-from neb import run_neb1_workflow, run_neb2_workflow, run_neb3_workflow
+from neb import run_neb_workflow, run_neb3_workflow
 import conv
 import restart
 import convert
@@ -31,13 +31,11 @@ if __name__ == "__main__":
     elif cmd_arg == 'dos':
         esc.run_pdos_workflow()
         
-    elif cmd_arg == 'neb1':
-        run_neb1_workflow(base_dir_arg) 
-    elif cmd_arg == 'neb2':
-        run_neb2_workflow(base_dir_arg)
+    elif cmd_arg == 'neb':
+        run_neb_workflow(base_dir_arg)
     elif cmd_arg == 'neb3':
         frame_arg = sys.argv[2] if len(sys.argv) > 2 else "-1"
-        run_neb3_workflow(frame_arg) 
+        run_neb3_workflow(frame_arg)
         
     elif cmd_arg == 'aimd_single':
         target_dir = sys.argv[2] if len(sys.argv) > 2 else "md"
