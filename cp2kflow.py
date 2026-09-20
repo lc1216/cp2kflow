@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from help_menu import print_help_menu
 from opt import run_cell_opt_workflow, run_geo_opt_workflow
-from aimd import run_aimd1_workflow, run_aimd2_workflow, run_aimd_grad_workflow
+from aimd import run_aimd_single_workflow, run_aimd_grad_workflow
 from neb import run_neb1_workflow, run_neb2_workflow, run_neb3_workflow
 import conv
 import restart
@@ -19,7 +19,7 @@ if __name__ == "__main__":
         sys.exit(1)
         
     cmd_arg = sys.argv[1].lower()
-    base_dir_arg = sys.argv[2] if len(sys.argv) > 2 else ("md" if cmd_arg in ['aimd1', 'aimd2'] else "neb")
+    base_dir_arg = sys.argv[2] if len(sys.argv) > 2 else ("md" if cmd_arg in ['aimd_single', 'aimd_grad'] else "neb")
     
     # =========================================================================
     # 🟢 核心命令路由控制枢纽
@@ -39,10 +39,9 @@ if __name__ == "__main__":
         frame_arg = sys.argv[2] if len(sys.argv) > 2 else "-1"
         run_neb3_workflow(frame_arg) 
         
-    elif cmd_arg == 'aimd1':
-        run_aimd1_workflow(base_dir_arg)
-    elif cmd_arg == 'aimd2':
-        run_aimd2_workflow(base_dir_arg)
+    elif cmd_arg == 'aimd_single':
+        target_dir = sys.argv[2] if len(sys.argv) > 2 else "md"
+        run_aimd_single_workflow(target_dir)
     elif cmd_arg == 'aimd_grad':
         target_dir = sys.argv[2] if len(sys.argv) > 2 else "gradient_md"
         run_aimd_grad_workflow(target_dir)

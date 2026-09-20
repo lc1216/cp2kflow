@@ -2,6 +2,7 @@ import os
 import sys
 import random
 import re
+import subprocess
 from common import ase_read, parse_last_frame
 from aimd.utils import rebuild_inp_for_aimd
 
@@ -96,17 +97,36 @@ def run_aimd2_workflow(target_dir="md"):
     eps_scf_val = input("  -> 电子步自洽门禁精度 [默认 1.0E-6]: ").strip() or "1.0E-6"
     print_forces = True if input("  -> 是否输出受力轨迹文件 (Forces Trajectory)? [y/n]: ").strip().lower() == 'y' else False
 
+    # Slurm 运行时间设置
+    default_walltime = "120:00:00"
+    if os.path.exists("cp2k_slurm.sh"):
+        with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:
+            for line in f_sh:
+                m = re.match(r'^\s*#SBATCH\s+(-t|--time=)\s*(\S+)', line)
+                if m:
+                    default_walltime = m.group(2)
+                    break
+    walltime_input = input(f"  -> 请输入 Slurm 计算时限限制 [默认 {default_walltime}]: ").strip()
+    if not walltime_input:
+        chosen_walltime = default_walltime
+    elif walltime_input.isdigit():
+        chosen_walltime = f"{walltime_input}:00:00"
+    else:
+        chosen_walltime = walltime_input
+
     os.makedirs(target_dir, exist_ok=True)
-    txt_log_lines = [f"浓度阵列级联剔除主元素: {matched_elem}\n", f"该系宗本极原子基数: {total_count}\n", f"设定阶梯步长 (n): {n_step}\n", seed_msg, "========================================================\n"]
+    txt_log_lines = [f"浓度阵列级联剔除主元素: {matched_elem}\n", f"该系宗本极原子基数: {total_count}\n", f"设定阶梯步长 (n): {n_step}\n", seed_msg, f"设定 Slurm 墙钟时间: {chosen_walltime}\n", "========================================================\n"]
     
     elem_indices = [i for i, sym in enumerate(all_symbols) if sym.upper() == matched_elem.upper()]
     accumulated_deleted_indices = []
+    generated_sub_dirs = []
 
     for k in range(m_folders):
         num_to_delete = k * n_step
         folder_name = f"{num_to_delete:02d}"
         sub_dir = os.path.join(target_dir, folder_name)
         os.makedirs(sub_dir, exist_ok=True)
+        generated_sub_dirs.append(sub_dir)
         
         current_step_needed = num_to_delete - len(accumulated_deleted_indices)
         if current_step_needed > 0:
@@ -139,8 +159,37 @@ def run_aimd2_workflow(target_dir="md"):
         with open(os.path.join(sub_dir, "aimd.inp"), 'w', encoding='utf-8') as f_out: f_out.writelines(aimd_inp_content)
         if os.path.exists("cp2k_slurm.sh"):
             with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh: slurm_lines = f_sh.readlines()
+            new_lines = []
+            time_modified = False
+            for l in slurm_lines:
+                if re.match(r'^\s*#SBATCH\s+(-t|--time=)', l):
+                    new_lines.append(f"#SBATCH -t {chosen_walltime}\n")
+                    time_modified = True
+                elif l.strip().startswith("INPUT_FILE="):
+                    new_lines.append('INPUT_FILE="aimd.inp"\n')
+                elif l.strip().startswith("OUTPUT_FILE="):
+                    new_lines.append('OUTPUT_FILE="aimd.out"\n')
+                else:
+                    new_lines.append(l)
+            if not time_modified:
+                new_lines.insert(1, f"#SBATCH -t {chosen_walltime}\n")
             with open(os.path.join(sub_dir, "cp2k_slurm.sh"), 'w', encoding='utf-8') as f_sh:
-                f_sh.writelines([('INPUT_FILE="aimd.inp"\n' if l.strip().startswith("INPUT_FILE=") else ('OUTPUT_FILE="aimd.out"\n' if l.strip().startswith("OUTPUT_FILE=") else l)) for l in slurm_lines])
+                f_sh.writelines(new_lines)
 
     with open(os.path.join(target_dir, "deleted_atoms.txt"), 'w', encoding='utf-8') as f_log: f_log.writelines(txt_log_lines)
-    print("\n" + "="*70 + f"\n🎉 【AIMD2 浓度级联控制集群并轨成功】\n -> 增量批量工作区已锁定主轴路径 : {os.path.abspath(target_dir)}\n -> 完美级联删除对账单明细已安全导出归档 : {os.path.abspath(os.path.join(target_dir, 'deleted_atoms.txt'))}\n" + "="*70 + "\n")
+    print("\n" + "="*70 + f"\n🎉 【AIMD2 浓度级联控制集群并轨成功】\n -> 增量批量工作区已锁定主轴路径 : {os.path.abspath(target_dir)}\n -> 完美级联删除对账单明细已安全导出归档 : {os.path.abspath(os.path.join(target_dir, 'deleted_atoms.txt'))}\n" + "="*70)
+
+    # 无需询问，直接遍历全部子目录批量提交
+    print(f"\n🚀 开始全自动批量提交 {len(generated_sub_dirs)} 个任务队列:")
+    for s_dir in generated_sub_dirs:
+        sh_path = os.path.join(s_dir, "cp2k_slurm.sh")
+        folder_tag = os.path.basename(s_dir)
+        if os.path.exists(sh_path):
+            res = subprocess.run(["sbatch", "cp2k_slurm.sh"], cwd=s_dir, capture_output=True, text=True)
+            if res.returncode == 0:
+                print(f"  -> [{folder_tag}]: 提交成功 ({res.stdout.strip()})")
+            else:
+                print(f"  -> [{folder_tag}]: 提交失败 ({res.stderr.strip()})")
+        else:
+            print(f"  -> [{folder_tag}]: 未找到 cp2k_slurm.sh，已跳过")
+    print("\n🎉 批量提交调度完成！可通过 `squeue -u $USER` 查看任务。")

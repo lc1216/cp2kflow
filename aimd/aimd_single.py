@@ -2,12 +2,13 @@ import os
 import sys
 import random
 import re
+import subprocess
 from common import ase_read, ase_write, parse_last_frame
 from aimd.utils import rebuild_inp_for_aimd
 
-def run_aimd1_workflow(target_dir="md"):
+def run_aimd_single_workflow(target_dir="md"):
     print("\n==================================================")
-    print(f"    工作流 7-1 (aimd1): 单点特异性高级 AIMD 反应区构建 -> [主目录: {target_dir}]    ")
+    print(f"    工作流 (aimd_single): 单点特异性高级 AIMD 反应区构建 -> [主目录: {target_dir}]    ")
     print("==================================================")
     geo_template = "geo_opt.inp"
     if not os.path.exists(geo_template): sys.exit(1)
@@ -65,7 +66,6 @@ def run_aimd1_workflow(target_dir="md"):
             deleted_indices = random.sample(elem_indices, num_to_delete)
             print(f" 🎉 随机选中全局原子序号: {', '.join(map(str, sorted([idx + 1 for idx in deleted_indices])))}")
         elif method_choice == '2':
-            # 🌟 核心修复点：明确提示用户输入“局部序号”，并将输入映射到全局真实索引
             idx_str = input(f" -> 请输入指定【{matched_elem}】的局部相对编号 (1 - {total_count}, 如 1,2,7): ").strip()
             local_indices = [int(x) - 1 for x in idx_str.split(",") if x.strip()]
             deleted_indices = [elem_indices[li] for li in local_indices if 0 <= li < len(elem_indices)]
@@ -98,12 +98,59 @@ def run_aimd1_workflow(target_dir="md"):
     baro_timecon = input("  -> 控压常数 TIMECON [默认 100.0]: ").strip() or "100.0"
     eps_scf_val = input("  -> 电子步自洽门禁精度 [默认 1.0E-6]: ").strip() or "1.0E-6"
     print_forces = True if input("  -> 是否输出受力轨迹文件 (Forces Trajectory)? [y/n]: ").strip().lower() == 'y' else False
-        
+
+    # Slurm 运行时间设置
+    default_walltime = "120:00:00"
+    if os.path.exists("cp2k_slurm.sh"):
+        with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:
+            for line in f_sh:
+                m = re.match(r'^\s*#SBATCH\s+(-t|--time=)\s*(\S+)', line)
+                if m:
+                    default_walltime = m.group(2)
+                    break
+    walltime_input = input(f"  -> 请输入 Slurm 计算时限限制 [默认 {default_walltime}]: ").strip()
+    if not walltime_input:
+        chosen_walltime = default_walltime
+    elif walltime_input.isdigit():
+        chosen_walltime = f"{walltime_input}:00:00"
+    else:
+        chosen_walltime = walltime_input
+
     aimd_inp_content = rebuild_inp_for_aimd(geo_inp_lines, optimized_atoms, steps, timestep, temp, ensemble, scf_choice, 
                                             final_charge, final_mult, inherited_uks, print_forces,
                                             print_freq, restart_freq, backup_copies, csvr_timecon, eps_scf_val, baro_press, baro_timecon)
     os.makedirs(target_dir, exist_ok=True)
     with open(os.path.join(target_dir, "aimd.inp"), 'w', encoding='utf-8') as f: f.writelines(aimd_inp_content)
+    
     if os.path.exists("cp2k_slurm.sh"):
         with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f: lines = f.readlines()
-        with open(os.path.join(target_dir, "cp2k_slurm.sh"), 'w', encoding='utf-8') as f: f.writelines([('INPUT_FILE="aimd.inp"\n' if l.strip().startswith("INPUT_FILE=") else ('OUTPUT_FILE="aimd.out"\n' if l.strip().startswith("OUTPUT_FILE=") else l)) for l in lines])
+        new_lines = []
+        time_modified = False
+        for l in lines:
+            if re.match(r'^\s*#SBATCH\s+(-t|--time=)', l):
+                new_lines.append(f"#SBATCH -t {chosen_walltime}\n")
+                time_modified = True
+            elif l.strip().startswith("INPUT_FILE="):
+                new_lines.append('INPUT_FILE="aimd.inp"\n')
+            elif l.strip().startswith("OUTPUT_FILE="):
+                new_lines.append('OUTPUT_FILE="aimd.out"\n')
+            else:
+                new_lines.append(l)
+        if not time_modified:
+            new_lines.insert(1, f"#SBATCH -t {chosen_walltime}\n")
+            
+        slurm_target = os.path.join(target_dir, "cp2k_slurm.sh")
+        with open(slurm_target, 'w', encoding='utf-8') as f: f.writelines(new_lines)
+
+    print(f"\n✅ AIMD1 工作区建档完毕: {os.path.abspath(target_dir)}")
+
+    # 无需询问，直接自动递交
+    slurm_file = os.path.join(target_dir, "cp2k_slurm.sh")
+    if os.path.exists(slurm_file):
+        res = subprocess.run(["sbatch", "cp2k_slurm.sh"], cwd=target_dir, capture_output=True, text=True)
+        if res.returncode == 0:
+            print(f"🚀 [自动提交成功] -> {res.stdout.strip()}")
+        else:
+            print(f"❌ [自动提交失败] -> {res.stderr.strip()}")
+    else:
+        print("⚠️ 未检测到 cp2k_slurm.sh 脚本，已跳过作业提交。")
