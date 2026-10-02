@@ -250,7 +250,8 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
             csvr_timecon=csvr_timecon,
             eps_scf_val=eps_scf_val,
             baro_press=baro_press,
-            baro_timecon=baro_timecon
+            baro_timecon=baro_timecon,
+            source=os.path.abspath(geo_template)
         )
 
         with open(os.path.join(sub_dir, "aimd.inp"), 'w', encoding='utf-8') as f:

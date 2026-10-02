@@ -1,9 +1,10 @@
 import os
 import sys
 import shutil
-import subprocess
 import re
 import glob
+
+from common import build_with_multiwfn
 
 def run_pdos_workflow():
     print("\n==================================================")
@@ -123,17 +124,8 @@ def run_pdos_workflow():
     # 3. 强行切入 dos 目录激活 Multiwfn 自动建模
     os.chdir(dos_dir)
     commands = ["POSCAR", "cp2k", "dos.inp", "0", "q"]
-    input_stream = "\n".join(commands) + "\n"
-    
-    try:
-        subprocess.run(["bash", "-ic", "Multiwfn"], input=input_stream, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-    except Exception as e:
-        print(f"[错误] Multiwfn 倒格子建档管线突发爆裂: {str(e)}")
-        os.chdir(cwd)
-        sys.exit(1)
-        
-    if not os.path.exists("dos.inp"):
-        print("[错误] Multiwfn 未能成功就地写出目标控制流元文件 dos.inp")
+    if not build_with_multiwfn(commands, os.path.join(dos_dir, "dos.inp")):
+        print("[错误] Multiwfn 未能就地写出目标控制流元文件 dos.inp，已中止。")
         os.chdir(cwd)
         sys.exit(1)
         

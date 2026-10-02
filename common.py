@@ -2,6 +2,9 @@ import os
 import sys
 import glob
 import re
+import time
+import shutil
+import subprocess
 import numpy as np
 
 # =========================================================================
@@ -72,6 +75,88 @@ except ImportError as e:
     traceback.print_exc()
     print("!"*60 + "\n")
     sys.exit(1)
+
+# =========================================================================
+# 🛡 通用安全文件工具（归档 / 选择 / Multiwfn 调用防线）
+# =========================================================================
+def backup_file(path, suffix=".bak", overwrite=False):
+    """把已存在的文件安全归档，返回归档路径；文件不存在则返回 None。
+
+    overwrite=True  → 固定写成 <path><suffix>（覆盖旧归档，适合"自动生成的产物"）
+    overwrite=False → 写成带时间戳的 <path>.<YYYYmmdd-HHMMSS><suffix>（绝不覆盖，适合用户数据）
+    """
+    if not os.path.exists(path):
+        return None
+    if overwrite:
+        target = path + suffix
+        if os.path.exists(target):
+            os.remove(target)
+        shutil.move(path, target)
+        return target
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    target = f"{path}.{stamp}{suffix}"
+    seq = 1
+    while os.path.exists(target):
+        target = f"{path}.{stamp}-{seq}{suffix}"
+        seq += 1
+    shutil.move(path, target)
+    return target
+
+
+def select_file(candidates, prompt="请选择要处理的文件", default=1):
+    """候选唯一时直接返回；多个候选时列出编号让用户选择。"""
+    if not candidates:
+        return None
+    if len(candidates) == 1:
+        return candidates[0]
+    print(f"\n  {prompt}:")
+    for i, name in enumerate(candidates, 1):
+        print(f"    [{i}] {name}")
+    while True:
+        raw = input(f"  -> 请输入序号 (1-{len(candidates)}, 默认 {default}): ").strip()
+        if not raw:
+            return candidates[default - 1]
+        try:
+            idx = int(raw)
+            if 1 <= idx <= len(candidates):
+                return candidates[idx - 1]
+        except ValueError:
+            pass
+        print("     [错误] 输入无效，请重新输入！")
+
+
+def build_with_multiwfn(commands, expect_path, label="Multiwfn", cwd=None):
+    """调用 Multiwfn 生成 CP2K 输入文件，返回是否成功。
+
+    与旧实现的关键差别：
+      1. 先把旧的 expect_path 归档成 .bak，杜绝"Multiwfn 失败后拿陈旧文件继续做手术"；
+      2. 检查返回码，并在产物缺失时给出明确原因（而不是静默继续）。
+    """
+    stale = backup_file(expect_path, suffix=".bak", overwrite=True)
+    if stale:
+        print(f"  -> [安全归档] 旧的 {os.path.basename(expect_path)} 已归档为 "
+              f"{os.path.basename(stale)}（防止误用陈旧产物）")
+
+    input_stream = "\n".join(commands) + "\n"
+    try:
+        res = subprocess.run(["bash", "-ic", label], input=input_stream, text=True,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=cwd)
+    except FileNotFoundError as exc:
+        print(f"[错误] 无法启动 {label}: {exc}")
+        print("       本功能依赖 Linux 下的 bash 与 Multiwfn。")
+        return False
+    except Exception as exc:
+        print(f"[错误] {label} 自动交互管道异常: {exc}")
+        return False
+
+    if not os.path.exists(expect_path):
+        print(f"[错误] {label} 未能写出目标文件: {expect_path}")
+        print(f"       (返回码 {res.returncode}) 请确认 Multiwfn 可用且版本支持当前任务号。")
+        return False
+    if res.returncode != 0:
+        print(f"  ⚠️  {label} 返回码为 {res.returncode}，但目标文件已生成，继续执行。")
+    return True
+
 
 # =========================================================================
 # 🧠 通用结构解析与高精强解核心函数

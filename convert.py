@@ -4,6 +4,8 @@ import glob
 import re
 import numpy as np
 
+from common import backup_file, select_file
+
 def parse_pdb_to_frames_matrix(pdb_path):
     """🧠 高精单 pass 状态机流式文本解析器：彻底免疫 CP2K 各种多帧间距变异与多行前瞻错位"""
     with open(pdb_path, 'r', encoding='utf-8') as f:
@@ -106,6 +108,19 @@ def parse_pdb_to_frames_matrix(pdb_path):
         
     return frames
 
+def _pick_pdb(cwd):
+    """挑选要处理的 PDB 轨迹：优先 *-pos-1.pdb；候选多于一个时让用户选择。"""
+    candidates = list(dict.fromkeys(
+        glob.glob(os.path.join(cwd, "*-pos-1.pdb")) + glob.glob(os.path.join(cwd, "*.pdb"))
+    ))
+    candidates = [os.path.basename(f) for f in candidates]
+    if not candidates:
+        print("[错误] 当前工作目录下未检测到任何有效后缀的 .pdb 轨迹物理文件！")
+        sys.exit(1)
+    chosen = select_file(candidates, prompt="检测到多个 PDB 轨迹文件，请选择要处理的文件")
+    return os.path.join(cwd, chosen)
+
+
 def run_pdb_to_cell_xyz_workflow():
     """💡 功能一：PDB 轨迹全量级联解耦为高精度标准 .cell 与 .xyz 轨迹"""
     print("\n==================================================")
@@ -113,19 +128,19 @@ def run_pdb_to_cell_xyz_workflow():
     print("==================================================")
     
     cwd = os.getcwd()
-    pdb_files = glob.glob(os.path.join(cwd, "*-pos-1.pdb")) + glob.glob(os.path.join(cwd, "*.pdb"))
-    pdb_files = list(dict.fromkeys(pdb_files))
-    
-    if not pdb_files:
-        print("[错误] 当前工作目录下未检测到任何有效后缀的 .pdb 轨迹物理文件！")
-        sys.exit(1)
-        
-    pdb_path = pdb_files[0]
+    pdb_path = _pick_pdb(cwd)
     print(f"  ➔ [目标锁定]: 正在深度解析 PDB 轨迹文件: {os.path.basename(pdb_path)}")
     
     base_name = os.path.splitext(os.path.basename(pdb_path))[0]
-    cell_out_path = os.path.join(cwd, f"{base_name}.cell")
-    xyz_out_path = os.path.join(cwd, f"{base_name}.xyz")
+    # 🛡 输出文件一律带 -from-pdb 后缀：同名 <base>.xyz 往往正是 CP2K 原生轨迹，
+    #    直接写同名文件会把原始数据覆盖掉。
+    cell_out_path = os.path.join(cwd, f"{base_name}-from-pdb.cell")
+    xyz_out_path = os.path.join(cwd, f"{base_name}-from-pdb.xyz")
+    for target in (cell_out_path, xyz_out_path):
+        archived = backup_file(target)
+        if archived:
+            print(f"  -> [安全归档] 已存在的 {os.path.basename(target)} "
+                  f"归档为 {os.path.basename(archived)}")
     
     frames = parse_pdb_to_frames_matrix(pdb_path)
     if not frames:
@@ -183,6 +198,8 @@ def run_pdb_to_cell_xyz_workflow():
                 f_xyz.write(f" {el:<2s}        {x:>14.10f}        {y:>14.10f}        {z:>14.10f}\n")
                 
     print(f"\n🎉 PDB 级联转换成功！成功解耦导出 {len(frames)} 帧时空轨迹数据矩阵。")
+    print(f"   -> 晶胞轨迹 : {os.path.basename(cell_out_path)}")
+    print(f"   -> 位置轨迹 : {os.path.basename(xyz_out_path)}")
 
 def run_pdb_to_contcar_workflow():
     """💡 功能二：将 PDB 轨迹文件的最后一帧（最优松弛态）逆向提取并导出为标准的 VASP CONTCAR"""
@@ -191,14 +208,7 @@ def run_pdb_to_contcar_workflow():
     print("==================================================")
     
     cwd = os.getcwd()
-    pdb_files = glob.glob(os.path.join(cwd, "*-pos-1.pdb")) + glob.glob(os.path.join(cwd, "*.pdb"))
-    pdb_files = list(dict.fromkeys(pdb_files))
-    
-    if not pdb_files:
-        print("[错误] 当前工作目录下未检测到任何有效后缀的 .pdb 轨迹物理文件！")
-        sys.exit(1)
-        
-    pdb_path = pdb_files[0]
+    pdb_path = _pick_pdb(cwd)
     print(f"  ➔ [目标锁定]: 正在提取 PDB 最后一帧结构: {os.path.basename(pdb_path)}")
     
     frames = parse_pdb_to_frames_matrix(pdb_path)
@@ -236,6 +246,13 @@ def run_pdb_to_contcar_workflow():
         element_groups[el].append((x, y, z))
         
     contcar_path = os.path.join(cwd, "CONTCAR")
+    if os.path.exists(contcar_path):
+        # 🛡 绝不覆盖既有 CONTCAR
+        contcar_path = os.path.join(cwd, "CONTCAR.from-pdb")
+        archived = backup_file(contcar_path)
+        if archived:
+            print(f"  -> [安全归档] 已存在的 CONTCAR.from-pdb 归档为 {os.path.basename(archived)}")
+        print("  -> [数据保护] 当前目录已有 CONTCAR，本次结果导出为 CONTCAR.from-pdb（原文件保持不变）")
     with open(contcar_path, 'w', encoding='utf-8') as f_out:
         f_out.write(f"CONTCAR generated from last frame of PDB (Step {last_frame['step']})\n")
         f_out.write("1.0\n")
@@ -250,3 +267,4 @@ def run_pdb_to_contcar_workflow():
                 f_out.write(f"   {x:>14.9f}  {y:>14.9f}  {z:>14.9f}\n")
                 
     print(f"🎉 最后一帧几何松弛态逆向抽离成功！已安全导出为标准 VASP CONTCAR 文件。")
+    print(f"   -> 输出文件 : {os.path.basename(contcar_path)}")

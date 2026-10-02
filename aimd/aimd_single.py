@@ -118,7 +118,8 @@ def run_aimd_single_workflow(target_dir="md"):
 
     aimd_inp_content = rebuild_inp_for_aimd(geo_inp_lines, optimized_atoms, steps, timestep, temp, ensemble, scf_choice, 
                                             final_charge, final_mult, inherited_uks, print_forces,
-                                            print_freq, restart_freq, backup_copies, csvr_timecon, eps_scf_val, baro_press, baro_timecon)
+                                            print_freq, restart_freq, backup_copies, csvr_timecon, eps_scf_val, baro_press, baro_timecon,
+                                            source=os.path.abspath(geo_template))
     os.makedirs(target_dir, exist_ok=True)
     with open(os.path.join(target_dir, "aimd.inp"), 'w', encoding='utf-8') as f: f.writelines(aimd_inp_content)
     

@@ -154,7 +154,8 @@ def run_aimd2_workflow(target_dir="md"):
         
         aimd_inp_content = rebuild_inp_for_aimd(geo_inp_lines, folder_atoms, steps, timestep, temp, ensemble, scf_choice, 
                                                 folder_charge, folder_mult, inherited_uks, print_forces,
-                                                print_freq, restart_freq, backup_copies, csvr_timecon, eps_scf_val, baro_press, baro_timecon)
+                                                print_freq, restart_freq, backup_copies, csvr_timecon, eps_scf_val, baro_press, baro_timecon,
+                                                source=os.path.abspath(geo_template))
         
         with open(os.path.join(sub_dir, "aimd.inp"), 'w', encoding='utf-8') as f_out: f_out.writelines(aimd_inp_content)
         if os.path.exists("cp2k_slurm.sh"):

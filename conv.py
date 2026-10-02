@@ -304,7 +304,14 @@ def run_neb_traj_workflow(frame_idx="-1"):
     file_map = {int(re.search(r'Replica_nr_(\d+)', f).group(1)): f for f in xyz_candidates if re.search(r'Replica_nr_(\d+)', f)}
     sorted_indices = sorted(file_map.keys())
     
-    inp_path = "neb.inp" if os.path.exists("neb.inp") else glob.glob("*.inp")[0]
+    if os.path.exists("neb.inp"):
+        inp_path = "neb.inp"
+    else:
+        inps = sorted(glob.glob("*.inp"))
+        if not inps:
+            print("[错误] 当前目录下未找到任何 *.inp 文件（需要 neb.inp 提供晶胞参数）！")
+            sys.exit(1)
+        inp_path = inps[0]
     cell_vectors = parse_cell_from_inp(inp_path)
     if cell_vectors is None: 
         print("[错误] 无法从输入文件提取晶胞参数！")

@@ -1,8 +1,8 @@
 import os
 import sys
 import glob
-import subprocess
-from common import ase_read, ase_write, parse_last_frame  #[cite: 7]
+import shutil
+from common import ase_read, ase_write, parse_last_frame, build_with_multiwfn  #[cite: 7]
 
 def run_geo_opt_workflow():
     print("\n==================================================")
@@ -22,7 +22,20 @@ def run_geo_opt_workflow():
             print("[错误] 未检测到任何弛豫完结的结构文件(轨迹/CONTCAR/POSCAR)！")  #[cite: 7]
             sys.exit(1)  #[cite: 7]
             
-    poscar_name = "POSCAR"  #[cite: 7]
+    # 🛡 数据安全：默认绝不覆盖用户的原始 POSCAR（它同时是 cell_opt 的输入底相）。
+    #   需要旧行为时可加 --legacy-poscar 或设置 CP2KFLOW_LEGACY_POSCAR=1。
+    legacy_poscar = ("--legacy-poscar" in sys.argv) or (os.environ.get("CP2KFLOW_LEGACY_POSCAR") == "1")
+    if legacy_poscar:
+        if os.path.exists("POSCAR") and not os.path.exists("POSCAR.orig"):
+            shutil.copy2("POSCAR", "POSCAR.orig")
+            print("  -> [安全备份] 原始输入结构已归档为 POSCAR.orig")
+        print("  ⚠️  [兼容模式] --legacy-poscar：松弛后结构将覆盖 POSCAR（原始结构见 POSCAR.orig）")
+        poscar_name = "POSCAR"
+    else:
+        poscar_name = "POSCAR.relaxed"
+        if os.path.exists("POSCAR"):
+            print("  -> [数据保护] 原始 POSCAR 保持不动，松弛结构单独写入 POSCAR.relaxed")
+
     ase_write(poscar_name, optimized_atoms, format="vasp", direct=True)  #[cite: 7]
     poscar_abs_path = os.path.join(pwd, poscar_name)  #[cite: 7]
     geo_opt_inp_abs_path = os.path.join(pwd, "geo_opt.inp")  #[cite: 7]
@@ -41,16 +54,9 @@ def run_geo_opt_workflow():
     
     tmp_multiwfn_inp = os.path.join(pwd, "tmp_multiwfn.inp")  #[cite: 7]
     commands = [poscar_abs_path, "cp2k", tmp_multiwfn_inp, "-1", "3", "0", "q"]  #[cite: 7]
-    input_stream = "\n".join(commands) + "\n"  #[cite: 7]
-    try: 
-        subprocess.run(["bash", "-ic", "Multiwfn"], input=input_stream, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  #[cite: 7]
-    except Exception as e:
-        print(f"[错误] Multiwfn 点阵提取管线突发爆裂: {str(e)}")  #[cite: 7]
-        sys.exit(1)  #[cite: 7]
-        
-    if not os.path.exists(tmp_multiwfn_inp):  #[cite: 7]
-        print("[错误] Multiwfn 未能成功就地生成几何映射元文件")  #[cite: 7]
-        sys.exit(1)  #[cite: 7]
+    if not build_with_multiwfn(commands, tmp_multiwfn_inp):
+        print("[错误] Multiwfn 未能就地生成几何映射元文件，已中止。")
+        sys.exit(1)
         
     with open(tmp_multiwfn_inp, 'r', encoding='utf-8') as f:  #[cite: 7]
         m_lines = f.readlines()  #[cite: 7]

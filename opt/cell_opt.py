@@ -1,8 +1,7 @@
 import os
 import sys
 import re
-import subprocess
-from common import ase_read, ase_write  #
+from common import ase_read, ase_write, build_with_multiwfn
 
 def run_cell_opt_workflow():
     print("\n==================================================")
@@ -159,16 +158,11 @@ def run_cell_opt_workflow():
             max_force, rms_force, max_dr, rms_dr = f"{max_force_val:.2E}", f"{(max_force_val / 1.5):.2E}", f"{(max_force_val / 2.25):.2E}", f"{(max_force_val / 4.5):.2E}"  #[cite: 7]
 
     print("\n[📢 管道启动] 正在调用绝对路径加载 POSCAR 并推入 Multiwfn 控制管线...")
-    commands = [poscar_abs_path, "cp2k", cell_opt_inp_abs_path, "-1", "4", "0", "q"]  #[cite: 7]
-    input_stream = "\n".join(commands) + "\n"  #[cite: 7]
-    try:
-        subprocess.run(["bash", "-ic", "Multiwfn"], input=input_stream, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)  #[cite: 7]
-    except Exception as e:
-        print(f"[错误] Multiwfn 自动后台交互管道爆裂: {str(e)}"); sys.exit(1)  #[cite: 7]
-        
-    if not os.path.exists(cell_opt_inp_abs_path):  #[cite: 7]
-        print(f"[错误] Multiwfn 未能成功写出目标控制流 {cell_opt_inp_abs_path}"); sys.exit(1)  #[cite: 7]
-        
+    commands = [poscar_abs_path, "cp2k", cell_opt_inp_abs_path, "-1", "4", "0", "q"]
+    if not build_with_multiwfn(commands, cell_opt_inp_abs_path):
+        print("[错误] Multiwfn 未能成功写出目标控制流，已中止（避免误用陈旧文件）。")
+        sys.exit(1)
+
     with open(cell_opt_inp_abs_path, 'r', encoding='utf-8') as f: geo_lines = f.readlines()  #[cite: 7]
     
     q_map = {}  #[cite: 7]
@@ -214,6 +208,8 @@ def run_cell_opt_workflow():
     skip_scf_block = False  #[cite: 7]
     skip_cell_opt_block = False  #[cite: 7]
     skip_kpoints_block = False  #[cite: 7]
+    run_type_fixed = False
+    cell_opt_seen = False
     idx = 0  #[cite: 7]
     
     while idx < len(geo_lines):  #[cite: 7]
@@ -224,6 +220,16 @@ def run_cell_opt_workflow():
             final_geo_lines.append(line)  #[cite: 7]
             final_geo_lines.append("  STRESS_TENSOR ANALYTICAL\n")  #[cite: 7]
             idx += 1; continue  #[cite: 7]
+
+        # 🌟 任务锁定：无论 Multiwfn 模板写的是什么，本命令产出的必须是变胞优化
+        if cleaned.startswith("RUN_TYPE"):
+            old_run_type = cleaned.split()[-1] if len(cleaned.split()) > 1 else "UNKNOWN"
+            indent = line[:line.find("RUN_TYPE")]
+            final_geo_lines.append(f"{indent}RUN_TYPE CELL_OPT\n")
+            run_type_fixed = True
+            if old_run_type != "CELL_OPT":
+                print(f"  -> [任务锁定] 模板 RUN_TYPE {old_run_type} 已被强制改写为 CELL_OPT")
+            idx += 1; continue
             
         if cleaned.startswith('&STRESS_TENSOR'):  #[cite: 7]
             while idx < len(geo_lines) and not geo_lines[idx].strip().upper().startswith('&END STRESS_TENSOR'): idx += 1  #[cite: 7]
@@ -280,6 +286,7 @@ def run_cell_opt_workflow():
             
         if cleaned.startswith("&CELL_OPT") and not cleaned.startswith("&END"):  #[cite: 7]
             skip_cell_opt_block = True  #[cite: 7]
+            cell_opt_seen = True
             final_geo_lines.append("  &CELL_OPT\n")  #[cite: 7]
             final_geo_lines.append(f"    MAX_ITER {max_iter_input}\n")  #[cite: 7]
             final_geo_lines.append("    OPTIMIZER BFGS\n")  #[cite: 7]
@@ -306,15 +313,17 @@ def run_cell_opt_workflow():
             
         if current_kind and cleaned.startswith("BASIS_SET"):  #[cite: 7]
             match_q = re.search(r'-(q\d+)', cleaned, flags=re.IGNORECASE)  #[cite: 7]
-            if match_q:  #[cite: 7]
-                current_q_suffix = match_q.group(1).lower()  #[cite: 7]
+            if match_q:
+                # 统一转成大写：cleaned 本身是 upper() 过的，两者必须同一大小写才能可靠比较
+                current_q_suffix = match_q.group(1).upper()
             if protocol_choice == "1":  #[cite: 7]
                 line = re.sub(r'MOLOPT-(?:SR-GTH|GTH|PBE-GTH)-(q\d+)', r'MOLOPT-PBE-GTH-\1', line, flags=re.IGNORECASE)  #[cite: 7]
                 
         if current_kind and cleaned.startswith("POTENTIAL"):  #[cite: 7]
             if protocol_choice == "1" and current_q_suffix:  #[cite: 7]
-                if "GTH-PBE" in cleaned and current_q_suffix not in cleaned:  #[cite: 7]
-                    line = re.sub(r'(GTH-PBE)', f'\\1-{current_q_suffix}', line, flags=re.IGNORECASE)  #[cite: 7]
+                # 只有确实缺少 -qN 后缀时才补，避免写成 GTH-PBE-q16-q16
+                if "GTH-PBE" in cleaned and current_q_suffix not in cleaned:
+                    line = re.sub(r'(GTH-PBE)', f'\\1-{current_q_suffix.lower()}', line, flags=re.IGNORECASE)  #[cite: 7]
                 
         if current_kind and cleaned.startswith("&END KIND"):  #[cite: 7]
             if consider_spin and current_kind in active_tm_configs:  #[cite: 7]
@@ -350,6 +359,11 @@ def run_cell_opt_workflow():
             
         final_geo_lines.append(line)  #[cite: 7]
         idx += 1  #[cite: 7]
-        
+
+    if not run_type_fixed:
+        print("  ⚠️  [提示] 模板中未发现 RUN_TYPE 行，已按 CP2K 默认值处理。")
+    if not cell_opt_seen:
+        print("  ⚠️  [提示] 模板中未发现 &CELL_OPT 段，将采用 CP2K 默认变胞优化设置。")
+
     with open(cell_opt_inp_abs_path, 'w', encoding='utf-8') as f: f.writelines(final_geo_lines)  #[cite: 7]
     print("\n" + "="*50 + f"\n🎉 全胞变胞晶格优化配置重组成功！\n -> 完全体高精脚本路径 : {cell_opt_inp_abs_path}\n" + "="*50)  #[cite: 7]

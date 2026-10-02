@@ -1,0 +1,100 @@
+"""修复效果人工核对demo（跑完自删，不属于测试套件）。
+
+用法: python tests/_demo_fix_evidence.py
+"""
+
+import os
+import sys
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+
+from helpers import (  # noqa: E402
+    CELL_OPT_ANSWERS_UZH,
+    SLURM_TEMPLATE,
+    fake_multiwfn,
+    patched_inputs,
+    read,
+    run_silently,
+    workdir,
+    write,
+    write_cp2k_trajectory,
+    write_multiwfn_output,
+    write_poscar,
+    MULTIWFN_CP2K_TEMPLATE,
+    MULTIWFN_TEMPLATE_NO_MOTION,
+)
+
+import restart  # noqa: E402
+from opt import cell_opt, geo_opt  # noqa: E402
+
+
+def demo_restart():
+    print("=" * 78)
+    print("[P0-1] restart 生成的 cp2k_restart.sh")
+    print("=" * 78)
+    with workdir("demo-restart"):
+        write("cp2k_slurm.sh", SLURM_TEMPLATE)
+        write("aimd-1.restart", "# restart\n")
+        write("aimd.out", "# old log\n")
+        run_silently(restart.run_restart_workflow)
+        print(read("cp2k_restart.sh"))
+
+
+def demo_cell_opt():
+    print("=" * 78)
+    print("[P0-2] cell 生成的势函数 / RUN_TYPE")
+    print("=" * 78)
+    with workdir("demo-cell"):
+        write_poscar()
+        with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_CP2K_TEMPLATE)), \
+             patched_inputs(CELL_OPT_ANSWERS_UZH):
+            run_silently(cell_opt.run_cell_opt_workflow)
+        for line in read("cell_opt.inp").splitlines():
+            if any(k in line.upper() for k in ("POTENTIAL", "BASIS_SET ", "RUN_TYPE", "MULTIPLICITY", "UKS")):
+                print("   " + line)
+
+
+def demo_geo_poscar():
+    print("=" * 78)
+    print("[P0-4] geo 不再覆盖原始 POSCAR")
+    print("=" * 78)
+    with workdir("demo-geo"):
+        write_poscar()
+        before = read("POSCAR")
+        write("cell_opt.inp", MULTIWFN_CP2K_TEMPLATE)
+        write_cp2k_trajectory(
+            "cell_opt",
+            cells=[(1, 0.0, (5.5, 0, 0, 0, 5.5, 0, 0, 0, 5.5))],
+            frames=[[("Fe", 0.05, 0.05, 0.05), ("Cl", 4.9, 4.9, 4.9)]],
+        )
+        with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_CP2K_TEMPLATE)):
+            run_silently(geo_opt.run_geo_opt_workflow)
+        print(f"   POSCAR 内容是否保持不变 : {read('POSCAR') == before}")
+        print(f"   POSCAR.relaxed 是否生成  : {os.path.exists('POSCAR.relaxed')}")
+        print(f"   geo_opt.inp RUN_TYPE     : {[l.strip() for l in read('geo_opt.inp').splitlines() if 'RUN_TYPE' in l]}")
+
+
+def demo_aimd_missing_motion():
+    print("=" * 78)
+    print("[P1-5] AIMD 模板缺 &MOTION 时的报错（原为 IndexError）")
+    print("=" * 78)
+    from aimd.utils import rebuild_inp_for_aimd
+    from ase import Atoms
+
+    try:
+        rebuild_inp_for_aimd(
+            MULTIWFN_TEMPLATE_NO_MOTION.splitlines(keepends=True),
+            Atoms("Fe", positions=[(0, 0, 0)]), 100, 1.0, 300.0, "NVT", "keep",
+            0, 3, True, True, "10", "1000", "2", "50.0", "1.0E-6",
+            source="/abs/path/geo_opt.inp",
+        )
+    except ValueError as exc:
+        print(f"   ValueError: {exc}")
+
+
+if __name__ == "__main__":
+    demo_restart()
+    demo_cell_opt()
+    demo_geo_poscar()
+    demo_aimd_missing_motion()
