@@ -2,17 +2,21 @@ import os
 import sys
 import random
 
+import ui
+
 from core import config
 from core import slurm
 from core import slurmgen
 from ..common import (ase_read, ase_write, parse_last_frame, find_structure_file,
                       load_inherited_config, compute_charge_multiplicity, print_charge_spin_report,
                       write_job_params)
-from .utils import rebuild_inp_for_aimd
+from .utils import (rebuild_inp_for_aimd, normalize_barostat_virial, barostat_virial_help,
+                    is_constant_pressure_ensemble)
 
 def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
                              dry_run=False, profile="cpu",
-                             velocity_seed=None, keep_inherited_velocity=False):
+                             velocity_seed=None, keep_inherited_velocity=False,
+                             barostat_virial=None):
     print("\n==================================================")
     print(f"    工作流 (aimd_single): 单点特异性高级 AIMD 反应区构建 -> [主目录: {target_dir}]    ")
     print("==================================================")
@@ -93,6 +97,29 @@ def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
     temp = float(input("  -> TEMPERATURE(K)[默认 300]: ").strip() or "300")
     ensemble = input("  -> ENSEMBLE      [默认 NVT]: ").strip().upper() or "NVT"
 
+    # 定向晶胞弛豫（&MD/&BAROSTAT VIRIAL）只在定压系综里有意义，故紧跟系综提问；
+    # 调用方显式给了 barostat_virial 时跳过提问（并说明是调用方锁定的）。
+    if barostat_virial is None:
+        if is_constant_pressure_ensemble(ensemble):
+            print(f"     {barostat_virial_help()}")
+            while True:
+                raw = ui.ask("  -> 定向晶胞弛豫 VIRIAL 分量（仅 NPT_F 支持）", "XYZ")
+                try:
+                    barostat_virial = normalize_barostat_virial(raw)
+                    break
+                except ValueError as exc:
+                    print(f"     ⚠️  {exc}")
+            if barostat_virial == "XYZ":
+                print("  -> [VIRIAL] 已接受 VIRIAL XYZ（各向同性：不筛选分量，保持所选系综）")
+            else:
+                print(f"  -> [VIRIAL] 已接受 VIRIAL {barostat_virial}"
+                      "（定向弛豫仅 NPT_F 支持，系综将强制换挡为 NPT_F）")
+        else:
+            print(f"  -> [VIRIAL] 系综 {ensemble} 非定压：跳过定向弛豫提问（保持各向同性 XYZ）")
+    else:
+        barostat_virial = normalize_barostat_virial(barostat_virial)
+        print(f"  -> [VIRIAL] 调用方已锁定 barostat_virial={barostat_virial}（跳过交互提问）")
+
     # 初速度：默认丢弃母版里显式指定的 &SUBSYS/&VELOCITY，由 CP2K 按 TEMPERATURE 重新生成
     if input("  -> 是否沿用母版 &SUBSYS/&VELOCITY 里显式指定的初速度? "
              "[y/n, 默认n = 按 TEMPERATURE 重新随机生成]: ").strip().lower() == 'y':
@@ -121,6 +148,7 @@ def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
     aimd_inp_content = rebuild_inp_for_aimd(geo_inp_lines, optimized_atoms, steps, timestep, temp, ensemble, scf_choice, 
                                             decision.charge, decision.multiplicity, decision.uks, print_forces,
                                             print_freq, restart_freq, backup_copies, csvr_timecon, eps_scf_val, baro_press, baro_timecon,
+                                            barostat_virial=barostat_virial,
                                             velocity_seed=velocity_seed,
                                             keep_inherited_velocity=keep_inherited_velocity,
                                             source=os.path.abspath(geo_template))
@@ -132,7 +160,8 @@ def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
         "deleted_atoms": sorted(i + 1 for i in deleted_indices),
         "n_atoms": len(optimized_atoms),
         "md": {"steps": steps, "timestep_fs": timestep, "temperature_K": temp, "ensemble": ensemble,
-               "scf_choice": scf_choice, "print_forces": print_forces},
+               "scf_choice": scf_choice, "print_forces": print_forces,
+               "barostat_virial": barostat_virial},
         "charge_spin": decision.as_dict(),
     })
     
@@ -142,5 +171,5 @@ def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
 
     print(f"\n✅ AIMD1 工作区建档完毕: {os.path.abspath(target_dir)}")
 
-    # 无需询问，直接自动递交（--dry-run 时只回显命令）
-    slurm.submit(target_dir, dry_run=dry_run)
+    # 无需询问，直接自动递交（统一走 ui.submit_task；--dry-run 时只回显、不提交）
+    ui.submit_task(target_dir, dry_run=dry_run, submit=True)
