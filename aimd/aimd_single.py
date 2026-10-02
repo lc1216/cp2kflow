@@ -1,8 +1,10 @@
 import os
 import sys
 import random
-import re
 import subprocess
+
+import config
+import slurm
 from common import (ase_read, ase_write, parse_last_frame, find_structure_file,
                     load_inherited_config, compute_charge_multiplicity, print_charge_spin_report,
                     write_job_params)
@@ -99,21 +101,12 @@ def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None)
     print_forces = True if input("  -> 是否输出受力轨迹文件 (Forces Trajectory)? [y/n]: ").strip().lower() == 'y' else False
 
     # Slurm 运行时间设置
-    default_walltime = "120:00:00"
+    default_walltime = config.default_walltime()
     if os.path.exists("cp2k_slurm.sh"):
         with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:
-            for line in f_sh:
-                m = re.match(r'^\s*#SBATCH\s+(-t|--time=)\s*(\S+)', line)
-                if m:
-                    default_walltime = m.group(2)
-                    break
+            default_walltime = slurm.read_walltime(f_sh.readlines(), default_walltime)
     walltime_input = input(f"  -> 请输入 Slurm 计算时限限制 [默认 {default_walltime}]: ").strip()
-    if not walltime_input:
-        chosen_walltime = default_walltime
-    elif walltime_input.isdigit():
-        chosen_walltime = f"{walltime_input}:00:00"
-    else:
-        chosen_walltime = walltime_input
+    chosen_walltime = slurm.normalize_walltime(walltime_input, default_walltime)
 
     aimd_inp_content = rebuild_inp_for_aimd(geo_inp_lines, optimized_atoms, steps, timestep, temp, ensemble, scf_choice, 
                                             decision.charge, decision.multiplicity, decision.uks, print_forces,
@@ -132,24 +125,9 @@ def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None)
     })
     
     if os.path.exists("cp2k_slurm.sh"):
-        with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f: lines = f.readlines()
-        new_lines = []
-        time_modified = False
-        for l in lines:
-            if re.match(r'^\s*#SBATCH\s+(-t|--time=)', l):
-                new_lines.append(f"#SBATCH -t {chosen_walltime}\n")
-                time_modified = True
-            elif l.strip().startswith("INPUT_FILE="):
-                new_lines.append('INPUT_FILE="aimd.inp"\n')
-            elif l.strip().startswith("OUTPUT_FILE="):
-                new_lines.append('OUTPUT_FILE="aimd.out"\n')
-            else:
-                new_lines.append(l)
-        if not time_modified:
-            new_lines.insert(1, f"#SBATCH -t {chosen_walltime}\n")
-            
-        slurm_target = os.path.join(target_dir, "cp2k_slurm.sh")
-        with open(slurm_target, 'w', encoding='utf-8') as f: f.writelines(new_lines)
+        slurm.write_slurm_script("cp2k_slurm.sh", os.path.join(target_dir, "cp2k_slurm.sh"),
+                                 input_file="aimd.inp", output_file="aimd.out",
+                                 walltime=chosen_walltime)
 
     print(f"\n✅ AIMD1 工作区建档完毕: {os.path.abspath(target_dir)}")
 

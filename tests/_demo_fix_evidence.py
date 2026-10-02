@@ -12,6 +12,7 @@ sys.path.insert(0, HERE)
 from helpers import (  # noqa: E402
     CELL_OPT_ANSWERS_UZH,
     SLURM_TEMPLATE,
+    fake_cp2k_data,
     fake_multiwfn,
     patched_inputs,
     read,
@@ -47,7 +48,8 @@ def demo_cell_opt():
     print("=" * 78)
     with workdir("demo-cell"):
         write_poscar()
-        with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_CP2K_TEMPLATE)), \
+        with fake_cp2k_data(), \
+             fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_CP2K_TEMPLATE)), \
              patched_inputs(CELL_OPT_ANSWERS_UZH):
             run_silently(cell_opt.run_cell_opt_workflow)
         for line in read("cell_opt.inp").splitlines():
@@ -122,9 +124,37 @@ def _drop(symbols, elem):
     return out
 
 
+def demo_phase3_config_slurm():
+    """Phase 3 证据：CP2K data 目录自动探测 + Slurm 脚本统一改写。"""
+    print("=" * 78)
+    print("[Phase3] CP2K data 目录自动探测 + Slurm 脚本统一改写")
+    print("=" * 78)
+    import config
+    import slurm
+
+    with fake_cp2k_data() as root:
+        basis, potential = config.resolve_basis_files("uzh")
+        print(f"   自动探测到的 data 目录 : {root}")
+        print(f"   UZH 基组 / 势文件      : {os.path.basename(basis)} / {os.path.basename(potential)}")
+
+    lines = [
+        "#!/bin/bash\n",
+        "#SBATCH -t 24:00:00\n",              # 墙钟会被改
+        "INPUT_FILE=aimd.inp\n",              # 无引号 + 会被改
+        "srun cp2k.psmp -i $INPUT_FILE\n",    # 无关行必须原样保留
+    ]
+    out = slurm.rewrite_slurm_script(lines, input_file="neb.inp", output_file="neb.out",
+                                     walltime="48", job_name="neb_job")
+    print("   统一改写结果 (job/time/input/output 四件套):")
+    for line in out:
+        print("     " + line.rstrip())
+    print()
+
+
 if __name__ == "__main__":
     demo_restart()
     demo_cell_opt()
     demo_geo_poscar()
     demo_aimd_missing_motion()
     demo_charge_spin()
+    demo_phase3_config_slurm()

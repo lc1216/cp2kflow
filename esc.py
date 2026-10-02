@@ -1,10 +1,12 @@
 import os
 import sys
 import shutil
-import re
 import glob
 
-from common import build_with_multiwfn, find_structure_file
+import config
+import slurm
+from common import build_with_multiwfn
+from fsutil import find_structure_file
 
 def run_pdos_workflow():
     print("\n==================================================")
@@ -36,26 +38,21 @@ def run_pdos_workflow():
     slurm_src = os.path.join(cwd, "cp2k_slurm.sh")
     if os.path.exists(slurm_src):
         slurm_dst = os.path.join(dos_dir, "cp2k_slurm.sh")
-        shutil.copy(slurm_src, slurm_dst)
-        print("  ➔ [脚本同步]: 成功复制 cp2k_slurm.sh 至 dos 文件夹")
-        
-        with open(slurm_dst, 'r', encoding='utf-8') as sf:
-            s_content = sf.read()
-            
-        # 🌟 核心优化点：联动修改有效声明行，并追加对 SBATCH 作业名称的强行覆盖
-        s_content = re.sub(r'^\s*INPUT_FILE\s*=\s*["\'].*?["\']', 'INPUT_FILE="dos.inp"', s_content, flags=re.M)
-        s_content = re.sub(r'^\s*OUTPUT_FILE\s*=\s*["\'].*?["\']', 'OUTPUT_FILE="dos.out"', s_content, flags=re.M)
-        s_content = re.sub(r'^\s*#SBATCH\s+(-J|--job-name=)\s*\S+', '#SBATCH -J cp2k_dos', s_content, flags=re.M)
-        
-        with open(slurm_dst, 'w', encoding='utf-8') as sf:
-            sf.write(s_content)
+        slurm.write_slurm_script(slurm_src, slurm_dst, input_file="dos.inp",
+                                 output_file="dos.out", job_name="cp2k_dos")
         print("  🎉 [脚本对账成功]: 已将 cp2k_slurm.sh 的有效变量修正为 dos.inp / dos.out，作业名已重塑为 cp2k_dos")
     else:
         print("  ⚠️  [脚本同步提示]: 未在当前目录下发现 cp2k_slurm.sh，跳过同步修改流程")
 
     # 1. 初始化高精度自适应继承账本
-    basis_set_file = "/home/user/conda3/cp2k-2025.1/data/BASIS_MOLOPT_UZH"
-    potential_file = "/home/user/conda3/cp2k-2025.1/data/POTENTIAL_UZH"
+    try:
+        basis_set_file, potential_file = config.resolve_basis_files("uzh")
+        print(f"  ➔ [数据目录]: 自动定位到 {os.path.dirname(basis_set_file)}")
+    except config.ConfigError as exc:
+        basis_set_file = config.UZH_BASIS
+        potential_file = config.UZH_POTENTIAL
+        print(f"  ⚠️  [数据目录]: 未能自动定位 CP2K data 目录（{exc.__class__.__name__}），"
+              f"将沿用母版中的文件路径")
     charge_val = "0"
     mult_val = "1"
     uks_val = " .FALSE."

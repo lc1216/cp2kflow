@@ -1,8 +1,10 @@
 import os
 import sys
 import random
-import re
 import subprocess
+
+import config
+import slurm
 from common import (ase_read, parse_last_frame, find_structure_file, load_inherited_config,
                     compute_charge_multiplicity, print_charge_spin_report, write_job_params)
 from aimd.utils import rebuild_inp_for_aimd
@@ -90,21 +92,12 @@ def run_aimd2_workflow(target_dir="md", spin=None, charge=None, mult=None):
     print_forces = True if input("  -> 是否输出受力轨迹文件 (Forces Trajectory)? [y/n]: ").strip().lower() == 'y' else False
 
     # Slurm 运行时间设置
-    default_walltime = "120:00:00"
+    default_walltime = config.default_walltime()
     if os.path.exists("cp2k_slurm.sh"):
         with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:
-            for line in f_sh:
-                m = re.match(r'^\s*#SBATCH\s+(-t|--time=)\s*(\S+)', line)
-                if m:
-                    default_walltime = m.group(2)
-                    break
+            default_walltime = slurm.read_walltime(f_sh.readlines(), default_walltime)
     walltime_input = input(f"  -> 请输入 Slurm 计算时限限制 [默认 {default_walltime}]: ").strip()
-    if not walltime_input:
-        chosen_walltime = default_walltime
-    elif walltime_input.isdigit():
-        chosen_walltime = f"{walltime_input}:00:00"
-    else:
-        chosen_walltime = walltime_input
+    chosen_walltime = slurm.normalize_walltime(walltime_input, default_walltime)
 
     os.makedirs(target_dir, exist_ok=True)
     txt_log_lines = [f"浓度阵列级联剔除主元素: {matched_elem}\n", f"该系宗本极原子基数: {total_count}\n", f"设定阶梯步长 (n): {n_step}\n", seed_msg, f"设定 Slurm 墙钟时间: {chosen_walltime}\n", "========================================================\n"]
@@ -164,23 +157,9 @@ def run_aimd2_workflow(target_dir="md", spin=None, charge=None, mult=None):
             "charge_spin": decision.as_dict(),
         })
         if os.path.exists("cp2k_slurm.sh"):
-            with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh: slurm_lines = f_sh.readlines()
-            new_lines = []
-            time_modified = False
-            for l in slurm_lines:
-                if re.match(r'^\s*#SBATCH\s+(-t|--time=)', l):
-                    new_lines.append(f"#SBATCH -t {chosen_walltime}\n")
-                    time_modified = True
-                elif l.strip().startswith("INPUT_FILE="):
-                    new_lines.append('INPUT_FILE="aimd.inp"\n')
-                elif l.strip().startswith("OUTPUT_FILE="):
-                    new_lines.append('OUTPUT_FILE="aimd.out"\n')
-                else:
-                    new_lines.append(l)
-            if not time_modified:
-                new_lines.insert(1, f"#SBATCH -t {chosen_walltime}\n")
-            with open(os.path.join(sub_dir, "cp2k_slurm.sh"), 'w', encoding='utf-8') as f_sh:
-                f_sh.writelines(new_lines)
+            slurm.write_slurm_script("cp2k_slurm.sh", os.path.join(sub_dir, "cp2k_slurm.sh"),
+                                     input_file="aimd.inp", output_file="aimd.out",
+                                     walltime=chosen_walltime)
 
     with open(os.path.join(target_dir, "deleted_atoms.txt"), 'w', encoding='utf-8') as f_log: f_log.writelines(txt_log_lines)
     print("\n" + "="*70 + f"\n🎉 【AIMD2 浓度级联控制集群并轨成功】\n -> 增量批量工作区已锁定主轴路径 : {os.path.abspath(target_dir)}\n -> 完美级联删除对账单明细已安全导出归档 : {os.path.abspath(os.path.join(target_dir, 'deleted_atoms.txt'))}\n" + "="*70)

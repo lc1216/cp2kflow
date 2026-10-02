@@ -1,28 +1,32 @@
 import os
 import sys
 import glob
-import json
 import re
-import time
-import shutil
 import subprocess
-import numpy as np
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
+
+import config
+from fsutil import (DEFAULT_STRUCTURE_ORDER, backup_file, find_structure_file,
+                    select_file, write_job_params)
+
+
+class MissingDependency(RuntimeError):
+    """运行环境缺少必需依赖（ASE / numpy / scipy）。"""
+
 
 # =========================================================================
 # 🛠 基础依赖环境检测与自适应对齐防线
 # =========================================================================
 try:
+    import numpy as np
+
     import scipy.integrate
     if hasattr(scipy.integrate, 'cumulative_trapezoid') and not hasattr(scipy.integrate, 'cumtrapz'):
         scipy.integrate.cumtrapz = scipy.integrate.cumulative_trapezoid
     elif hasattr(scipy.integrate, 'cumtrapz') and not hasattr(scipy.integrate, 'cumulative_trapezoid'):
         scipy.integrate.cumulative_trapezoid = scipy.integrate.cumtrapz
-except ImportError:
-    pass
 
-try:
     try:
         import ase.mep.neb as ase_neb_mod
         from ase.mep import NEB
@@ -70,87 +74,26 @@ try:
     from ase.io import write as ase_write
     from ase.geometry import find_mic
 except ImportError as e:
-    import traceback
-    print("\n" + "!"*60)
-    print(f"[⚠️ 核心警报] 基础环境ASE测试未通过，脚本触发 ImportError:")
-    print(f"具体原因: {e}")
-    print("-"*60)
-    traceback.print_exc()
-    print("!"*60 + "\n")
-    sys.exit(1)
+    # 不再在 import 期 sys.exit：交给上层（cp2kflow.main）统一打印，且只有真正
+    # 需要 ASE 的命令才会触发（help / restart / convert 已做到零依赖）。
+    raise MissingDependency(
+        f"缺少必需依赖（ASE / numpy / scipy）: {e}\n"
+        f"       请安装：pip install -r requirements.txt"
+    ) from e
 
 # =========================================================================
-# 🛡 通用安全文件工具（归档 / 选择 / Multiwfn 调用防线）
+# 🛡 通用安全文件工具见 fsutil.py（纯标准库，restart/convert 也用它）
+#    backup_file / select_file / find_structure_file / write_job_params
 # =========================================================================
-def backup_file(path, suffix=".bak", overwrite=False):
-    """把已存在的文件安全归档，返回归档路径；文件不存在则返回 None。
-
-    overwrite=True  → 固定写成 <path><suffix>（覆盖旧归档，适合"自动生成的产物"）
-    overwrite=False → 写成带时间戳的 <path>.<YYYYmmdd-HHMMSS><suffix>（绝不覆盖，适合用户数据）
-    """
-    if not os.path.exists(path):
-        return None
-    if overwrite:
-        target = path + suffix
-        if os.path.exists(target):
-            os.remove(target)
-        shutil.move(path, target)
-        return target
-    stamp = time.strftime("%Y%m%d-%H%M%S")
-    target = f"{path}.{stamp}{suffix}"
-    seq = 1
-    while os.path.exists(target):
-        target = f"{path}.{stamp}-{seq}{suffix}"
-        seq += 1
-    shutil.move(path, target)
-    return target
-
-
-#: 结构兜底优先级：CONTCAR（外部/convert 产出）> POSCAR.relaxed（geo 产出）> POSCAR（用户原始输入）
-DEFAULT_STRUCTURE_ORDER = ("CONTCAR", "POSCAR.relaxed", "POSCAR")
-
-
-def find_structure_file(candidates=DEFAULT_STRUCTURE_ORDER):
-    """按优先级返回第一个存在的结构文件路径；都不存在返回 None。
-
-    注意 POSCAR.relaxed 的位置：P0-4 之后 geo 不再覆盖 POSCAR，若不在这里优先
-    取用松弛结构，下游（dos/aimd 的兜底路径）会静默退回未松弛的原始晶胞。
-    """
-    for name in candidates:
-        if os.path.exists(name):
-            return name
-    return None
-
-
-def select_file(candidates, prompt="请选择要处理的文件", default=1):
-    """候选唯一时直接返回；多个候选时列出编号让用户选择。"""
-    if not candidates:
-        return None
-    if len(candidates) == 1:
-        return candidates[0]
-    print(f"\n  {prompt}:")
-    for i, name in enumerate(candidates, 1):
-        print(f"    [{i}] {name}")
-    while True:
-        raw = input(f"  -> 请输入序号 (1-{len(candidates)}, 默认 {default}): ").strip()
-        if not raw:
-            return candidates[default - 1]
-        try:
-            idx = int(raw)
-            if 1 <= idx <= len(candidates):
-                return candidates[idx - 1]
-        except ValueError:
-            pass
-        print("     [错误] 输入无效，请重新输入！")
-
-
-def build_with_multiwfn(commands, expect_path, label="Multiwfn", cwd=None):
+def build_with_multiwfn(commands, expect_path, label=None, cwd=None):
     """调用 Multiwfn 生成 CP2K 输入文件，返回是否成功。
 
     与旧实现的关键差别：
       1. 先把旧的 expect_path 归档成 .bak，杜绝"Multiwfn 失败后拿陈旧文件继续做手术"；
-      2. 检查返回码，并在产物缺失时给出明确原因（而不是静默继续）。
+      2. 检查返回码，并在产物缺失时给出明确原因（而不是静默继续）；
+      3. Multiwfn 可执行名由 config.multiwfn_command() 决定（可用 CP2KFLOW_MULTIWFN 覆盖）。
     """
+    label = label or config.multiwfn_command()
     stale = backup_file(expect_path, suffix=".bak", overwrite=True)
     if stale:
         print(f"  -> [安全归档] 旧的 {os.path.basename(expect_path)} 已归档为 "
@@ -382,6 +325,11 @@ def load_inherited_config(lines) -> InheritedConfig:
         elif up.startswith("EPS_SCF") and len(parts) > 1 and cfg.eps_scf is None:
             cfg.eps_scf = parts[-1]      # 取第一处（内层 SCF），而非 &OUTER_SCF 的
 
+    # BASIS_SET/POTENTIAL 都没写 -qN 时，回落到 CP2K POTENTIAL 文件查该元素的价电子数
+    filled = config.fill_missing_valence(cfg.kinds, cfg.potential_file)
+    if filled:
+        print(f"  -> [价电子补全] 以下元素由 POTENTIAL 文件解析得到 q: {', '.join(sorted(filled))}")
+
     return cfg
 
 
@@ -536,17 +484,6 @@ def cli_overrides(argv=None) -> Dict[str, Optional[object]]:
             raise ChargeSpinError(f"命令行参数 {a} 的数值无法解析为整数")
         i += 1
     return out
-
-
-def write_job_params(path, payload):
-    """把本次决策与来源落盘成 JSON，便于事后追责/复现。"""
-    try:
-        with open(path, "w", encoding="utf-8") as fh:
-            json.dump(payload, fh, ensure_ascii=False, indent=2, default=str)
-        return path
-    except OSError as exc:
-        print(f"  ⚠️  作业参数记录写入失败: {exc}")
-        return None
 
 
 # =========================================================================

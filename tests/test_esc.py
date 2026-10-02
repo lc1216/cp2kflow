@@ -12,6 +12,7 @@ from ase.io import read as ase_read
 from helpers import (
     MULTIWFN_CP2K_TEMPLATE,
     SLURM_TEMPLATE,
+    fake_cp2k_data,
     fake_multiwfn,
     read,
     run_silently,
@@ -29,6 +30,13 @@ def _writer(cmd, stream, cwd):
 
 
 class DosStructureSelectionTests(unittest.TestCase):
+    def setUp(self):
+        self._data = fake_cp2k_data()
+        self._data.__enter__()
+
+    def tearDown(self):
+        self._data.__exit__(None, None, None)
+
     def _base_fixture(self):
         write("cp2k_slurm.sh", SLURM_TEMPLATE)
         write("cell_opt.inp", MULTIWFN_CP2K_TEMPLATE)

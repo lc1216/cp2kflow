@@ -5,22 +5,9 @@
 """
 
 import os
-import subprocess
-import sys
 import unittest
 
-from helpers import REPO_ROOT, TMP_ROOT, workdir
-
-CLI = os.path.join(REPO_ROOT, "cp2kflow.py")
-
-
-def run_cli(*args, cwd=None):
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
-    return subprocess.run(
-        [sys.executable, CLI, *args],
-        cwd=cwd or REPO_ROOT, env=env,
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-    )
+from helpers import REPO_ROOT, TMP_ROOT, run_cli, workdir
 
 
 class CliEntrypointTests(unittest.TestCase):

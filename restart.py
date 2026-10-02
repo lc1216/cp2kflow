@@ -5,9 +5,11 @@ import shutil
 import re
 from datetime import datetime
 
+import slurm
+
 
 # =========================================================================
-# 🧰 公共工具：主日志识别 + 提交脚本变量改写
+# 🧰 公共工具：主日志识别
 # =========================================================================
 def _is_main_log_name(name):
     """判断是否为"用户主日志"，排除纯数字作业日志、Slurm 标准输出、备份与本工具产物。"""
@@ -20,43 +22,6 @@ def _is_main_log_name(name):
     if lower.endswith(".bak") or lower.endswith("-restart.out"):
         return False
     return True
-
-
-def _rewrite_slurm_script(lines, input_file, output_file):
-    """改写提交脚本中的 INPUT_FILE / OUTPUT_FILE。
-
-    模板里缺哪一行，就在 #SBATCH 段之后补插哪一行（旧实现会在缺行时静默丢失变量）。
-    """
-    def _indent(text):
-        return " " * (len(text) - len(text.lstrip()))
-
-    new_lines = []
-    input_seen = False
-    output_seen = False
-
-    for line in lines:
-        if re.match(r'^\s*INPUT_FILE\s*=', line):
-            new_lines.append(f'{_indent(line)}INPUT_FILE="{input_file}"\n')
-            input_seen = True
-        elif re.match(r'^\s*OUTPUT_FILE\s*=', line):
-            new_lines.append(f'{_indent(line)}OUTPUT_FILE="{output_file}"\n')
-            output_seen = True
-        else:
-            new_lines.append(line)
-
-    if not (input_seen and output_seen):
-        insert_at = 0
-        for i, line in enumerate(new_lines):
-            if line.startswith("#!") or re.match(r'^\s*#SBATCH\b', line):
-                insert_at = i + 1
-        injected = []
-        if not input_seen:
-            injected.append(f'INPUT_FILE="{input_file}"\n')
-        if not output_seen:
-            injected.append(f'OUTPUT_FILE="{output_file}"\n')
-        new_lines[insert_at:insert_at] = injected
-
-    return new_lines
 
 
 def run_restart_workflow():
@@ -119,7 +84,7 @@ def run_restart_workflow():
         print(f" -> 💡 未发现既往主日志 {current_out}，新任务将直接全新写出")
         
     # 5. 核心语法解析：同时动态覆写新脚本中的 INPUT_FILE 和 OUTPUT_FILE 变量
-    new_lines = _rewrite_slurm_script(lines, latest_restart, current_out)
+    new_lines = slurm.rewrite_slurm_script(lines, input_file=latest_restart, output_file=current_out)
         
     with open(slurm_script_target, 'w', encoding='utf-8') as f:
         f.writelines(new_lines)

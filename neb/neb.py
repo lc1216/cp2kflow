@@ -5,6 +5,8 @@ import glob
 import re
 import subprocess
 import numpy as np
+import config
+import slurm
 from common import (ase_read, ase_write, find_mic, NEB, parse_cell_from_inp,
                     parse_last_frame_with_explicit_cell, load_inherited_config,
                     compute_charge_multiplicity, print_charge_spin_report, write_job_params)
@@ -143,16 +145,12 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None):
     rms_dr    = f"{(max_force_val / 4.5):.2E}"
 
     # Slurm 运行时间设置
-    default_walltime = "120:00:00"
+    default_walltime = config.default_walltime()
     if os.path.exists("cp2k_slurm.sh"):
         with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:
-            for line in f_sh:
-                m = re.match(r'^\s*#SBATCH\s+(-t|--time=)\s*(\S+)', line)
-                if m:
-                    default_walltime = m.group(2)
-                    break
+            default_walltime = slurm.read_walltime(f_sh.readlines(), default_walltime)
     walltime_input = input(f"  -> 请输入 Slurm 计算时限限制 [默认 {default_walltime}]: ").strip()
-    chosen_walltime = f"{walltime_input}:00:00" if walltime_input.isdigit() else (walltime_input or default_walltime)
+    chosen_walltime = slurm.normalize_walltime(walltime_input, default_walltime)
 
     # -------------------------------------------------------------
     # [3/4] 自动构建 IS/FS 优化目录并提交计算
@@ -223,22 +221,9 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None):
 
         # 写入 Slurm 脚本并覆盖运行时间
         if os.path.exists("cp2k_slurm.sh"):
-            with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh: sl_lines = f_sh.readlines()
-            new_sl_lines = []
-            t_set = False
-            for l in sl_lines:
-                if re.match(r'^\s*#SBATCH\s+(-t|--time=)', l):
-                    new_sl_lines.append(f"#SBATCH -t {chosen_walltime}\n")
-                    t_set = True
-                elif l.strip().startswith("INPUT_FILE="):
-                    new_sl_lines.append('INPUT_FILE="geo_opt.inp"\n')
-                elif l.strip().startswith("OUTPUT_FILE="):
-                    new_sl_lines.append('OUTPUT_FILE="geo_opt.out"\n')
-                else:
-                    new_sl_lines.append(l)
-            if not t_set: new_sl_lines.insert(1, f"#SBATCH -t {chosen_walltime}\n")
-            with open(os.path.join(d, "cp2k_slurm.sh"), 'w', encoding='utf-8') as f_sh:
-                f_sh.writelines(new_sl_lines)
+            slurm.write_slurm_script("cp2k_slurm.sh", os.path.join(d, "cp2k_slurm.sh"),
+                                     input_file="geo_opt.inp", output_file="geo_opt.out",
+                                     walltime=chosen_walltime)
 
     print("\n🚀 [Stage 1/3] 正在全自动提交 IS 与 FS 结构优化...")
     job_is = submit_slurm_job(is_dir)
@@ -384,22 +369,9 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None):
 
     # 写入 path 的 Slurm 并自动提交
     if os.path.exists("cp2k_slurm.sh"):
-        with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh: sl_lines = f_sh.readlines()
-        new_sl_lines = []
-        t_set = False
-        for l in sl_lines:
-            if re.match(r'^\s*#SBATCH\s+(-t|--time=)', l):
-                new_sl_lines.append(f"#SBATCH -t {chosen_walltime}\n")
-                t_set = True
-            elif l.strip().startswith("INPUT_FILE="):
-                new_sl_lines.append('INPUT_FILE="neb.inp"\n')
-            elif l.strip().startswith("OUTPUT_FILE="):
-                new_sl_lines.append('OUTPUT_FILE="neb.out"\n')
-            else:
-                new_sl_lines.append(l)
-        if not t_set: new_sl_lines.insert(1, f"#SBATCH -t {chosen_walltime}\n")
-        with open(os.path.join(path_dir, "cp2k_slurm.sh"), 'w', encoding='utf-8') as f_sh:
-            f_sh.writelines(new_sl_lines)
+        slurm.write_slurm_script("cp2k_slurm.sh", os.path.join(path_dir, "cp2k_slurm.sh"),
+                                 input_file="neb.inp", output_file="neb.out",
+                                 walltime=chosen_walltime)
 
     print("\n🚀 正在提交最终 NEB 橡皮筋优化作业...")
     job_neb = submit_slurm_job(path_dir)

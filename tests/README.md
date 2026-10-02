@@ -41,6 +41,9 @@ python tests/_demo_fix_evidence.py
 
 - `test_cli.py`：命令路由、全局开关解析（`--spin/--no-spin/--charge/--mult`）、异常兜底
 - `test_cli_entrypoint.py`：真实 `python cp2kflow.py <cmd>` 子进程——退出码、任意工作目录下可用、缺 POSCAR 时的干净失败
+- `test_dependencies.py`：屏蔽 ASE 后的依赖边界——`help`/`restart`/`convert` 仍可用，`cell` 报错干净（不吐堆栈）
+- `test_slurm.py`：提交脚本改写（有/无引号、长选项 `--time=`/`--job-name=`、缺行补插、缩进保留、无关行不动、墙钟规范化）
+- `test_config.py`：CP2K data 目录探测优先级、UZH/GTH 基组解析、TM 表 JSON 覆盖、POTENTIAL 价电子补全
 - `test_restart.py`：`cp2k_restart.sh` 的 INPUT_FILE / OUTPUT_FILE 改写、最新断点选择、Slurm 日志不被误当主日志
 - `test_cell_opt.py`：`POTENTIAL`/`BASIS_SET` 后缀不被重复追加、`RUN_TYPE` 强制、磁性/Hubbard 注入、陈旧产物的备份与失败退出、电荷/自旋裁决与开关
 - `test_geo_opt.py`：原始 `POSCAR` 不被覆盖、母版缝合结果正确、job 参数落盘
@@ -51,6 +54,19 @@ python tests/_demo_fix_evidence.py
 - `test_aimd_workflows.py`：`aimd_single` / `aimd_grad` 端到端——删原子后多重度随剩余磁矩下降
 - `test_neb_workflow.py`：`neb` 端到端——端点缺陷态自旋 + 能带输入缝合 + 提交顺序
 - `test_conv.py`：缺 `neb.inp` 时明确报错而非 IndexError
+
+## 模块职责（改动前先看这里）
+
+| 模块 | 职责 | 依赖 |
+|---|---|---|
+| `config.py` | CP2K data 目录探测、基组/势解析、TM 的 MAG/U 表、Multiwfn 命令、默认墙钟 | 标准库 |
+| `slurm.py` | 提交脚本改写的**唯一**实现（`rewrite_slurm_script` / `write_slurm_script` / `normalize_walltime`） | 标准库 |
+| `fsutil.py` | 安全归档、文件选择、结构兜底优先级、job 参数落盘 | 标准库 |
+| `common.py` | ASE 依赖 + 电荷/自旋裁决 + CP2K 输入解析 | numpy/scipy/ase |
+| `cp2kflow.py` | 命令路由，**惰性导入**各工作流（`help`/`restart`/`convert` 不需要 ASE） | 标准库 |
+
+新增环境变量（都可选）：`CP2KFLOW_DATA_DIR`、`CP2KFLOW_MULTIWFN`、`CP2KFLOW_WALLTIME`、
+`CP2KFLOW_TM_TABLE`、`CP2KFLOW_DEBUG`。
 
 ## 电荷/自旋的唯一裁决点
 

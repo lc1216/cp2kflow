@@ -149,6 +149,54 @@ def read(path):
         return fh.read()
 
 
+CLI_PATH = os.path.join(REPO_ROOT, "cp2kflow.py")
+
+
+def run_cli(*args, cwd=None, extra_env=None):
+    """在子进程里跑真实 CLI，返回 CompletedProcess（utf-8 解码，跨平台一致）。"""
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    if extra_env:
+        env.update(extra_env)
+    return subprocess.run(
+        [sys.executable, CLI_PATH, *args],
+        cwd=cwd or REPO_ROOT, env=env,
+        capture_output=True, text=True, encoding="utf-8", errors="replace",
+    )
+
+
+def blocked_ase_env():
+    """返回一个让 `import ase` 必定失败的 extra_env（用前置假模块实现）。"""
+    blocker = os.path.join(TMP_ROOT, "no-ase")
+    os.makedirs(blocker, exist_ok=True)
+    with open(os.path.join(blocker, "ase.py"), "w", encoding="utf-8") as fh:
+        fh.write("raise ImportError('ASE blocked by test')\n")
+    return {"PYTHONPATH": blocker}
+
+
+# --------------------------------------------------------------------------
+# 假 CP2K data 目录（cell / dos 现在会自动探测数据目录，测试不该依赖真安装）
+# --------------------------------------------------------------------------
+@contextlib.contextmanager
+def fake_cp2k_data(env_var="CP2KFLOW_DATA_DIR"):
+    os.makedirs(TMP_ROOT, exist_ok=True)
+    root = os.path.join(TMP_ROOT, "cp2k-data")
+    os.makedirs(root, exist_ok=True)
+    for name in ("BASIS_MOLOPT", "POTENTIAL", "BASIS_MOLOPT_UZH", "POTENTIAL_UZH"):
+        path = os.path.join(root, name)
+        if not os.path.exists(path):
+            with open(path, "w", encoding="utf-8") as fh:
+                fh.write("# fake data file for tests\n")
+    previous = os.environ.get(env_var)
+    os.environ[env_var] = root
+    try:
+        yield root
+    finally:
+        if previous is None:
+            os.environ.pop(env_var, None)
+        else:
+            os.environ[env_var] = previous
+
+
 # --------------------------------------------------------------------------
 # 夹具
 # --------------------------------------------------------------------------

@@ -9,6 +9,7 @@ from helpers import (
     CELL_OPT_ANSWERS_GTH,
     CELL_OPT_ANSWERS_UZH,
     MULTIWFN_CP2K_TEMPLATE,
+    fake_cp2k_data,
     fake_multiwfn,
     multiwfn_cp2k_template,
     patched_inputs,
@@ -22,6 +23,17 @@ from helpers import (
 
 from opt import cell_opt
 from common import ChargeSpinError
+
+
+class _NeedsFakeData(unittest.TestCase):
+    """cell 工作流现在会自动探测 CP2K data 目录，测试用假目录替代真安装。"""
+
+    def setUp(self):
+        self._data = fake_cp2k_data()
+        self._data.__enter__()
+
+    def tearDown(self):
+        self._data.__exit__(None, None, None)
 
 
 def _write_template(cmd, stream, cwd):
@@ -38,7 +50,7 @@ def _write_nothing(cmd, stream, cwd):
     return None
 
 
-class CellOptTests(unittest.TestCase):
+class CellOptTests(_NeedsFakeData):
     def test_potential_and_basis_names_are_not_doubled(self):
         with workdir("cellopt-potential"):
             write_poscar()
@@ -61,8 +73,13 @@ class CellOptTests(unittest.TestCase):
             out = read("cell_opt.inp")
             self.assertIn("BASIS_SET DZVP-MOLOPT-SR-GTH-q16", out)
             self.assertIn("POTENTIAL GTH-PBE-q16", out)
-            self.assertIn("BASIS_SET_FILE_NAME  /home/user/conda3/cp2k-2025.1/data/BASIS_MOLOPT", out)
-            self.assertIn("POTENTIAL_FILE_NAME  /home/user/conda3/cp2k-2025.1/data/POTENTIAL", out)
+            # 数据目录由 config 自动探测（测试里是假目录），这里校验协议集选择正确
+            basis_line = next(l for l in out.splitlines() if "BASIS_SET_FILE_NAME" in l)
+            potential_line = next(l for l in out.splitlines() if "POTENTIAL_FILE_NAME" in l)
+            self.assertTrue(basis_line.strip().endswith("BASIS_MOLOPT"), basis_line)
+            self.assertTrue(potential_line.strip().endswith("POTENTIAL"), potential_line)
+            self.assertNotIn("UZH", basis_line)
+            self.assertNotIn("UZH", potential_line)
 
     def test_run_type_is_forced_to_cell_opt(self):
         with workdir("cellopt-runtype"):
@@ -117,7 +134,7 @@ class CellOptTests(unittest.TestCase):
             self.assertFalse(os.path.exists("cell_opt.inp"))
 
 
-class CellOptChargeSpinTests(unittest.TestCase):
+class CellOptChargeSpinTests(_NeedsFakeData):
     """Phase 2：cell 的 CHARGE/MULTIPLICITY/UKS 必须由统一裁决函数产出。"""
 
     def test_spin_override_skips_prompt_and_locks_uks(self):

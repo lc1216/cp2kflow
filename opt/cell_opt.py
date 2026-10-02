@@ -1,6 +1,8 @@
 import os
 import sys
 import re
+
+import config
 from common import (ase_read, ase_write, build_with_multiwfn, KindInfo, parse_kind_blocks,
                     compute_charge_multiplicity, print_charge_spin_report, write_job_params)
 
@@ -31,27 +33,19 @@ def run_cell_opt_workflow(spin=None, charge=None, mult=None):
     print("--------------------------------------------------------------")
     protocol_choice = input("1. 请选择协议集类型序号 [1/2, 默认1]: ").strip() or "1"  #[cite: 7]
     
-    if protocol_choice == "2":  #[cite: 7]
-        basis_file_path = "/home/user/conda3/cp2k-2025.1/data/BASIS_MOLOPT"  #[cite: 7]
-        potential_file_path = "/home/user/conda3/cp2k-2025.1/data/POTENTIAL"  #[cite: 7]
-        print("     ➔ [协议集锁定]: 传统经典 GTH 常规基组与势函数库。")  #[cite: 7]
+    protocol_kind = "gth" if protocol_choice == "2" else "uzh"
+    try:
+        basis_file_path, potential_file_path = config.resolve_basis_files(protocol_kind)
+    except config.ConfigError as exc:
+        print(f"\n[错误] {exc}")
+        sys.exit(1)
+    print(f"     ➔ [数据目录]: 自动定位到 {os.path.dirname(basis_file_path)}")
+    if protocol_kind == "gth":
+        print("     ➔ [协议集锁定]: 传统经典 GTH 常规基组与势函数库。")
     else:
-        basis_file_path = "/home/user/conda3/cp2k-2025.1/data/BASIS_MOLOPT_UZH"  #[cite: 7]
-        potential_file_path = "/home/user/conda3/cp2k-2025.1/data/POTENTIAL_UZH"  #[cite: 7]
-        print("     ➔ [协议集锁定]: 强力注入苏黎世大学 UZH 闭环高精矫正协议集库！")  #[cite: 7]
+        print("     ➔ [协议集锁定]: 强力注入苏黎世大学 UZH 闭环高精矫正协议集库！")
         
-    transition_metals_master = {  #[cite: 7]
-        "SC": {"MAG": 1.0, "U": 1.5}, "TI": {"MAG": 1.0, "U": 2.0}, "V":  {"MAG": 2.0, "U": 2.0},  #[cite: 7]
-        "CR": {"MAG": 4.0, "U": 2.5}, "MN": {"MAG": 5.0, "U": 3.0}, "FE": {"MAG": 4.0, "U": 3.0},  #[cite: 7]
-        "CO": {"MAG": 3.0, "U": 3.3}, "NI": {"MAG": 2.0, "U": 3.5}, "CU": {"MAG": 1.0, "U": 3.0},  #[cite: 7]
-        "ZN": {"MAG": 0.0, "U": 0.0}, "Y":  {"MAG": 1.0, "U": 1.5}, "ZR": {"MAG": 2.0, "U": 2.0},  #[cite: 7]
-        "NB": {"MAG": 3.0, "U": 1.5}, "MO": {"MAG": 3.0, "U": 0.0}, "TC": {"MAG": 5.0, "U": 1.0},  #[cite: 7]
-        "RU": {"MAG": 4.0, "U": 1.5}, "RH": {"MAG": 3.0, "U": 2.0}, "PD": {"MAG": 0.0, "U": 0.0},  #[cite: 7]
-        "AG": {"MAG": 1.0, "U": 1.0}, "CD": {"MAG": 0.0, "U": 0.0}, "LU": {"MAG": 0.0, "U": 0.0},  #[cite: 7]
-        "HF": {"MAG": 2.0, "U": 1.5}, "TA": {"MAG": 3.0, "U": 1.5}, "W":  {"MAG": 4.0, "U": 0.0},  #[cite: 7]
-        "RE": {"MAG": 5.0, "U": 1.0}, "OS": {"MAG": 4.0, "U": 1.5}, "IR": {"MAG": 3.0, "U": 2.0},  #[cite: 7]
-        "PT": {"MAG": 0.0, "U": 0.0}, "AU": {"MAG": 1.0, "U": 1.0}, "HG": {"MAG": 0.0, "U": 0.0}  #[cite: 7]
-    }
+    transition_metals_master = config.transition_metal_table()
     
     active_tm_configs = {}  #[cite: 7]
     for elem in detected_elements:  #[cite: 7]

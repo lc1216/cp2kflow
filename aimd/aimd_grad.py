@@ -1,7 +1,9 @@
 import os
 import sys
 import random
-import re
+
+import config
+import slurm
 from common import (ase_read, parse_last_frame, find_structure_file, load_inherited_config,
                     compute_charge_multiplicity, print_charge_spin_report, write_job_params)
 from aimd.utils import rebuild_inp_for_aimd
@@ -139,22 +141,13 @@ def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mul
 
     # 6. Slurm 计算时间配置
     print("\n[5/5] ⏳ HPC Slurm 调度计算时间控制:")
-    default_walltime = "120:00:00"
+    default_walltime = config.default_walltime()
     if os.path.exists("cp2k_slurm.sh"):
         with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:
-            for line in f_sh:
-                m = re.match(r'^\s*#SBATCH\s+(-t|--time=)\s*(\S+)', line)
-                if m:
-                    default_walltime = m.group(2)
-                    break
+            default_walltime = slurm.read_walltime(f_sh.readlines(), default_walltime)
 
     walltime_input = input(f"  -> 请输入 Slurm 作业最大运行时间限制 [默认 {default_walltime}]: ").strip()
-    if not walltime_input:
-        chosen_walltime = default_walltime
-    elif walltime_input.isdigit():
-        chosen_walltime = f"{walltime_input}:00:00"
-    else:
-        chosen_walltime = walltime_input
+    chosen_walltime = slurm.normalize_walltime(walltime_input, default_walltime)
     print(f"     => Slurm 计算墙钟时间已设定为: {chosen_walltime}")
 
     # 生成全局随机打乱抽取序列（全生命周期同种子完全同序）
@@ -258,27 +251,9 @@ def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mul
         })
 
         if os.path.exists("cp2k_slurm.sh"):
-            with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:
-                slurm_lines = f_sh.readlines()
-            
-            new_slurm_lines = []
-            time_modified = False
-            for line in slurm_lines:
-                if re.match(r'^\s*#SBATCH\s+(-t|--time=)', line):
-                    new_slurm_lines.append(f"#SBATCH -t {chosen_walltime}\n")
-                    time_modified = True
-                elif line.strip().startswith("INPUT_FILE="):
-                    new_slurm_lines.append('INPUT_FILE="aimd.inp"\n')
-                elif line.strip().startswith("OUTPUT_FILE="):
-                    new_slurm_lines.append('OUTPUT_FILE="aimd.out"\n')
-                else:
-                    new_slurm_lines.append(line)
-            
-            if not time_modified:
-                new_slurm_lines.insert(1, f"#SBATCH -t {chosen_walltime}\n")
-
-            with open(os.path.join(sub_dir, "cp2k_slurm.sh"), 'w', encoding='utf-8') as f_sh:
-                f_sh.writelines(new_slurm_lines)
+            slurm.write_slurm_script("cp2k_slurm.sh", os.path.join(sub_dir, "cp2k_slurm.sh"),
+                                     input_file="aimd.inp", output_file="aimd.out",
+                                     walltime=chosen_walltime)
 
     # 导出对账记录
     with open(os.path.join(target_dir, "gradient_records.txt"), 'w', encoding='utf-8') as f_rec:
