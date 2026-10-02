@@ -1,10 +1,58 @@
-def _find_section_end(lines, start_idx, end_tag):
-    """返回 [start_idx, EOF) 内第一处 &END ... 的行号；找不到返回 None。"""
-    end_tag = end_tag.strip().upper()
-    for i in range(start_idx, len(lines)):
-        if lines[i].strip().upper().startswith(end_tag):
-            return i
-    return None
+"""AIMD 输入改写器：基于 cp2kinp 的结构化编辑（Phase 5 迁移）。
+
+旧实现是"逐行状态机 + 直接下标"，缺段时会 IndexError 或静默截断；
+现在只做四件事：改关键字、替换 COORD 段体、重建 SCF、重建 MOTION/MD/PRINT。
+未触碰的内容（注释、&KIND、&XC……）原样保留。
+"""
+
+import cp2kinp
+
+#: MD 打印控制块（&MOTION/&PRINT 下的子段）
+_PRINT_TRAJECTORY = "&TRAJECTORY"
+_PRINT_FORCES = "&FORCES"
+_PRINT_CELL = "&CELL"
+_PRINT_RESTART = "&RESTART"
+
+
+def _each(md_freq):
+    return [f"        MD {md_freq}\n"]
+
+
+def _scf_body_diis_diag(eps_scf_val):
+    """关闭 OT，退回传统对角化 + Broyden 混合（金属/导体体系）。"""
+    return [
+        "      &OT OFF\n      &END OT\n",
+        "      SCF_GUESS ATOMIC\n",
+        f"      EPS_SCF {eps_scf_val}\n",
+        "      MAX_SCF 400\n",
+        "      ADDED_MOS 200\n",
+        "      &SMEAR ON\n",
+        "        METHOD FERMI_DIRAC\n",
+        "        ELECTRONIC_TEMPERATURE [K] 800\n",
+        "      &END SMEAR\n",
+        "      &MIXING\n",
+        "        METHOD BROYDEN_MIXING\n",
+        "        ALPHA 0.03\n",
+        "        NBROYDEN 8\n",
+        "      &END MIXING\n",
+    ]
+
+
+def _scf_body_ot_diis(eps_scf_val):
+    """保持 OT，但换成 DIIS 加速 + OUTER_SCF 大循环。"""
+    return [
+        "      SCF_GUESS ATOMIC\n",
+        "      MAX_SCF 400\n",
+        f"      EPS_SCF {eps_scf_val}\n",
+        "      &OT ON\n",
+        "        MINIMIZER DIIS\n",
+        "        PRECONDITIONER FULL_SINGLE_INVERSE\n",
+        "      &END OT\n",
+        "      &OUTER_SCF\n",
+        "        MAX_SCF 10\n",
+        f"        EPS_SCF {eps_scf_val}\n",
+        "      &END OUTER_SCF\n",
+    ]
 
 
 def rebuild_inp_for_aimd(orig_lines, current_atoms, steps, timestep, temp, ensemble, scf_choice, 
@@ -13,222 +61,95 @@ def rebuild_inp_for_aimd(orig_lines, current_atoms, steps, timestep, temp, ensem
                         baro_press="1.0", baro_timecon="100.0", source="geo_opt.inp"):
     """🧠 高精动力学状态机流式文本编译器：深度支持 NVT / NVE / NPT 全系综与手动 I/O 控制线
 
-    source 仅用于出错时指出模板来源；模板缺段时抛 ValueError（而不是 IndexError 或静默截断）。
+    模板结构不合法或缺少必需段时抛 ValueError（而不是 IndexError / 静默截断），
+    source 仅用于在错误信息里指明模板来源。返回行列表，供 writelines 使用。
     """
-    final_lines = []
-    idx = 0
-    in_global = False
-    in_subsys = False
-    in_scf = False
-    in_outer_scf = False
-    motion_seen = False
-    
-    while idx < len(orig_lines):
-        line = orig_lines[idx]
-        cleaned = line.strip()
-        s = cleaned.upper()
-        
-        if not cleaned or cleaned.startswith('#') or cleaned.startswith('!'):
-            final_lines.append(line)
-            idx += 1; continue
-            
-        if s.startswith("&GLOBAL"):
-            in_global = True
-            final_lines.append(line)
-            idx += 1; continue
-        if in_global:
-            if s.startswith("RUN_TYPE"):
-                final_lines.append("  RUN_TYPE MD\n")
-                idx += 1; continue
-            if s.startswith("PROJECT"):
-                final_lines.append("  PROJECT aimd\n")
-                idx += 1; continue
-            if s.startswith("&END GLOBAL"):
-                in_global = False
-                final_lines.append(line)
-                idx += 1; continue
-            final_lines.append(line)
-            idx += 1; continue
+    try:
+        doc = cp2kinp.parse(orig_lines)
+    except cp2kinp.InpParseError as exc:
+        raise ValueError(f"模板结构不合法（来源: {source}）: {exc}") from exc
 
-        if s.startswith("&SUBSYS"):
-            in_subsys = True
-            final_lines.append(line)
-            idx += 1; continue
-        if in_subsys:
-            if s.startswith("&COORD"):
-                end_idx = _find_section_end(orig_lines, idx, "&END COORD")
-                if end_idx is None:
-                    raise ValueError(f"模板的 &COORD 段缺少 &END COORD 结束标记（来源: {source}）")
-                final_lines.append("    &COORD\n")
-                for atom in current_atoms:
-                    final_lines.append(f"      {atom.symbol:<10}    {atom.position[0]:>14.8f}    {atom.position[1]:>14.8f}    {atom.position[2]:>14.8f}\n")
-                final_lines.append("    &END COORD\n")
-                idx = end_idx + 1; continue
-            if s.startswith("&END SUBSYS"):
-                in_subsys = False
-                final_lines.append(line)
-                idx += 1; continue
-            final_lines.append(line)
-            idx += 1; continue
+    subsys = doc.find("FORCE_EVAL/SUBSYS")
+    motion = doc.find("MOTION")
+    for required, path in ((subsys, "FORCE_EVAL/SUBSYS"), (motion, "MOTION")):
+        if required is None:
+            raise ValueError(f"模板缺少 &{path} 段，无法改写为 AIMD（来源: {source}）")
 
-        if s.startswith("&QS") and not s.startswith("&END"):
-            end_idx = _find_section_end(orig_lines, idx, "&END QS")
-            if end_idx is None:
-                raise ValueError(f"模板的 &QS 段缺少 &END QS 结束标记（来源: {source}）")
-            final_lines.append(line)
-            for ql in orig_lines[idx + 1:end_idx]:
-                if not (ql.strip().upper().startswith("EXTRAPOLATION")):
-                    final_lines.append(ql)
-            final_lines.append("      EXTRAPOLATION ASPC\n")
-            final_lines.append("      EXTRAPOLATION_ORDER 3\n")
-            final_lines.append(orig_lines[end_idx])
-            idx = end_idx + 1; continue
+    # 1. &GLOBAL：改成 MD 任务
+    doc.ensure("GLOBAL").set("RUN_TYPE", "MD")
+    doc.ensure("GLOBAL").set("PROJECT", "aimd")
 
-        if s.startswith("&DFT") and not s.startswith("&END"):
-            final_lines.append(line)
-            final_lines.append(f"    CHARGE          {final_charge}\n")
-            final_lines.append(f"    MULTIPLICITY    {final_mult}\n")
-            final_lines.append(f"    UKS             {' .TRUE.' if inherited_uks else ' .FALSE.'}\n")
-            idx += 1; continue
+    # 2. &COORD：整体替换为当前（可能已删原子）的坐标
+    coord = subsys.first("COORD")
+    if coord is None:
+        raise ValueError(f"模板缺少 FORCE_EVAL/SUBSYS/COORD 段（来源: {source}）")
+    coord.replace_body([
+        f"      {atom.symbol:<10}    {atom.position[0]:>14.8f}"
+        f"    {atom.position[1]:>14.8f}    {atom.position[2]:>14.8f}\n"
+        for atom in current_atoms
+    ])
 
-        if s.startswith("CHARGE") or s.startswith("MULTIPLICITY") or s.startswith("UKS"):
-            idx += 1; continue
+    # 3. &QS：强制 ASPC 外推（MD 必需）
+    qs = doc.ensure("FORCE_EVAL/DFT/QS")
+    qs.drop("EXTRAPOLATION")
+    qs.drop("EXTRAPOLATION_ORDER")
+    qs.set("EXTRAPOLATION", "ASPC")
+    qs.set("EXTRAPOLATION_ORDER", 3)
 
-        if s.startswith("&SCF") and not s.startswith("&END"):
-            if scf_choice == "diis_diag":
-                final_lines.append("    &SCF\n")
-                final_lines.append("      &OT OFF\n      &END OT\n")
-                final_lines.append("      SCF_GUESS ATOMIC\n")
-                final_lines.append(f"      EPS_SCF {eps_scf_val}\n")
-                final_lines.append("      MAX_SCF 400\n")
-                final_lines.append("      ADDED_MOS 200\n")
-                final_lines.append("      &SMEAR ON\n")
-                final_lines.append("        METHOD FERMI_DIRAC\n")
-                final_lines.append("        ELECTRONIC_TEMPERATURE [K] 800\n")
-                final_lines.append("      &END SMEAR\n")
-                final_lines.append("      &MIXING\n")
-                final_lines.append("        METHOD BROYDEN_MIXING\n")
-                final_lines.append("        ALPHA 0.03\n")
-                final_lines.append("        NBROYDEN 8\n")
-                final_lines.append("      &END MIXING\n")
-                final_lines.append("    &END SCF\n")
-                end_idx = _find_section_end(orig_lines, idx, "&END SCF")
-                if end_idx is None:
-                    raise ValueError(f"模板的 &SCF 段缺少 &END SCF 结束标记（来源: {source}）")
-                idx = end_idx + 1; continue
-            elif scf_choice == "ot_diis":
-                final_lines.append("    &SCF\n")
-                final_lines.append("      SCF_GUESS ATOMIC\n")
-                final_lines.append("      MAX_SCF 400\n")
-                final_lines.append(f"      EPS_SCF {eps_scf_val}\n")
-                final_lines.append("      &OT ON\n")
-                final_lines.append("        MINIMIZER DIIS\n")
-                final_lines.append("        PRECONDITIONER FULL_SINGLE_INVERSE\n")
-                final_lines.append("      &END OT\n")
-                final_lines.append("      &OUTER_SCF\n")
-                final_lines.append("        MAX_SCF 10\n")
-                final_lines.append(f"        EPS_SCF {eps_scf_val}\n")
-                final_lines.append("      &END OUTER_SCF\n")
-                final_lines.append("    &END SCF\n")
-                end_idx = _find_section_end(orig_lines, idx, "&END SCF")
-                if end_idx is None:
-                    raise ValueError(f"模板的 &SCF 段缺少 &END SCF 结束标记（来源: {source}）")
-                idx = end_idx + 1; continue
-            else:
-                in_scf = True
-                final_lines.append(line)
-                idx += 1; continue
-        
-        if in_scf:
-            if s.startswith("EPS_SCF"):
-                final_lines.append(f"      EPS_SCF {eps_scf_val}\n")
-                idx += 1; continue
-            if s.startswith("&OUTER_SCF"):
-                in_outer_scf = True
-                final_lines.append(line)
-                idx += 1; continue
-            if in_outer_scf:
-                if s.startswith("MAX_SCF"):
-                    final_lines.append("        MAX_SCF 10\n")
-                    idx += 1; continue
-                if s.startswith("EPS_SCF"):
-                    final_lines.append(f"        EPS_SCF {eps_scf_val}\n")
-                    idx += 1; continue
-                if s.startswith("&END OUTER_SCF"):
-                    in_outer_scf = False
-                    final_lines.append(line)
-                    idx += 1; continue
-            if s.startswith("&END SCF"):
-                in_scf = False
-                final_lines.append(line)
-                idx += 1; continue
-            if s.startswith("&PRINT"):
-                while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END PRINT"): 
-                    idx += 1
-                idx += 1; continue
-            final_lines.append(line)
-            idx += 1; continue
+    # 4. &DFT：电荷 / 多重度 / UKS（由 common 的裁决函数给出）
+    dft = doc.require("FORCE_EVAL/DFT")
+    dft.set("CHARGE", final_charge)
+    dft.set("MULTIPLICITY", final_mult)
+    dft.set("UKS", " .TRUE." if inherited_uks else " .FALSE.")
 
-        if s.startswith("&MOTION") and not s.startswith("&END"):
-            motion_seen = True
-            end_idx = _find_section_end(orig_lines, idx, "&END MOTION")
-            if end_idx is None:
-                raise ValueError(f"模板的 &MOTION 段缺少 &END MOTION 结束标记（来源: {source}）")
-            final_lines.append(line)
-            final_lines.append("  &MD\n")
-            md_ensemble = "NPT_I" if ensemble == "NPT" else ensemble
-            final_lines.append(f"    ENSEMBLE {md_ensemble}\n")
-            final_lines.append(f"    STEPS {steps}\n")
-            final_lines.append(f"    TIMESTEP {timestep}\n")
-            final_lines.append(f"    TEMPERATURE {temp}\n")
-            
-            if ensemble == "NPT":
-                final_lines.append("    &BAROSTAT\n")
-                final_lines.append(f"      PRESSURE [bar] {baro_press}\n")
-                final_lines.append(f"      TIMECON {baro_timecon}\n")
-                final_lines.append("    &END BAROSTAT\n")
-            
-            if ensemble in ["NVT", "NPT"]:
-                final_lines.append("    &THERMOSTAT\n")
-                final_lines.append("      REGION GLOBAL\n")
-                final_lines.append("      TYPE CSVR\n")
-                final_lines.append("      &CSVR\n")
-                final_lines.append(f"        TIMECON {csvr_timecon}\n")
-                final_lines.append("      &END CSVR\n")
-                final_lines.append("    &END THERMOSTAT\n")
-            final_lines.append("  &END MD\n")
-            
-            final_lines.append("  &PRINT\n")
-            final_lines.append("    &TRAJECTORY\n")
-            final_lines.append(f"      &EACH\n        MD {print_freq}\n      &END EACH\n")
-            final_lines.append("      FORMAT xyz\n")
-            final_lines.append("    &END TRAJECTORY\n")
-            
-            if print_forces:
-                final_lines.append("    &FORCES\n")
-                final_lines.append(f"      &EACH\n        MD {print_freq}\n      &END EACH\n")
-                final_lines.append("      FORMAT xyz\n")
-                final_lines.append("    &END FORCES\n")
-                
-            final_lines.append("    &CELL\n")
-            final_lines.append(f"      &EACH\n        MD {print_freq}\n      &END EACH\n")
-            final_lines.append("    &END CELL\n")
-            final_lines.append("    &RESTART\n")
-            final_lines.append(f"      BACKUP_COPIES {backup_copies}\n")
-            final_lines.append("      &EACH\n")
-            final_lines.append(f"        MD {restart_freq}\n")
-            final_lines.append("      &END EACH\n")
-            final_lines.append("    &END RESTART\n")
-            final_lines.append("    &RESTART_HISTORY OFF\n    &END RESTART_HISTORY\n")
-            final_lines.append("  &END PRINT\n")
-            
-            final_lines.append("&END MOTION\n")
-            idx = end_idx + 1; continue
+    # 5. &SCF：按策略重建，或只调精度（保持母版设置）
+    scf = dft.first("SCF")
+    if scf is not None:
+        if scf_choice == "diis_diag":
+            scf.replace_body(_scf_body_diis_diag(eps_scf_val))
+        elif scf_choice == "ot_diis":
+            scf.replace_body(_scf_body_ot_diis(eps_scf_val))
+        else:
+            scf.set("EPS_SCF", eps_scf_val)
+            outer = scf.first("OUTER_SCF")
+            if outer is not None:
+                outer.set("MAX_SCF", 10)
+                outer.set("EPS_SCF", eps_scf_val)
+            # MD 期间不必反复写 wfn：丢掉 &SCF/&PRINT
+            scf.body = [item for item in scf.body
+                        if not (isinstance(item, cp2kinp.Section) and item.name == "PRINT")]
 
-        final_lines.append(line)
-        idx += 1
+    # 6. &MOTION：丢掉旧的运动控制段，重建 &MD 与 &PRINT
+    motion.drop_children(keep=())
+    md_ensemble = "NPT_I" if ensemble == "NPT" else ensemble
+    md = motion.append_section("MD", lines=[
+        f"    ENSEMBLE {md_ensemble}\n",
+        f"    STEPS {steps}\n",
+        f"    TIMESTEP {timestep}\n",
+        f"    TEMPERATURE {temp}\n",
+    ])
+    if ensemble == "NPT":
+        md.append_section("BAROSTAT", lines=[
+            f"      PRESSURE [bar] {baro_press}\n",
+            f"      TIMECON {baro_timecon}\n",
+        ])
+    if ensemble in ("NVT", "NPT"):
+        thermostat = md.append_section("THERMOSTAT", lines=[
+            "      REGION GLOBAL\n",
+            "      TYPE CSVR\n",
+        ])
+        thermostat.append_section("CSVR", lines=[f"        TIMECON {csvr_timecon}\n"])
 
-    if not motion_seen:
-        raise ValueError(f"模板缺少 &MOTION 段，无法改写为 AIMD（来源: {source}）")
+    printer = motion.append_section("PRINT")
+    printer.append_section("TRAJECTORY", lines=["      FORMAT xyz\n"]).append_section(
+        "EACH", lines=_each(print_freq))
+    if print_forces:
+        printer.append_section("FORCES", lines=["      FORMAT xyz\n"]).append_section(
+            "EACH", lines=_each(print_freq))
+    printer.append_section("CELL").append_section("EACH", lines=_each(print_freq))
+    printer.append_section("RESTART", lines=[f"      BACKUP_COPIES {backup_copies}\n"]).append_section(
+        "EACH", lines=_each(restart_freq))
+    # &RESTART_HISTORY 的开关是"段行上的 lone keyword"，不能写成段内单独一行
+    printer.append_section("RESTART_HISTORY", args="OFF")
 
-    return final_lines
+    return doc.dump().splitlines(keepends=True)

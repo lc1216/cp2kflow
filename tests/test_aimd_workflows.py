@@ -111,7 +111,7 @@ class AimdSingleSpinTests(unittest.TestCase):
             aimd_inp = read(os.path.join("md", "aimd.inp"))
             # Fe1Cl4：N = 44，剩余 Fe MAG = 4 → MULT = 5（旧实现会写成 1 或 2）
             self.assertRegex(aimd_inp, r"MULTIPLICITY\s+5\b")
-            self.assertIn("UKS              .TRUE.", aimd_inp)
+            self.assertRegex(aimd_inp, r"UKS\s+\.TRUE\.")
             self.assertIn("RUN_TYPE MD", aimd_inp)
             self.assertIn("MAGNETIZATION 4.0", aimd_inp)
 
@@ -134,7 +134,7 @@ class AimdSingleSpinTests(unittest.TestCase):
                 run_silently(aimd_single.run_aimd_single_workflow, "md_nospin", spin=False)
 
             aimd_inp = read(os.path.join("md_nospin", "aimd.inp"))
-            self.assertIn("UKS              .FALSE.", aimd_inp)
+            self.assertRegex(aimd_inp, r"UKS\s+\.FALSE\.")
             self.assertRegex(aimd_inp, r"MULTIPLICITY\s+1\b")
 
 

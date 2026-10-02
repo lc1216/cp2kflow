@@ -43,6 +43,10 @@ python tests/_demo_fix_evidence.py
 - `test_cli_entrypoint.py`：真实 `python cp2kflow.py <cmd>` 子进程——退出码、任意工作目录下可用、缺 POSCAR 时的干净失败
 - `test_dependencies.py`：屏蔽 ASE 后的依赖边界——`help`/`restart`/`convert` 仍可用，`cell` 报错干净（不吐堆栈）
 - `test_slurm.py`：提交脚本改写（有/无引号、长选项 `--time=`/`--job-name=`、缺行补插、缩进保留、无关行不动、墙钟规范化）
+- `test_cp2kinp.py`：往返无损（含 CRLF/无末尾换行）、路径查找、关键字改/删、段改名、
+  缺段自动创建、段体替换、结构异常报错
+- `test_slurmgen.py`：CPU/GPU profile 渲染与字段、路径推导、binary/env 覆盖、
+  profile JSON 覆盖、就地生成 vs 改写、dry-run、脚本结构自检（Linux 上另有 `bash -n`）
 - `test_slurm_jobs.py`：作业层——提交解析 Job ID、`squeue`→`sacct` 状态回退、连续 UNKNOWN 的宽限、
   超时、失败作业清单、`--max-parallel` 分波、dry-run 不提交
 - `test_config.py`：CP2K data 目录探测优先级、UZH/GTH 基组解析、TM 表 JSON 覆盖、POTENTIAL 价电子补全
@@ -61,6 +65,8 @@ python tests/_demo_fix_evidence.py
 
 | 模块 | 职责 | 依赖 |
 |---|---|---|
+| `cp2kinp.py` | CP2K 输入的结构化编辑（往返无损的段/关键字树），Phase 5 起取代逐行状态机 | 标准库 |
+| `slurmgen.py` | 内置提交脚本生成器（CPU/GPU profile），不再依赖外源 .sh 母版 | 标准库 |
 | `config.py` | CP2K data 目录探测、基组/势解析、TM 的 MAG/U 表、Multiwfn 命令、默认墙钟 | 标准库 |
 | `slurm.py` | 提交脚本改写的**唯一**实现 + 作业层（`submit` / `job_state` / `wait_for` / `submit_many`） | 标准库 |
 | `fsutil.py` | 安全归档、文件选择、结构兜底优先级、job 参数落盘 | 标准库 |
@@ -68,7 +74,26 @@ python tests/_demo_fix_evidence.py
 | `cp2kflow.py` | 命令路由，**惰性导入**各工作流（`help`/`restart`/`convert` 不需要 ASE） | 标准库 |
 
 新增环境变量（都可选）：`CP2KFLOW_DATA_DIR`、`CP2KFLOW_MULTIWFN`、`CP2KFLOW_WALLTIME`、
-`CP2KFLOW_TM_TABLE`、`CP2KFLOW_DEBUG`。
+`CP2KFLOW_TM_TABLE`、`CP2KFLOW_CP2K_BIN`、`CP2KFLOW_SLURM_PROFILES`、`CP2KFLOW_DEBUG`。
+
+## 输入文件结构化（Phase 5）
+
+`cp2kinp.parse(text)` → `InpDoc`：对**未修改**的输入 `dump()` 与原文本逐字节一致
+（注释/空行/缩进/末尾换行/CRLF 全保留），因此 diff 只体现真实改动。
+
+```python
+doc = cp2kinp.parse(lines)
+doc.set_path("GLOBAL/RUN_TYPE", "MD")          # 改关键字（保留原分隔宽度）
+doc.drop_path("FORCE_EVAL/DFT/KPOINTS")        # 删段
+doc.rename_path("MOTION/CELL_OPT", "GEO_OPT")  # 改段名（含 &END）
+doc.ensure("MOTION/MD/THERMOSTAT").set("TYPE", "CSVR")   # 缺段自动创建
+doc.find("FORCE_EVAL/SUBSYS/COORD").replace_body([...])  # 替换段体
+```
+
+段缺 `&END`、多余的 `&END` 都抛 `InpParseError`（带段名与起始行），不再静默截断。
+
+**迁移状态**：`aimd/utils.py`、`opt/geo_opt.py` 已迁移（由既有测试锁定行为）；
+`opt/cell_opt.py`、`esc.py`、`neb/neb.py` 仍在用旧的逐行写法，待下一批迁移。
 
 ## 提交与编排（Phase 4）
 

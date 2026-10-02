@@ -105,9 +105,10 @@ class RebuildAimdInputTests(unittest.TestCase):
         self.assertEqual(out.count("MULTIPLICITY"), 1)
         self.assertEqual(out.count("CHARGE"), 1)
         self.assertEqual(out.count("UKS"), 1)
-        self.assertIn("CHARGE          1", out)
-        self.assertIn("MULTIPLICITY    4", out)
-        self.assertIn("UKS              .FALSE.", out)
+        # 迁移到 cp2kinp 后保留母版原有的分隔宽度，因此用正则而不是硬编码空格数
+        self.assertRegex(out, r"CHARGE\s+1\b")
+        self.assertRegex(out, r"MULTIPLICITY\s+4\b")
+        self.assertRegex(out, r"UKS\s+\.FALSE\.")
 
     def test_npt_ensemble_adds_barostat(self):
         out = _rebuild(PARENT_TEMPLATE.splitlines(keepends=True), ensemble="NPT")

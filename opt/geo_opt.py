@@ -2,6 +2,8 @@ import os
 import sys
 import glob
 import shutil
+
+import cp2kinp
 from common import (ase_read, ase_write, parse_last_frame, build_with_multiwfn, find_structure_file,
                     load_inherited_config, write_job_params)  #[cite: 7]
 
@@ -92,79 +94,34 @@ def run_geo_opt_workflow():
         
     with open(cell_opt_template, 'r', encoding='utf-8') as f:  #[cite: 7]
         orig_lines = f.readlines()  #[cite: 7]
-        
-    final_geo_lines = []  #[cite: 7]
-    idx = 0  #[cite: 7]
-    in_orig_cell_block = False  #[cite: 7]
-    in_orig_coord_block = False  #[cite: 7]
-    in_subsys = False  #[cite: 7]
-    
-    while idx < len(orig_lines):  #[cite: 7]
-        line = orig_lines[idx]  #[cite: 7]
-        clean_line = line.split('#')[0].split('!')[0].strip()  #[cite: 7]
-        cl = clean_line.upper()  #[cite: 7]
-        
-        if cl.startswith("RUN_TYPE"):  #[cite: 7]
-            indent = line[:line.find("RUN_TYPE")]  #[cite: 7]
-            final_geo_lines.append(f"{indent}RUN_TYPE GEO_OPT\n")  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-            
-        if cl.startswith("STRESS_TENSOR"):  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-        if cl.startswith("&STRESS_TENSOR"):  #[cite: 7]
-            while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END STRESS_TENSOR"):  #[cite: 7]
-                idx += 1  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-            
-        if cl.startswith("&CELL_OPT"):  #[cite: 7]
-            indent = line[:line.find("&CELL_OPT")]  #[cite: 7]
-            final_geo_lines.append(f"{indent}&GEO_OPT\n")  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-        if cl.startswith("&END CELL_OPT"):  #[cite: 7]
-            indent = line[:line.find("&END CELL_OPT")]  #[cite: 7]
-            final_geo_lines.append(f"{indent}&END GEO_OPT\n")  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-            
-        if cl.startswith("&SUBSYS"):  #[cite: 7]
-            in_subsys = True  #[cite: 7]
-            final_geo_lines.append(line)  #[cite: 7]
-            
-            final_geo_lines.append("    &CELL\n")  #[cite: 7]
-            for c_l in cell_lines:  #[cite: 7]
-                final_geo_lines.append(f"      {c_l}\n")  #[cite: 7]
-            final_geo_lines.append("    &END CELL\n\n")  #[cite: 7]
-            
-            final_geo_lines.append("    &COORD\n")  #[cite: 7]
-            for co_l in coord_lines:  #[cite: 7]
-                final_geo_lines.append(f"      {co_l}\n")  #[cite: 7]
-            final_geo_lines.append("    &END COORD\n\n")  #[cite: 7]
-            
-            idx += 1; continue  #[cite: 7]
-            
-        if cl.startswith("&END SUBSYS"):  #[cite: 7]
-            in_subsys = False  #[cite: 7]
-            final_geo_lines.append(line)  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-            
-        if in_subsys:  #[cite: 7]
-            if cl.startswith("&CELL"):  #[cite: 7]
-                in_orig_cell_block = True  #[cite: 7]
-                idx += 1; continue  #[cite: 7]
-            if in_orig_cell_block:  #[cite: 7]
-                if cl.startswith("&END CELL"):  #[cite: 7]
-                    in_orig_cell_block = False  #[cite: 7]
-                idx += 1; continue  #[cite: 7]
-                
-            if cl.startswith("&COORD"):  #[cite: 7]
-                in_orig_coord_block = True  #[cite: 7]
-                idx += 1; continue  #[cite: 7]
-            if in_orig_coord_block:  #[cite: 7]
-                if cl.startswith("&END COORD"):  #[cite: 7]
-                    in_orig_coord_block = False  #[cite: 7]
-                idx += 1; continue  #[cite: 7]
-                
-        final_geo_lines.append(line)  #[cite: 7]
-        idx += 1  #[cite: 7]
+
+    # 结构化改写（Phase 5）：改 RUN_TYPE、去掉应力张量、&CELL_OPT → &GEO_OPT、缝合 CELL/COORD
+    try:
+        doc = cp2kinp.parse(orig_lines)
+    except cp2kinp.InpParseError as exc:
+        print(f"[错误] 母版 {os.path.basename(cell_opt_template)} 结构不合法: {exc}")
+        sys.exit(1)
+
+    doc.ensure("GLOBAL").set("RUN_TYPE", "GEO_OPT")
+
+    force_eval = doc.find("FORCE_EVAL")
+    if force_eval is not None:
+        force_eval.drop("STRESS_TENSOR")
+    if doc.find("FORCE_EVAL/STRESS_TENSOR") is not None:
+        doc.drop_path("FORCE_EVAL/STRESS_TENSOR")
+
+    cell_opt = doc.find("MOTION/CELL_OPT")
+    if cell_opt is not None:
+        cell_opt.rename("GEO_OPT")
+
+    subsys = doc.find("FORCE_EVAL/SUBSYS")
+    if subsys is None:
+        print("[错误] 母版缺少 FORCE_EVAL/SUBSYS 段，无法缝合几何结构。")
+        sys.exit(1)
+    subsys.ensure("CELL").replace_body([f"      {line}\n" for line in cell_lines])
+    subsys.ensure("COORD").replace_body([f"      {line}\n" for line in coord_lines])
+
+    final_geo_lines = doc.dump().splitlines(keepends=True)  #[cite: 7]
         
     with open(geo_opt_inp_abs_path, 'w', encoding='utf-8') as f:  #[cite: 7]
         f.writelines(final_geo_lines)  #[cite: 7]
