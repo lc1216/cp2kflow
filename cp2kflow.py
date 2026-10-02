@@ -147,7 +147,7 @@ def _dispatch(args):
 
     elif cmd_arg == 'neb3':
         from neb import run_neb3_workflow
-        run_neb3_workflow(positionals[0] if positionals else "-1")
+        run_neb3_workflow(positionals[0] if positionals else "-1", profile=profile)
 
     elif cmd_arg == 'aimd_single':
         from aimd import run_aimd_single_workflow

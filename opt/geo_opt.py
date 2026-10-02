@@ -62,33 +62,21 @@ def run_geo_opt_workflow():
         
     with open(tmp_multiwfn_inp, 'r', encoding='utf-8') as f:  #[cite: 7]
         m_lines = f.readlines()  #[cite: 7]
-        
-    cell_lines = []  #[cite: 7]
-    coord_lines = []  #[cite: 7]
-    in_cell = False  #[cite: 7]
-    in_coord = False  #[cite: 7]
-    
-    for line in m_lines:  #[cite: 7]
-        cl = line.strip().upper()  #[cite: 7]
-        if cl.startswith("&CELL") and not cl.startswith("&END"):  #[cite: 7]
-            in_cell = True  #[cite: 7]
-            continue  #[cite: 7]
-        if in_cell:  #[cite: 7]
-            if cl.startswith("&END CELL"):  #[cite: 7]
-                in_cell = False  #[cite: 7]
-                continue  #[cite: 7]
-            cell_lines.append(line.strip())  #[cite: 7]
-            continue  #[cite: 7]
-        if cl.startswith("&COORD") and not cl.startswith("&END"):  #[cite: 7]
-            in_coord = True  #[cite: 7]
-            continue  #[cite: 7]
-        if in_coord:  #[cite: 7]
-            if cl.startswith("&END COORD"):  #[cite: 7]
-                in_coord = False  #[cite: 7]
-                continue  #[cite: 7]
-            coord_lines.append(line.strip())  #[cite: 7]
-            continue  #[cite: 7]
-            
+
+    # 结构化提取几何块（Phase 5）：取代 in_cell / in_coord 逐行状态机
+    try:
+        mw_doc = cp2kinp.parse(m_lines)
+    except cp2kinp.InpParseError as exc:
+        print(f"[错误] Multiwfn 产出的临时文件结构不合法: {exc}")
+        sys.exit(1)
+    cell_sec = mw_doc.find_deep("CELL")
+    coord_sec = mw_doc.find_deep("COORD")
+    if cell_sec is None or coord_sec is None:
+        print("[错误] Multiwfn 产物中缺少 &CELL 或 &COORD 段，无法提取几何结构。")
+        sys.exit(1)
+    cell_lines = [line.text.strip() for line in cell_sec.lines if line.text.strip()]
+    coord_lines = [line.text.strip() for line in coord_sec.lines if line.text.strip()]
+
     if os.path.exists(tmp_multiwfn_inp):  #[cite: 7]
         os.remove(tmp_multiwfn_inp)  #[cite: 7]
         

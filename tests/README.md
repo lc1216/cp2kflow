@@ -65,6 +65,8 @@ python tests/_demo_fix_evidence.py
 - `test_charge_spin.py`：`&KIND` 账本解析、多重度规则（含删磁性原子、奇偶修正、闭壳层拒收）、命令行覆盖
 - `test_aimd_workflows.py`：`aimd_single` / `aimd_grad` 端到端——删原子后多重度随剩余磁矩下降
 - `test_neb_workflow.py`：`neb` 端到端——端点缺陷态自旋 + 能带输入缝合 + 提交顺序
+- `test_neb3_workflow.py`：`neb3` 接力重启——镜像帧提取（`frame_idx` 生效）、
+  `&BAND` 控制流重组（MD/DIIS 两策略）、旧链/旧收敛段清除、提交脚本生成
 - `test_conv.py`：缺 `neb.inp` 时明确报错而非 IndexError
 
 ## 模块职责（改动前先看这里）
@@ -98,9 +100,9 @@ doc.find("FORCE_EVAL/SUBSYS/COORD").replace_body([...])  # 替换段体
 
 段缺 `&END`、多余的 `&END` 都抛 `InpParseError`（带段名与起始行），不再静默截断。
 
-**迁移状态**：`aimd/utils.py`、`opt/geo_opt.py`、`opt/cell_opt.py`、`neb/neb.py`、`esc.py`
-已全部迁移（行为由既有测试 + 新增内容断言锁定）；仅 `neb/neb3.py` 仍是旧的逐行写法
-（与 neb.py 同型，迁移方式可照抄）。
+**迁移状态（已完成）**：`aimd/utils.py`、`opt/geo_opt.py`、`opt/cell_opt.py`、
+`neb/neb.py`、`neb/neb3.py`、`esc.py` 全部迁移到 cp2kinp，仓库里不再有
+"逐行状态机 + 正则手术"式的输入改写；行为由既有测试 + 新增内容断言锁定。
 
 ## 提交与编排（Phase 4）
 
