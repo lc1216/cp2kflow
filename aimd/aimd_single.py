@@ -3,10 +3,12 @@ import sys
 import random
 import re
 import subprocess
-from common import ase_read, ase_write, parse_last_frame, find_structure_file
+from common import (ase_read, ase_write, parse_last_frame, find_structure_file,
+                    load_inherited_config, compute_charge_multiplicity, print_charge_spin_report,
+                    write_job_params)
 from aimd.utils import rebuild_inp_for_aimd
 
-def run_aimd_single_workflow(target_dir="md"):
+def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None):
     print("\n==================================================")
     print(f"    工作流 (aimd_single): 单点特异性高级 AIMD 反应区构建 -> [主目录: {target_dir}]    ")
     print("==================================================")
@@ -23,18 +25,11 @@ def run_aimd_single_workflow(target_dir="md"):
         print(f"  -> [结构兜底] 轨迹缺失，改用 {fallback}")
     with open(geo_template, 'r', encoding='utf-8') as f: geo_inp_lines = f.readlines()
         
-    inherited_uks = False; inherited_charge = 0; inherited_multiplicity = 1; ot_is_on = False
-    for line in geo_inp_lines:
-        clean_line = line.split('#')[0].split('!')[0].strip()
-        cl = clean_line.upper()
-        if cl.startswith("UKS") and ("TRUE" in cl or ".T." in cl): inherited_uks = True
-        elif cl.startswith("CHARGE") and not cl.startswith("&CHARGE"):
-            try: inherited_charge = int(cl.split()[-1])
-            except ValueError: pass
-        elif cl.startswith("MULTIPLICITY"):
-            try: inherited_multiplicity = int(cl.split()[-1])
-            except ValueError: pass
-        elif cl.startswith("&OT") and "OFF" not in cl: ot_is_on = True
+    cfg = load_inherited_config(geo_inp_lines)
+    ot_is_on = any(
+        l.split('#')[0].split('!')[0].strip().upper().startswith("&OT") and "OFF" not in l.upper()
+        for l in geo_inp_lines
+    )
 
     all_symbols = optimized_atoms.get_chemical_symbols()
     element_counts = {sym.upper(): all_symbols.count(sym) for sym in set(all_symbols)}
@@ -44,13 +39,6 @@ def run_aimd_single_workflow(target_dir="md"):
     
     del_choice = input("是否执行原子剔除操作以构建离子脱嵌态/缺陷状态? [y/n, 默认n]: ").strip().lower()
     deleted_indices = []
-    q_map = {}; current_kind = None
-    for line in geo_inp_lines:
-        cl = line.strip().upper()
-        if cl.startswith("&KIND"): current_kind = cl.split()[1]
-        elif cl.startswith("&END KIND"): current_kind = None
-        elif current_kind and "BASIS_SET" in cl and "-Q" in cl:
-            q_map[current_kind] = int(''.join(filter(str.isdigit, cl.split("-Q")[-1].split()[0])))
 
     if del_choice == 'y':
         target_elem = input(" -> 请输入要迁移的原子种类标签 (如 Na): ").strip()
@@ -79,10 +67,15 @@ def run_aimd_single_workflow(target_dir="md"):
             
         keep_indices = [i for i in range(len(all_symbols)) if i not in deleted_indices]
         optimized_atoms = optimized_atoms[keep_indices]
-        total_valence = sum(q_map.get(atom.symbol.upper(), 0) for atom in optimized_atoms)
-        final_charge, final_mult = (0, (1 if total_valence % 2 == 0 else 2)) if inherited_uks else ((0 if total_valence % 2 == 0 else 1), 1)
-    else:
-        final_charge, final_mult = inherited_charge, inherited_multiplicity
+
+    # ⚛️ 统一裁决：删原子后按剩余过渡金属磁矩重算，而不是只看奇偶
+    decision = compute_charge_multiplicity(
+        optimized_atoms, cfg.kinds,
+        parent_charge=cfg.charge, parent_mult=cfg.multiplicity, parent_uks=cfg.uks,
+        charge_override=charge, mult_override=mult, spin_override=spin,
+        label="aimd_single " + ("缺陷态" if deleted_indices else "完整态"),
+    )
+    print_charge_spin_report(decision, title="电子/自旋对账单（aimd_single）")
 
     scf_choice = "keep"
     if ot_is_on:
@@ -123,11 +116,20 @@ def run_aimd_single_workflow(target_dir="md"):
         chosen_walltime = walltime_input
 
     aimd_inp_content = rebuild_inp_for_aimd(geo_inp_lines, optimized_atoms, steps, timestep, temp, ensemble, scf_choice, 
-                                            final_charge, final_mult, inherited_uks, print_forces,
+                                            decision.charge, decision.multiplicity, decision.uks, print_forces,
                                             print_freq, restart_freq, backup_copies, csvr_timecon, eps_scf_val, baro_press, baro_timecon,
                                             source=os.path.abspath(geo_template))
     os.makedirs(target_dir, exist_ok=True)
     with open(os.path.join(target_dir, "aimd.inp"), 'w', encoding='utf-8') as f: f.writelines(aimd_inp_content)
+    write_job_params(os.path.join(target_dir, "aimd.job.json"), {
+        "workflow": "aimd_single",
+        "source_template": os.path.abspath(geo_template),
+        "deleted_atoms": sorted(i + 1 for i in deleted_indices),
+        "n_atoms": len(optimized_atoms),
+        "md": {"steps": steps, "timestep_fs": timestep, "temperature_K": temp, "ensemble": ensemble,
+               "scf_choice": scf_choice, "print_forces": print_forces},
+        "charge_spin": decision.as_dict(),
+    })
     
     if os.path.exists("cp2k_slurm.sh"):
         with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f: lines = f.readlines()

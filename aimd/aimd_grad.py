@@ -2,10 +2,11 @@ import os
 import sys
 import random
 import re
-from common import ase_read, parse_last_frame, find_structure_file
+from common import (ase_read, parse_last_frame, find_structure_file, load_inherited_config,
+                    compute_charge_multiplicity, print_charge_spin_report, write_job_params)
 from aimd.utils import rebuild_inp_for_aimd
 
-def run_aimd_grad_workflow(target_dir="gradient_md"):
+def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mult=None):
     print("\n" + "=" * 68)
     print(f"    工作流 (aimd_grad): 梯度累计扣取原子 AIMD 全自动建档 -> [{target_dir}]")
     print("=" * 68)
@@ -26,24 +27,12 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
     with open(geo_template, 'r', encoding='utf-8') as f:
         geo_inp_lines = f.readlines()
         
-    # 解析继承的母版体系关键参数
-    inherited_uks = False
-    inherited_charge = 0
-    inherited_multiplicity = 1
-    ot_is_on = False
-    for line in geo_inp_lines:
-        clean_line = line.split('#')[0].split('!')[0].strip()
-        cl = clean_line.upper()
-        if cl.startswith("UKS") and ("TRUE" in cl or ".T." in cl):
-            inherited_uks = True
-        elif cl.startswith("CHARGE") and not cl.startswith("&CHARGE"):
-            try: inherited_charge = int(cl.split()[-1])
-            except ValueError: pass
-        elif cl.startswith("MULTIPLICITY"):
-            try: inherited_multiplicity = int(cl.split()[-1])
-            except ValueError: pass
-        elif cl.startswith("&OT") and "OFF" not in cl:
-            ot_is_on = True
+    # 解析继承的母版体系关键参数（电荷/自旋统一走 common 的裁决函数）
+    cfg = load_inherited_config(geo_inp_lines)
+    ot_is_on = any(
+        l.split('#')[0].split('!')[0].strip().upper().startswith("&OT") and "OFF" not in l.upper()
+        for l in geo_inp_lines
+    )
 
     all_symbols = base_atoms.get_chemical_symbols()
     element_counts = {sym.upper(): all_symbols.count(sym) for sym in set(all_symbols)}
@@ -93,18 +82,6 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
     seed_val = int(seed_input) if seed_input else 42
     random.seed(seed_val)
     print(f"    🔒 随机种子已锁定: SEED = {seed_val}")
-
-    # 读取价电子基组映射 (用以自适应配平电荷与多重度)
-    q_map = {}
-    current_kind = None
-    for line in geo_inp_lines:
-        cl = line.strip().upper()
-        if cl.startswith("&KIND"):
-            current_kind = cl.split()[1]
-        elif cl.startswith("&END KIND"):
-            current_kind = None
-        elif current_kind and "BASIS_SET" in cl and "-Q" in cl:
-            q_map[current_kind] = int(''.join(filter(str.isdigit, cl.split("-Q")[-1].split()[0])))
 
     # 3. 自洽场求解算法选择
     scf_choice = "keep"
@@ -226,12 +203,18 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
         keep_indices = [i for i in range(len(all_symbols)) if i not in accumulated_del_indices]
         folder_atoms = base_atoms[keep_indices]
 
-        total_valence = sum(q_map.get(atom.symbol.upper(), 0) for atom in folder_atoms)
-        if inherited_uks:
-            folder_charge = 0
-            folder_mult = 1 if total_valence % 2 == 0 else 2
-        else:
-            folder_charge, folder_mult = (0, 1) if total_valence % 2 == 0 else (1, 1)
+        # ⚛️ 统一裁决：扣掉过渡金属后多重度随之下降，而不是被压成 1/2
+        decision = compute_charge_multiplicity(
+            folder_atoms, cfg.kinds,
+            parent_charge=cfg.charge, parent_mult=cfg.multiplicity, parent_uks=cfg.uks,
+            charge_override=charge,
+            mult_override=mult if num_del == 0 else None,   # --mult 只锁基准(未扣取)态
+            spin_override=spin,
+            label=f"aimd_grad 阶段 {grad_idx:02d}（已扣 {num_del}）",
+        )
+        if grad_idx == 0:
+            print_charge_spin_report(decision, title="电子/自旋对账单（基准态，其余阶段同规则推导）")
+        folder_charge, folder_mult, folder_uks = decision.charge, decision.multiplicity, decision.uks
 
         del_id_str = ", ".join(map(str, sorted([i + 1 for i in accumulated_del_indices]))) if accumulated_del_indices else "无 (初始完整态)"
         summary_log.append(f"[{folder_name}] 扣除数: {num_del:2d} | 剩余保留数: {remain_count:2d} | 剔除序号: {del_id_str} | CHARGE={folder_charge}, MULT={folder_mult}\n")
@@ -247,7 +230,7 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
             scf_choice=scf_choice,
             final_charge=folder_charge,
             final_mult=folder_mult,
-            inherited_uks=inherited_uks,
+            inherited_uks=folder_uks,
             print_forces=print_forces,
             print_freq=print_freq,
             restart_freq=restart_freq,
@@ -261,6 +244,18 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
 
         with open(os.path.join(sub_dir, "aimd.inp"), 'w', encoding='utf-8') as f:
             f.writelines(aimd_inp)
+        write_job_params(os.path.join(sub_dir, "aimd.job.json"), {
+            "workflow": "aimd_grad",
+            "stage": grad_idx,
+            "folder": folder_name,
+            "source_template": os.path.abspath(geo_template),
+            "deleted_count": num_del,
+            "remaining_count": remain_count,
+            "deleted_atoms": sorted(i + 1 for i in accumulated_del_indices),
+            "md": {"steps": steps, "timestep_fs": timestep, "temperature_K": temp, "ensemble": ensemble,
+                   "scf_choice": scf_choice, "print_forces": print_forces},
+            "charge_spin": decision.as_dict(),
+        })
 
         if os.path.exists("cp2k_slurm.sh"):
             with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:

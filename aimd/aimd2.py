@@ -3,10 +3,11 @@ import sys
 import random
 import re
 import subprocess
-from common import ase_read, parse_last_frame, find_structure_file
+from common import (ase_read, parse_last_frame, find_structure_file, load_inherited_config,
+                    compute_charge_multiplicity, print_charge_spin_report, write_job_params)
 from aimd.utils import rebuild_inp_for_aimd
 
-def run_aimd2_workflow(target_dir="md"):
+def run_aimd2_workflow(target_dir="md", spin=None, charge=None, mult=None):
     print("\n==================================================")
     print(f"    工作流 7-2 (aimd2): 浓度矩阵格栅增量增量式批量 AIMD 建档开荒 -> [主目录: {target_dir}]    ")
     print("==================================================")
@@ -23,18 +24,11 @@ def run_aimd2_workflow(target_dir="md"):
         print(f"  -> [结构兜底] 轨迹缺失，改用 {fallback}")
     with open(geo_template, 'r', encoding='utf-8') as f: geo_inp_lines = f.readlines()
         
-    inherited_uks = False; inherited_charge = 0; inherited_multiplicity = 1; ot_is_on = False
-    for line in geo_inp_lines:
-        clean_line = line.split('#')[0].split('!')[0].strip()
-        cl = clean_line.upper()
-        if cl.startswith("UKS") and ("TRUE" in cl or ".T." in cl): inherited_uks = True
-        elif cl.startswith("CHARGE") and not cl.startswith("&CHARGE"):
-            try: inherited_charge = int(cl.split()[-1])
-            except ValueError: pass
-        elif cl.startswith("MULTIPLICITY"):
-            try: inherited_multiplicity = int(cl.split()[-1])
-            except ValueError: pass
-        elif cl.startswith("&OT") and "OFF" not in cl: ot_is_on = True
+    cfg = load_inherited_config(geo_inp_lines)
+    ot_is_on = any(
+        l.split('#')[0].split('!')[0].strip().upper().startswith("&OT") and "OFF" not in l.upper()
+        for l in geo_inp_lines
+    )
 
     all_symbols = base_atoms.get_chemical_symbols()
     element_counts = {sym.upper(): all_symbols.count(sym) for sym in set(all_symbols)}
@@ -71,14 +65,6 @@ def run_aimd2_workflow(target_dir="md"):
 
     m_folders = (total_count // n_step) + 1
     print(f" 🔥 [格栅公式锁死]: 共计衍生 {m_folders} 个浓度 subfolders (从删除 0 直到删除 {total_count})。")
-
-    q_map = {}; current_kind = None
-    for line in geo_inp_lines:
-        cl = line.strip().upper()
-        if cl.startswith("&KIND"): current_kind = cl.split()[1]
-        elif cl.startswith("&END KIND"): current_kind = None
-        elif current_kind and "BASIS_SET" in cl and "-Q" in cl:
-            q_map[current_kind] = int(''.join(filter(str.isdigit, cl.split("-Q")[-1].split()[0])))
 
     scf_choice = "keep"
     if ot_is_on:
@@ -147,23 +133,36 @@ def run_aimd2_workflow(target_dir="md"):
             
         keep_indices = [i for i in range(len(all_symbols)) if i not in accumulated_deleted_indices]
         folder_atoms = base_atoms[keep_indices]
-        total_valence = sum(q_map.get(atom.symbol.upper(), 0) for atom in folder_atoms)
-        
-        if inherited_uks:
-            folder_charge = 0
-            folder_mult = 1 if total_valence % 2 == 0 else 2
-        else:
-            folder_charge, folder_mult = (0, 1) if total_valence % 2 == 0 else (1, 1)
-                
+
+        decision = compute_charge_multiplicity(
+            folder_atoms, cfg.kinds,
+            parent_charge=cfg.charge, parent_mult=cfg.multiplicity, parent_uks=cfg.uks,
+            charge_override=charge,
+            mult_override=mult if not accumulated_deleted_indices else None,
+            spin_override=spin,
+            label=f"aimd2 阶段 {folder_name}",
+        )
+        if k == 0:
+            print_charge_spin_report(decision, title="电子/自旋对账单（aimd2 基准态）")
+        folder_charge, folder_mult, folder_uks = decision.charge, decision.multiplicity, decision.uks
+
         txt_log_lines.append(f"目录文件夹 [{folder_name}]: 剔除数目 = {len(accumulated_deleted_indices)} 个。累计被选定原子全局序号: {ids_str} | 自适应调整: CHARGE = {folder_charge}, MULTIPLICITY = {folder_mult}\n")
         print(f" -> 正在级联编译架设工作区目录 [{folder_name}]: 累计剔除 {len(accumulated_deleted_indices)} 个原子 | 联动对账: CHARGE = {folder_charge}, MULTIPLICITY = {folder_mult}")
         
         aimd_inp_content = rebuild_inp_for_aimd(geo_inp_lines, folder_atoms, steps, timestep, temp, ensemble, scf_choice, 
-                                                folder_charge, folder_mult, inherited_uks, print_forces,
+                                                folder_charge, folder_mult, folder_uks, print_forces,
                                                 print_freq, restart_freq, backup_copies, csvr_timecon, eps_scf_val, baro_press, baro_timecon,
                                                 source=os.path.abspath(geo_template))
         
         with open(os.path.join(sub_dir, "aimd.inp"), 'w', encoding='utf-8') as f_out: f_out.writelines(aimd_inp_content)
+        write_job_params(os.path.join(sub_dir, "aimd.job.json"), {
+            "workflow": "aimd2",
+            "stage": k,
+            "folder": folder_name,
+            "deleted_count": len(accumulated_deleted_indices),
+            "deleted_atoms": sorted(i + 1 for i in accumulated_deleted_indices),
+            "charge_spin": decision.as_dict(),
+        })
         if os.path.exists("cp2k_slurm.sh"):
             with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh: slurm_lines = f_sh.readlines()
             new_lines = []

@@ -94,5 +94,24 @@ class GeoOptTests(unittest.TestCase):
             self.assertFalse(os.path.exists("tmp_multiwfn.inp"), "临时元文件应被清理")
 
 
+    def test_job_params_json_is_written(self):
+        with workdir("geo-jobjson"):
+            self._prepare()
+
+            def writer(cmd, stream, cwd):
+                write_multiwfn_output(stream, MULTIWFN_GEOMETRY_TEMPLATE)
+
+            with fake_multiwfn(writer):
+                run_silently(geo_opt.run_geo_opt_workflow)
+
+            import json
+            with open("geo_opt.job.json", encoding="utf-8") as fh:
+                payload = json.load(fh)
+            self.assertEqual(payload["workflow"], "geo")
+            self.assertEqual(payload["structure_source"], "cell_opt 轨迹末帧")
+            self.assertEqual(payload["n_atoms"], 2)
+            self.assertEqual(payload["inherited_charge_spin"]["multiplicity"], 1)
+
+
 if __name__ == "__main__":
     unittest.main()

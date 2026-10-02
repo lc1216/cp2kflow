@@ -36,14 +36,30 @@ python tests/_demo_fix_evidence.py
 
 ## 覆盖清单
 
-- `test_cli.py`：命令路由、参数转发、异常兜底（`main()` 可被直接调用）
+- `test_cli.py`：命令路由、全局开关解析（`--spin/--no-spin/--charge/--mult`）、异常兜底
 - `test_restart.py`：`cp2k_restart.sh` 的 INPUT_FILE / OUTPUT_FILE 改写、最新断点选择、Slurm 日志不被误当主日志
-- `test_cell_opt.py`：`POTENTIAL`/`BASIS_SET` 后缀不被重复追加、`RUN_TYPE` 强制、磁性/Hubbard 注入、陈旧产物的备份与失败退出
-- `test_geo_opt.py`：原始 `POSCAR` 不被覆盖、母版缝合结果正确
-- `test_esc.py`：`dos` 的结构底相优先级（CONTCAR > POSCAR.relaxed > POSCAR）
+- `test_cell_opt.py`：`POTENTIAL`/`BASIS_SET` 后缀不被重复追加、`RUN_TYPE` 强制、磁性/Hubbard 注入、陈旧产物的备份与失败退出、电荷/自旋裁决与开关
+- `test_geo_opt.py`：原始 `POSCAR` 不被覆盖、母版缝合结果正确、job 参数落盘
 - `test_convert.py`：原生 `*-pos-1.xyz` 与既有 `CONTCAR` 不被覆盖、输出自动备份
+- `test_esc.py`：`dos` 的结构底相优先级（CONTCAR > POSCAR.relaxed > POSCAR）
 - `test_aimd_utils.py`：AIMD 输入改写正常路径 + 模板缺段时给出明确错误
+- `test_charge_spin.py`：`&KIND` 账本解析、多重度规则（含删磁性原子、奇偶修正、闭壳层拒收）、命令行覆盖
+- `test_aimd_workflows.py`：`aimd_single` / `aimd_grad` 端到端——删原子后多重度随剩余磁矩下降
+- `test_neb_workflow.py`：`neb` 端到端——端点缺陷态自旋 + 能带输入缝合 + 提交顺序
 - `test_conv.py`：缺 `neb.inp` 时明确报错而非 IndexError
+
+## 电荷/自旋的唯一裁决点
+
+`common.compute_charge_multiplicity()` 是全工具**唯一**允许决定 `CHARGE / MULTIPLICITY / UKS` 的地方，
+`cell / aimd_single / aimd_grad / aimd2 / neb` 都必须经它出面（`dos`/`geo` 原样继承母版）。
+修改自旋逻辑时只改这一处，并同步 `test_charge_spin.py`。规则见函数 docstring，核心是：
+
+1. `N = Σq - CHARGE`；任一元缺 `-qN` 后缀则跳过奇偶校验并告警（不再猜）。
+2. UKS 关闭时 `N` 必须为偶数，否则报错并给出 `--spin` / `--charge` 的具体建议（不再偷偷加电荷）。
+3. UKS 开启时多重度优先由 `Σ(&KIND MAGNETIZATION) + 1` 推导（删原子后自动下降）；
+   磁性原子被删光则回落单重态；母版没有磁矩信息时才沿用母版多重度。
+4. 命令行 `--charge / --mult / --spin` 优先级最高，且 `--mult` 仍会做奇偶校验。
+
 
 ## 新增回归的做法
 

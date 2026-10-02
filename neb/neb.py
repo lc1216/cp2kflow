@@ -5,7 +5,9 @@ import glob
 import re
 import subprocess
 import numpy as np
-from common import ase_read, ase_write, find_mic, NEB, parse_cell_from_inp, parse_last_frame_with_explicit_cell
+from common import (ase_read, ase_write, find_mic, NEB, parse_cell_from_inp,
+                    parse_last_frame_with_explicit_cell, load_inherited_config,
+                    compute_charge_multiplicity, print_charge_spin_report, write_job_params)
 
 def submit_slurm_job(work_dir, script_name="cp2k_slurm.sh"):
     """提交 Slurm 任务并返回作业号 Job ID"""
@@ -51,7 +53,7 @@ def load_structure_from_dir(folder, explicit_cell):
             pass
     return parse_last_frame_with_explicit_cell(folder, explicit_cell)
 
-def run_neb_workflow(base_dir="neb"):
+def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None):
     print("\n" + "=" * 70)
     print(f"    🌟 NEB 一体化全自动工作流: 端点建档优化 ➔ 守护监听 ➔ 路径自动插值提交")
     print(f"    工作区根目录: [{base_dir}]")
@@ -73,17 +75,8 @@ def run_neb_workflow(base_dir="neb"):
     with open(geo_template, 'r', encoding='utf-8') as f:
         geo_inp_lines = f.readlines()
 
-    # 提取价电子基组映射
-    q_map = {}; current_kind = None
-    for line in geo_inp_lines:
-        cl = line.strip().upper()
-        if cl.startswith("&KIND"):
-            parts = cl.split()
-            if len(parts) > 1: current_kind = parts[1]
-        elif cl.startswith("&END KIND"): current_kind = None
-        elif current_kind and "BASIS_SET" in cl and "-Q" in cl:
-            try: q_map[current_kind] = int(''.join(filter(str.isdigit, cl.split("-Q")[-1].split()[0])))
-            except Exception: pass
+    # 物理账本：电荷/自旋/价电子数统一由 common 的裁决函数负责
+    cfg = load_inherited_config(geo_inp_lines)
 
     elements_map = {}
     for global_idx, atom in enumerate(optimized_atoms):
@@ -93,7 +86,9 @@ def run_neb_workflow(base_dir="neb"):
 
     print("\n📊 当前结构元素分布清单:")
     for elem, entries in elements_map.items():
-        print(f"  -> 元素 【{elem}】: 共包含 {len(entries)} 个原子 (单原子价电子 q = {q_map.get(elem.upper(), '未知')})")
+        info = cfg.kinds.get(elem.upper())
+        q_text = info.q if info and info.q is not None else "未知"
+        print(f"  -> 元素 【{elem}】: 共包含 {len(entries)} 个原子 (单原子价电子 q = {q_text})")
 
     # -------------------------------------------------------------
     # [2/4] 一次性收集全部参数（端点参数 + NEB 路径参数）
@@ -101,7 +96,10 @@ def run_neb_workflow(base_dir="neb"):
     print("\n[🎯 第一部分: IS/FS 缺陷端点建模配置]")
     while True:
         target_elem = input("  -> 请输入要迁移的原子种类 (如 Na): ").strip()
-        if target_elem in elements_map: break
+        matched = next((e for e in elements_map if e.upper() == target_elem.upper()), None)
+        if matched:
+            target_elem = matched
+            break
         print(f"     [错误] 元素 {target_elem} 不在当前体系中，请重新输入！")
 
     elem_entries = elements_map[target_elem]
@@ -116,8 +114,14 @@ def run_neb_workflow(base_dir="neb"):
             print("     [错误] 起点与终点序号不能相同，且须在有效范围内！")
         except ValueError: pass
 
-    spin_choice = input("  -> 是否考虑自旋极化 (UKS)? [y/n, 默认y]: ").strip().lower()
-    consider_spin = False if spin_choice == 'n' else True
+    if spin is None:
+        default_spin = "y" if cfg.uks else "n"
+        spin_choice = input(f"  -> 是否考虑自旋极化 (UKS)? [y/n, 默认{default_spin}]: ").strip().lower()
+        consider_spin = cfg.uks if not spin_choice else (spin_choice != 'n')
+    else:
+        consider_spin = bool(spin)
+        print(f"  -> 是否考虑自旋极化 (UKS)? 由命令行开关锁定为 "
+              f"{'开启 (--spin)' if consider_spin else '关闭 (--no-spin)'}")
 
     print("\n[🎯 第二部分: NEB 橡皮筋路径优化参数配置]")
     n_replicas = int(input("  -> 请输入 NEB 路径总图像数 NUMBER_OF_REPLICA [默认 9]: ").strip() or "9")
@@ -164,8 +168,17 @@ def run_neb_workflow(base_dir="neb"):
     moving_idx_in_is = global_start_idx - 1 if global_start_idx > global_target_idx else global_start_idx
     fs_atoms[moving_idx_in_is].position = target_pos
 
-    total_valence = sum(q_map.get(atom.symbol.upper(), 0) for atom in is_atoms)
-    new_charge, new_mult, new_uks = (0, (1 if total_valence % 2 == 0 else 2), True) if consider_spin else ((0 if total_valence % 2 == 0 else 1), 1, False)
+    # ⚛️ 统一裁决：IS 与 FS 组分相同，共用同一份账本，且删原子后按剩余磁矩重算
+    endpoint_decision = compute_charge_multiplicity(
+        is_atoms, cfg.kinds,
+        parent_charge=cfg.charge, parent_mult=cfg.multiplicity, parent_uks=consider_spin,
+        charge_override=charge, mult_override=mult, spin_override=spin,
+        label="NEB 端点 (IS/FS)",
+    )
+    print_charge_spin_report(endpoint_decision, title="电子/自旋对账单（NEB 端点）")
+    new_charge = endpoint_decision.charge
+    new_mult = endpoint_decision.multiplicity
+    new_uks = endpoint_decision.uks
 
     is_dir = os.path.join(base_dir, 'IS')
     fs_dir = os.path.join(base_dir, 'FS')
@@ -198,6 +211,15 @@ def run_neb_workflow(base_dir="neb"):
             
         with open(os.path.join(d, "geo_opt.inp"), 'w', encoding='utf-8') as f:
             f.writelines(new_inp_lines)
+
+        write_job_params(os.path.join(d, "endpoint.job.json"), {
+            "workflow": "neb_endpoint",
+            "role": "IS" if d == is_dir else "FS",
+            "source_template": os.path.abspath(geo_template),
+            "moving_element": target_elem,
+            "n_atoms": len(cur_atoms),
+            "charge_spin": endpoint_decision.as_dict(),
+        })
 
         # 写入 Slurm 脚本并覆盖运行时间
         if os.path.exists("cp2k_slurm.sh"):
@@ -257,6 +279,11 @@ def run_neb_workflow(base_dir="neb"):
     fs_cell = parse_cell_from_inp(os.path.join(fs_dir, "geo_opt.inp"))
     is_opt_atoms = load_structure_from_dir(is_dir, is_cell)
     fs_opt_atoms = load_structure_from_dir(fs_dir, fs_cell)
+    if is_opt_atoms is None or fs_opt_atoms is None:
+        print(f"[错误] 端点结构读取失败（IS={'OK' if is_opt_atoms is not None else '缺失'}, "
+              f"FS={'OK' if fs_opt_atoms is not None else '缺失'}）。")
+        print(f"       请确认 {is_dir} / {fs_dir} 内存在 CONTCAR 或 *-pos-1.xyz 收敛轨迹。")
+        sys.exit(1)
 
     cell, pbc = is_opt_atoms.get_cell(), is_opt_atoms.get_pbc()
     diff_mic, _ = find_mic(fs_opt_atoms.get_positions() - is_opt_atoms.get_positions(), cell, pbc)

@@ -1,9 +1,10 @@
 import os
 import sys
 import re
-from common import ase_read, ase_write, build_with_multiwfn
+from common import (ase_read, ase_write, build_with_multiwfn, KindInfo, parse_kind_blocks,
+                    compute_charge_multiplicity, print_charge_spin_report, write_job_params)
 
-def run_cell_opt_workflow():
+def run_cell_opt_workflow(spin=None, charge=None, mult=None):
     print("\n==================================================")
     print("     工作流: cell_opt 全胞优化生成与高精自旋配置      ")
     print("==================================================")
@@ -57,8 +58,14 @@ def run_cell_opt_workflow():
         if elem in transition_metals_master:  #[cite: 7]
             active_tm_configs[elem] = transition_metals_master[elem].copy()  #[cite: 7]
             
-    spin_choice = input("\n2. 是否考虑自旋极化 (UKS)? [y/n, 默认y]: ").strip().lower()  #[cite: 7]
-    consider_spin = False if spin_choice == 'n' else True  #[cite: 7]
+    spin_choice = ""
+    if spin is None:
+        spin_choice = input("\n2. 是否考虑自旋极化 (UKS)? [y/n, 默认y]: ").strip().lower()
+        consider_spin = False if spin_choice == 'n' else True
+    else:
+        consider_spin = bool(spin)
+        print(f"\n2. 是否考虑自旋极化 (UKS)? 由命令行开关锁定为 "
+              f"{'开启 (--spin)' if consider_spin else '关闭 (--no-spin)'}")
     
     if consider_spin and active_tm_configs:  #[cite: 7]
         print("\n--------------------------------------------------------------")
@@ -81,21 +88,6 @@ def run_cell_opt_workflow():
                 if u_in:  #[cite: 7]
                     try: active_tm_configs[elem]["U"] = float(u_in)  #[cite: 7]
                     except ValueError: pass  #[cite: 7]
-
-        total_unpaired_electrons = 0  #[cite: 7]
-        print("\n[物理账本同步] 正在依据最终配置自适应核算整胞未成对电子配额:")
-        for tm_elem, cfg in active_tm_configs.items():  #[cite: 7]
-            count = element_counts[tm_elem]  #[cite: 7]
-            unpaired_per_atom = cfg["MAG"]  #[cite: 7]
-            contrib = count * unpaired_per_atom  #[cite: 7]
-            total_unpaired_electrons += contrib  #[cite: 7]
-            print(f"  -> 元素 【{tm_elem:<2}】: {count:>3} 个原子 × 自定义磁矩 {unpaired_per_atom} = 贡献 {contrib:>4} 个自旋步")  #[cite: 7]
-            
-        calculated_multiplicity = int(total_unpaired_electrons) + 1  #[cite: 7]
-        if calculated_multiplicity < 1: calculated_multiplicity = 1  #[cite: 7]
-        print(f" 🔥 [公式锁死成功] 依据量子化学自旋规则，自动锁死 MULTIPLICITY = {calculated_multiplicity}")  #[cite: 7]
-    else:
-        calculated_multiplicity = 1  #[cite: 7]
 
     print("\n--------------------------------------------------------------")
     print(" 🛠️  [高精精度大闸配置面板] 为 cell_opt 注入高阶控制流控制线:")
@@ -165,42 +157,23 @@ def run_cell_opt_workflow():
 
     with open(cell_opt_inp_abs_path, 'r', encoding='utf-8') as f: geo_lines = f.readlines()  #[cite: 7]
     
-    q_map = {}  #[cite: 7]
-    fallback_q = {  #[cite: 7]
-        "H": 1, "LI": 3, "BE": 2, "B": 3, "C": 4, "N": 5, "O": 6, "F": 7,  #[cite: 7]
-        "NA": 9, "MG": 2, "AL": 3, "SI": 4, "P": 5, "S": 6, "CL": 7,  #[cite: 7]
-        "K": 9, "CA": 10, "SC": 11, "TI": 12, "V": 13, "CR": 14, "MN": 15, "FE": 16,  #[cite: 7]
-        "CO": 17, "NI": 18, "CU": 11, "ZN": 12, "CS": 9, "MO": 14, "W": 14  #[cite: 7]
-    }
-    
-    tmp_kind = None  #[cite: 7]
-    for line in geo_lines:  #[cite: 7]
-        cl = line.strip().upper()  #[cite: 7]
-        if cl.startswith("&KIND"):  #[cite: 7]
-            parts = cl.split()  #[cite: 7]
-            if len(parts) > 1: tmp_kind = parts[1]  #[cite: 7]
-        elif cl.startswith("&END KIND"):  #[cite: 7]
-            tmp_kind = None  #[cite: 7]
-        elif tmp_kind and "POTENTIAL" in cl:  #[cite: 7]
-            match_q = re.search(r'-Q(\d+)', cl)  #[cite: 7]
-            if match_q: q_map[tmp_kind] = int(match_q.group(1))  #[cite: 7]
+    # ⚛️ 电荷/自旋统一裁决（不再自己数电子、不再有兜底价电子表）
+    kinds = parse_kind_blocks(geo_lines)
+    for elem in detected_elements:
+        info = kinds.setdefault(elem, KindInfo(element=elem))
+        cfg = active_tm_configs.get(elem)
+        if cfg is not None:
+            info.magnetization = cfg["MAG"] if cfg["MAG"] > 0 else None
+            info.hubbard_u = cfg["U"] if cfg["U"] > 0 else None
 
-    for elem in detected_elements:  #[cite: 7]
-        if elem not in q_map: q_map[elem] = fallback_q.get(elem, 0)  #[cite: 7]
-
-    total_valence_electrons = sum(q_map.get(elem, 0) * count for elem, count in element_counts.items())  #[cite: 7]
-    
-    print("\n[📢 电子对账单] 正在核对全胞总价电子数的自旋奇偶契合度:")
-    print(f"  -> 全胞总价电子数 (Total Valence Electrons) = {total_valence_electrons}")
-    print(f"  -> 初始拟定自旋多重度 (Initial MULTIPLICITY) = {calculated_multiplicity}")
-    
-    if (total_valence_electrons + calculated_multiplicity) % 2 != 1:  #[cite: 7]
-        old_mult = calculated_multiplicity  #[cite: 7]
-        calculated_multiplicity += 1  #[cite: 7]
-        print(f"  ⚠️  [奇偶死锁触发] 检测到总价电子数与多重度奇偶性冲突（会导致 CP2K LSD Abort）！")  #[cite: 7]
-        print(f"     🚀 脚本已自动执行量子修正：MULTIPLICITY 强行由 {old_mult} 调整为 ──> {calculated_multiplicity}")  #[cite: 7]
-    else:
-        print(f"  🎉 [校验通过] 总价电子数与多重度奇偶性完全匹配，物理置信度 100%。")  #[cite: 7]
+    decision = compute_charge_multiplicity(
+        optimized_atoms_for_elements, kinds,
+        parent_charge=0, parent_mult=1, parent_uks=consider_spin,
+        charge_override=charge, mult_override=mult, spin_override=spin,
+        label="cell_opt 全胞优化",
+    )
+    print_charge_spin_report(decision, title="电子/自旋对账单（cell_opt）")
+    consider_spin = decision.uks
 
     final_geo_lines = []  #[cite: 7]
     current_kind = None  #[cite: 7]
@@ -347,11 +320,11 @@ def run_cell_opt_workflow():
         if cleaned.startswith("REL_CUTOFF"):  #[cite: 7]
             final_geo_lines.append("    REL_CUTOFF  60\n"); idx += 1; continue  #[cite: 7]
         if cleaned.startswith("CHARGE"):  #[cite: 7]
-            final_geo_lines.append("    CHARGE        0\n"); idx += 1; continue  #[cite: 7]
+            final_geo_lines.append(f"    CHARGE        {decision.charge}\n"); idx += 1; continue  #[cite: 7]
             
         if cleaned.startswith("MULTIPLICITY"):  #[cite: 7]
-            final_geo_lines.append(f"    MULTIPLICITY  {calculated_multiplicity}\n")  #[cite: 7]
-            final_geo_lines.append(f"    UKS {' .TRUE.' if consider_spin else ' .FALSE.'}\n")  #[cite: 7]
+            final_geo_lines.append(f"    MULTIPLICITY  {decision.multiplicity}\n")  #[cite: 7]
+            final_geo_lines.append(f"    UKS {' .TRUE.' if decision.uks else ' .FALSE.'}\n")  #[cite: 7]
             idx += 1; continue  #[cite: 7]
             
         if cleaned.startswith("UKS"):  #[cite: 7]
@@ -366,4 +339,15 @@ def run_cell_opt_workflow():
         print("  ⚠️  [提示] 模板中未发现 &CELL_OPT 段，将采用 CP2K 默认变胞优化设置。")
 
     with open(cell_opt_inp_abs_path, 'w', encoding='utf-8') as f: f.writelines(final_geo_lines)  #[cite: 7]
-    print("\n" + "="*50 + f"\n🎉 全胞变胞晶格优化配置重组成功！\n -> 完全体高精脚本路径 : {cell_opt_inp_abs_path}\n" + "="*50)  #[cite: 7]
+    write_job_params(os.path.join(pwd, "cell_opt.job.json"), {
+        "workflow": "cell",
+        "poscar": poscar_abs_path,
+        "protocol": "UZH" if protocol_choice != "2" else "GTH",
+        "basis_set_file": basis_file_path,
+        "potential_file": potential_file_path,
+        "elements": {elem: count for elem, count in element_counts.items()},
+        "charge_spin": decision.as_dict(),
+    })
+    print("\n" + "="*50 + f"\n🎉 全胞变胞晶格优化配置重组成功！\n -> 完全体高精脚本路径 : {cell_opt_inp_abs_path}\n"
+          f" -> CHARGE={decision.charge}  MULTIPLICITY={decision.multiplicity}  "
+          f"UKS={'T' if decision.uks else 'F'}\n" + "="*50)  #[cite: 7]

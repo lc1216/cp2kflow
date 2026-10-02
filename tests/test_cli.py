@@ -26,11 +26,28 @@ class CliDispatchTests(unittest.TestCase):
 
     def test_neb_directory_argument_is_forwarded(self):
         seen = []
-        with mock.patch.object(cp2kflow, "run_neb_workflow", lambda d: seen.append(d)):
+        with mock.patch.object(cp2kflow, "run_neb_workflow", lambda d, **kw: seen.append(d)):
             cp2kflow.main(["neb", "my_neb_dir"])
             cp2kflow.main(["neb"])
 
         self.assertEqual(seen, ["my_neb_dir", "neb"])
+
+    def test_global_flags_are_not_taken_as_directory(self):
+        seen = []
+        with mock.patch.object(cp2kflow, "run_aimd_single_workflow",
+                               lambda d, **kw: seen.append((d, kw))):
+            cp2kflow.main(["aimd_single", "--no-spin"])
+            cp2kflow.main(["aimd_single", "my_md", "--charge", "1", "--mult", "7"])
+
+        self.assertEqual(seen[0], ("md", {"spin": False, "charge": None, "mult": None}))
+        self.assertEqual(seen[1], ("my_md", {"spin": None, "charge": 1, "mult": 7}))
+
+    def test_bad_override_value_is_reported(self):
+        with captured() as buf:
+            code = cp2kflow.main(["cell", "--charge", "not-a-number"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("ChargeSpinError", buf.getvalue())
 
     def test_conv_shortcuts_are_routed(self):
         seen = []
@@ -44,7 +61,7 @@ class CliDispatchTests(unittest.TestCase):
         self.assertEqual(seen, ["energy", "force", "basic"])
 
     def test_unexpected_workflow_error_is_reported_without_traceback(self):
-        def boom():
+        def boom(**kwargs):
             raise RuntimeError("模拟 Multiwfn 崩溃")
 
         with mock.patch.object(cp2kflow, "run_cell_opt_workflow", boom):

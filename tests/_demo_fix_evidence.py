@@ -93,8 +93,38 @@ def demo_aimd_missing_motion():
         print(f"   ValueError: {exc}")
 
 
+def demo_charge_spin():
+    """Phase 2 证据：同一母版账本下，删原子后的多重度由剩余磁矩推导。"""
+    print("=" * 78)
+    print("[Phase2] 电荷/自旋单一真相源（Li8Fe4Cl8，母版 MULT=17、Fe MAG=4）")
+    print("=" * 78)
+    from common import compute_charge_multiplicity, load_inherited_config, print_charge_spin_report
+    from test_charge_spin import FULL, PARENT_LINES
+
+    cfg = load_inherited_config(PARENT_LINES)
+    cases = [
+        ("完整态", FULL),
+        ("删 1 个 Fe（磁性中心减少）", _drop(FULL, "Fe")),
+        ("删 1 个 Li（非磁性原子）", _drop(FULL, "Li")),
+    ]
+    for title, symbols in cases:
+        decision = compute_charge_multiplicity(
+            symbols, cfg.kinds, parent_charge=cfg.charge,
+            parent_mult=cfg.multiplicity, parent_uks=cfg.uks, label=title)
+        print_charge_spin_report(decision, title=f"{title}  (N={decision.n_electrons})")
+
+    print("   对比：旧实现只看价电子奇偶，会给出 MULT=1（或 2），把 Fe 的自旋态洗掉。\n")
+
+
+def _drop(symbols, elem):
+    out = list(symbols)
+    out.remove(elem)
+    return out
+
+
 if __name__ == "__main__":
     demo_restart()
     demo_cell_opt()
     demo_geo_poscar()
     demo_aimd_missing_motion()
+    demo_charge_spin()

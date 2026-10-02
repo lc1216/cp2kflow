@@ -2,7 +2,8 @@ import os
 import sys
 import glob
 import shutil
-from common import ase_read, ase_write, parse_last_frame, build_with_multiwfn, find_structure_file  #[cite: 7]
+from common import (ase_read, ase_write, parse_last_frame, build_with_multiwfn, find_structure_file,
+                    load_inherited_config, write_job_params)  #[cite: 7]
 
 def run_geo_opt_workflow():
     print("\n==================================================")
@@ -11,12 +12,14 @@ def run_geo_opt_workflow():
     pwd = os.getcwd()  #[cite: 7]
     
     optimized_atoms = parse_last_frame(".")  #[cite: 7]
+    structure_source = "cell_opt 轨迹末帧"
     if optimized_atoms is None:
         fallback = find_structure_file(("CONTCAR", "POSCAR.relaxed", "POSCAR"))
         if fallback is None:
             print("[错误] 未检测到任何弛豫完结的结构文件(轨迹/CONTCAR/POSCAR.relaxed/POSCAR)！")  #[cite: 7]
             sys.exit(1)  #[cite: 7]
         optimized_atoms = ase_read(fallback)
+        structure_source = fallback
         print(f"  ⚠️  [结构锁定]: 轨迹缺失，自动拉取 {fallback} 作为基底")
             
     # 🛡 数据安全：默认绝不覆盖用户的原始 POSCAR（它同时是 cell_opt 的输入底相）。
@@ -165,5 +168,22 @@ def run_geo_opt_workflow():
         
     with open(geo_opt_inp_abs_path, 'w', encoding='utf-8') as f:  #[cite: 7]
         f.writelines(final_geo_lines)  #[cite: 7]
-        
+
+    inherited_cs = load_inherited_config(orig_lines)
+    write_job_params(os.path.join(pwd, "geo_opt.job.json"), {
+        "workflow": "geo",
+        "template": os.path.basename(cell_opt_template),
+        "structure_source": structure_source,
+        "n_atoms": len(optimized_atoms),
+        "cell_angstrom": optimized_atoms.cell.array.tolist(),
+        "relaxed_structure_file": poscar_name,
+        "legacy_poscar_overwrite": legacy_poscar,
+        # 本工作流不做独立裁决：电荷/自旋原样继承自 cell_opt.inp
+        "inherited_charge_spin": {
+            "charge": inherited_cs.charge,
+            "multiplicity": inherited_cs.multiplicity,
+            "uks": inherited_cs.uks,
+        },
+    })
+
     print("\n" + "="*50 + "\n🎉 固定单胞高精度控制流 geo_opt.inp 组装完毕！\n -> 精度与 FORMAT 无损放行，&CELL_OPT 已完美换装为 &GEO_OPT 门禁线。\n" + "="*50)  #[cite: 7]

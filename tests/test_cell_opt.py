@@ -1,5 +1,6 @@
 """cell 工作流回归：势函数名后缀、RUN_TYPE、磁性注入、Multiwfn 陈旧产物守卫。"""
 
+import json
 import os
 import re
 import unittest
@@ -20,6 +21,7 @@ from helpers import (
 )
 
 from opt import cell_opt
+from common import ChargeSpinError
 
 
 def _write_template(cmd, stream, cwd):
@@ -113,6 +115,77 @@ class CellOptTests(unittest.TestCase):
             self.assertEqual(ctx.exception.code, 1)
             # 绝不能拿陈旧文件继续做文本手术
             self.assertFalse(os.path.exists("cell_opt.inp"))
+
+
+class CellOptChargeSpinTests(unittest.TestCase):
+    """Phase 2：cell 的 CHARGE/MULTIPLICITY/UKS 必须由统一裁决函数产出。"""
+
+    def test_spin_override_skips_prompt_and_locks_uks(self):
+        with workdir("cellopt-spin-flag"):
+            write_poscar(symbols=("Fe", "Cl", "Cl"), positions=((0, 0, 0), (1, 0, 0), (0, 1, 0)))
+            # 给了 --spin 后不再询问自旋，答案序列相应少一项
+            with fake_multiwfn(_write_template), patched_inputs(["1", "y", "", "", "", "", "1", "1", ""]):
+                run_silently(cell_opt.run_cell_opt_workflow, spin=True)
+
+            out = read("cell_opt.inp")
+            self.assertIn("UKS  .TRUE.", out)
+            self.assertRegex(out, r"CHARGE\s+0\b")
+
+    def test_no_spin_with_odd_electron_count_is_refused(self):
+        with workdir("cellopt-odd-rks"):
+            write_poscar()  # Fe + Cl → 23 个价电子（奇数）
+            with fake_multiwfn(_write_template), patched_inputs(["1", "y", "", "", "", "", "1", "1", ""]):
+                with self.assertRaises(ChargeSpinError) as ctx:
+                    run_silently(cell_opt.run_cell_opt_workflow, spin=False)
+
+            message = str(ctx.exception)
+            self.assertIn("--charge", message)
+            self.assertIn("--no-spin", message)
+
+    def test_no_spin_with_even_electron_count_is_closed_shell(self):
+        with workdir("cellopt-even-rks"):
+            write_poscar(symbols=("Fe", "Cl", "Cl"), positions=((0, 0, 0), (1, 0, 0), (0, 1, 0)))
+            with fake_multiwfn(_write_template), patched_inputs(["1", "y", "", "", "", "", "1", "1", ""]):
+                run_silently(cell_opt.run_cell_opt_workflow, spin=False)
+
+            out = read("cell_opt.inp")
+            self.assertIn("UKS  .FALSE.", out)
+            self.assertRegex(out, r"MULTIPLICITY\s+1\b")
+            self.assertRegex(out, r"CHARGE\s+0\b")
+
+    def test_explicit_charge_resolves_odd_electron_without_spin(self):
+        with workdir("cellopt-charge-flag"):
+            write_poscar()
+            with fake_multiwfn(_write_template), patched_inputs(["1", "y", "", "", "", "", "1", "1", ""]):
+                run_silently(cell_opt.run_cell_opt_workflow, spin=False, charge=1)
+
+            out = read("cell_opt.inp")
+            self.assertIn("UKS  .FALSE.", out)
+            self.assertRegex(out, r"MULTIPLICITY\s+1\b")
+            self.assertRegex(out, r"CHARGE\s+1\b")
+
+    def test_explicit_mult_is_honoured_when_parity_allows(self):
+        with workdir("cellopt-mult-flag"):
+            write_poscar()
+            # 只给 --mult，自旋仍走交互提问，故需要完整答案序列
+            with fake_multiwfn(_write_template), patched_inputs(CELL_OPT_ANSWERS_UZH):
+                run_silently(cell_opt.run_cell_opt_workflow, mult=8)
+
+            out = read("cell_opt.inp")
+            self.assertRegex(out, r"MULTIPLICITY\s+8\b")
+            self.assertIn("UKS  .TRUE.", out)
+
+    def test_job_params_json_is_written(self):
+        with workdir("cellopt-jobjson"):
+            write_poscar()
+            with fake_multiwfn(_write_template), patched_inputs(CELL_OPT_ANSWERS_UZH):
+                run_silently(cell_opt.run_cell_opt_workflow)
+
+            with open("cell_opt.job.json", encoding="utf-8") as fh:
+                payload = json.load(fh)
+            self.assertEqual(payload["workflow"], "cell")
+            self.assertEqual(payload["charge_spin"]["multiplicity"], 6)
+            self.assertTrue(payload["charge_spin"]["uks"])
 
 
 if __name__ == "__main__":

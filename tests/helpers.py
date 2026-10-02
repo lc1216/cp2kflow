@@ -89,6 +89,7 @@ def fake_multiwfn(writer, returncode=0):
     """替换 subprocess.run：把喂给 Multiwfn 的 stdin 交给 writer(cmd, stream, cwd)。
 
     writer 负责（或故意不）写出目标 .inp 文件。
+    非 Multiwfn 的调用（sbatch/squeue 等）返回成功桩，便于端到端跑完整工作流。
     返回上下文管理器，yield 出调用记录列表 [(cmd, stream, cwd), ...]。
     """
 
@@ -101,8 +102,11 @@ def fake_multiwfn(writer, returncode=0):
             stream = kwargs.get("input", "") or ""
             cwd = kwargs.get("cwd")
             calls.append((cmd, stream, cwd))
-            writer(cmd, stream, cwd)
-            return FakeCompletedProcess(returncode=returncode)
+            is_multiwfn = isinstance(cmd, (list, tuple)) and list(cmd[:2]) == ["bash", "-ic"]
+            if is_multiwfn:
+                writer(cmd, stream, cwd)
+                return FakeCompletedProcess(returncode)
+            return FakeCompletedProcess(0, stdout="Submitted batch job 12345\n")
 
         subprocess.run = fake_run
         try:
@@ -248,6 +252,69 @@ MULTIWFN_TEMPLATE_NO_MOTION = MULTIWFN_CP2K_TEMPLATE.split("&MOTION")[0]
 def multiwfn_cp2k_template(run_type="CELL_OPT"):
     """Multiwfn 风格模板的变体：可覆盖 RUN_TYPE，用于验证"任务锁定"是否生效。"""
     return MULTIWFN_CP2K_TEMPLATE.replace("RUN_TYPE CELL_OPT", "RUN_TYPE " + run_type)
+
+
+#: Multiwfn 生成的 NEB(&BAND) 输入骨架，用于端到端验证 neb 工作流的缝合与改写。
+MULTIWFN_NEB_TEMPLATE = """&GLOBAL
+  PROJECT cp2k
+  RUN_TYPE BAND
+&END GLOBAL
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME  BASIS_MOLOPT
+    POTENTIAL_FILE_NAME  POTENTIAL
+    CHARGE 0
+    MULTIPLICITY 1
+    UKS F
+    &MGRID
+      CUTOFF 400
+      REL_CUTOFF 40
+    &END MGRID
+    &SCF
+      EPS_SCF 1.0E-5
+      MAX_SCF 100
+      &OT ON
+      &END OT
+    &END SCF
+  &END DFT
+  &SUBSYS
+    &CELL
+      A 6.00000000 0.00000000 0.00000000
+      B 0.00000000 6.00000000 0.00000000
+      C 0.00000000 0.00000000 6.00000000
+    &END CELL
+    &COORD
+      Fe       0.00000000       0.00000000       0.00000000
+      Cl       2.00000000       0.00000000       0.00000000
+    &END COORD
+    &KIND Fe
+      BASIS_SET DZVP-MOLOPT-SR-GTH-q16
+      POTENTIAL GTH-PBE-q16
+    &END KIND
+    &KIND Cl
+      BASIS_SET DZVP-MOLOPT-SR-GTH-q7
+      POTENTIAL GTH-PBE-q7
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
+&MOTION
+  &BAND
+    NUMBER_OF_REPLICA 3
+    K_SPRING 0.05
+    NSTEPS_IT 3
+    &OPTIMIZE_BAND
+      OPT_TYPE MD
+      &MD
+        TIMESTEP [fs] 0.5
+      &END MD
+    &END OPTIMIZE_BAND
+    &REPLICA
+      COORD_FILE_NAME old_replica_1.xyz
+    &END REPLICA
+  &END BAND
+&END MOTION
+"""
 
 
 CELL_OPT_ANSWERS_UZH = ["1", "y", "y", "", "", "", "", "1", "1", ""]
