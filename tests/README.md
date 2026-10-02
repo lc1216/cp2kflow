@@ -19,8 +19,10 @@ CP2KFLOW_KEEP_TMP=1 python tests/run_tests.py -v
 python -m pytest -q -p no:cacheprovider
 ```
 
-临时工作区建在 `tests/_tmp/`（不写系统临时区，也便于人工翻看产物），
-已在 `pyproject.toml` 的 `norecursedirs` 中排除，不会被 pytest 当测试包扫描。
+临时工作区建在 `tests/_tmp/`，**跑之前清一次、跑完再清一次**（`conftest.py` 与
+`run_tests.py` 各自负责），所以正常跑完仓库里不会留下夹具目录；
+`CP2KFLOW_KEEP_TMP=1` 时两处都跳过，保留现场排查。该目录已在 `pyproject.toml` 的
+`norecursedirs` 中排除，不会被 pytest 当测试包扫描。
 
 人工核对修复效果（打印真实的生成物，不做断言）：
 
@@ -96,8 +98,9 @@ doc.find("FORCE_EVAL/SUBSYS/COORD").replace_body([...])  # 替换段体
 
 段缺 `&END`、多余的 `&END` 都抛 `InpParseError`（带段名与起始行），不再静默截断。
 
-**迁移状态**：`aimd/utils.py`、`opt/geo_opt.py` 已迁移（由既有测试锁定行为）；
-`opt/cell_opt.py`、`esc.py`、`neb/neb.py` 仍在用旧的逐行写法，待下一批迁移。
+**迁移状态**：`aimd/utils.py`、`opt/geo_opt.py`、`opt/cell_opt.py`、`neb/neb.py`、`esc.py`
+已全部迁移（行为由既有测试 + 新增内容断言锁定）；仅 `neb/neb3.py` 仍是旧的逐行写法
+（与 neb.py 同型，迁移方式可照抄）。
 
 ## 提交与编排（Phase 4）
 

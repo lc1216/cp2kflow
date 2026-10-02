@@ -42,6 +42,18 @@ def workdir(name="case"):
             shutil.rmtree(path, ignore_errors=True)
 
 
+def cleanup_tmp_root(force=False):
+    """清空整个测试临时工作区 tests/_tmp（跑完不留垃圾）。
+
+    CP2KFLOW_KEEP_TMP=1 时保留现场便于排查；force=True 时无视该变量。
+    返回是否已清理干净（受限环境下个别目录可能删不掉）。
+    """
+    if os.environ.get("CP2KFLOW_KEEP_TMP") and not force:
+        return False
+    shutil.rmtree(TMP_ROOT, ignore_errors=True)
+    return not os.path.exists(TMP_ROOT)
+
+
 @contextlib.contextmanager
 def captured():
     """捕获 print 输出，便于断言提示信息。"""

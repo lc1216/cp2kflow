@@ -1,4 +1,9 @@
-"""pytest 兼容层：保证无论从哪个目录调用，都能 import 到仓库模块与 tests.helpers。"""
+"""pytest 兼容层：保证无论从哪个目录调用，都能 import 到仓库模块与 tests.helpers。
+
+同时负责测试临时工作区（tests/_tmp）的生命周期：
+跑之前清一次、跑完再清一次，避免每次运行都在仓库里留下夹具目录。
+CP2KFLOW_KEEP_TMP=1 时两处都跳过，便于保留现场排查。
+"""
 
 import os
 import sys
@@ -9,3 +14,19 @@ _ROOT = os.path.dirname(_HERE)
 for _p in (_ROOT, _HERE):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+
+
+def pytest_sessionstart(session):
+    try:
+        from helpers import cleanup_tmp_root
+        cleanup_tmp_root()
+    except Exception:
+        pass
+
+
+def pytest_sessionfinish(session, exitstatus):
+    try:
+        from helpers import cleanup_tmp_root
+        cleanup_tmp_root()
+    except Exception:
+        pass
