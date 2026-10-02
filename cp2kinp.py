@@ -23,6 +23,7 @@
     open("aimd.inp", "w").write(doc.dump())
 """
 
+import copy
 import re
 from dataclasses import dataclass, field
 from typing import Iterator, List, Optional, Sequence, Tuple, Union
@@ -37,6 +38,15 @@ class InpParseError(ValueError):
 
 def _indent_of(text):
     return text[:len(text) - len(text.lstrip())]
+
+
+def _section_arg(header: str) -> str:
+    """从 `  &KIND Fe` 里取出 `Fe`（行内参数，已去注释/去换行）。"""
+    if not header:
+        return ""
+    text = header.split("#")[0].split("!")[0].strip()
+    parts = text.split(None, 1)
+    return parts[1].strip() if len(parts) > 1 else ""
 
 
 @dataclass
@@ -60,6 +70,11 @@ class Section:
 
     # ---- 只读视图 ----
     @property
+    def arg(self) -> str:
+        """段行上的行内参数（`&KIND Fe` → 'Fe'；无参数则空串）。"""
+        return _section_arg(self.header)
+
+    @property
     def lines(self) -> List[RawLine]:
         """直接子级的原始文本行（不含子段）。"""
         return [item for item in self.body if isinstance(item, RawLine)]
@@ -73,6 +88,10 @@ class Section:
         out = []
         _dump_section(self, out)
         return "".join(out)
+
+    def clone(self) -> "Section":
+        """深拷贝本段（用于把母版的 &KIND 等原样搬到新输入文件里）。"""
+        return copy.deepcopy(self)
 
     # ---- 关键字 ----
     def line_of(self, key) -> Optional[RawLine]:
@@ -319,6 +338,33 @@ class InpDoc:
         parent.body = [item for item in parent.body
                        if not (isinstance(item, Section) and item.name == name.upper())]
         return before - len(parent.body)
+
+    def drop_sections(self, name, path=None) -> int:
+        """删除（指定路径下或全树中）所有同名段，返回删除个数。"""
+        root = self.require(path) if path else self.root
+        wanted = name.upper()
+        removed = 0
+
+        def walk(node):
+            nonlocal removed
+            kept = []
+            for item in node.body:
+                if isinstance(item, Section):
+                    if item.name == wanted:
+                        removed += 1
+                        continue
+                    walk(item)
+                kept.append(item)
+            node.body = kept
+
+        walk(root)
+        return removed
+
+    def find_deep(self, name) -> Optional[Section]:
+        """全树范围内找第一个同名段（不限定层级，如任意位置的 &MGRID）。"""
+        for sec in self.iter_sections(name):
+            return sec
+        return None
 
     def rename_path(self, path: str, new_name: str):
         return self.require(path).rename(new_name)

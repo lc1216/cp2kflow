@@ -77,6 +77,40 @@ class DosStructureSelectionTests(unittest.TestCase):
 
             self.assertEqual(ctx.exception.code, 1)
 
+    def test_generated_dos_inp_inherits_and_stitches(self):
+        """dos.inp 必须：几何来自 Multiwfn 产物、磁性与 U 从母版结构化继承、GW/PDOS 骨架齐全。"""
+        parent = MULTIWFN_CP2K_TEMPLATE.replace(
+            "      POTENTIAL GTH-PBE-q16\n",
+            "      POTENTIAL GTH-PBE-q16\n      MAGNETIZATION 4.0\n"
+            "      &DFT_PLUS_U\n        L 2\n        U_MINUS_J [eV] 3.0\n      &END DFT_PLUS_U\n",
+        )
+        with workdir("dos-content"):
+            self._base_fixture()
+            write("cell_opt.inp", parent)
+            write_poscar("POSCAR", cell=6.0)
+
+            with fake_multiwfn(_writer):
+                run_silently(esc.run_pdos_workflow)
+
+            text = read("dos/dos.inp")
+            # 骨架
+            self.assertIn("RUN_TYPE ENERGY", text)
+            self.assertIn("&WF_CORRELATION", text)
+            self.assertIn("SELF_CONSISTENCY EVGW0", text)
+            self.assertIn("&PDOS", text)
+            self.assertNotIn("&MOTION", text)          # 单点任务不该带运动段
+            # 几何来自 Multiwfn 产物
+            self.assertIn("A 5.00000000 0.00000000 0.00000000", text)
+            self.assertIn("Fe       0.00000000", text)
+            # 磁性账本结构化继承（含嵌套的 &DFT_PLUS_U）
+            self.assertIn("&KIND Fe", text)
+            self.assertIn("MAGNETIZATION 4.0", text)
+            self.assertIn("&DFT_PLUS_U", text)
+            self.assertIn("U_MINUS_J [eV] 3.0", text)
+            # 生成的 dos.inp 自身可以被结构化解析（段闭合完整）
+            import cp2kinp
+            cp2kinp.parse(text)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -4,9 +4,10 @@ import shutil
 import glob
 
 import config
+import cp2kinp
 import slurm
 import slurmgen
-from common import build_with_multiwfn
+from common import build_with_multiwfn, load_inherited_config
 from fsutil import find_structure_file
 
 
@@ -60,9 +61,8 @@ def run_pdos_workflow(profile="cpu"):
     rel_cutoff_val = "60"
     eps_scf_val = "1.0E-6"
     eps_default_val = "1.0E-11"
-    kind_blocks = {}
 
-    # 2. 挂载母版，精准提取纯净的物理特征数值（自动剥离尾部注释）
+    # 2. 挂载母版：结构化解析（Phase 5），物理参量与 &KIND 磁性账本一次性解耦
     parent_inp = None
     for f in glob.glob(os.path.join(cwd, "*.inp")):
         if "cell_opt" in f.lower() or "geo_opt" in f.lower():
@@ -72,51 +72,27 @@ def run_pdos_workflow(profile="cpu"):
         inps = [f for f in glob.glob(os.path.join(cwd, "*.inp")) if "dos.inp" not in f]
         if inps: parent_inp = inps[0]
 
+    parent_kinds = []
     if parent_inp:
         print(f"  ➔ [参数继承]: 成功挂载上一级主控制流母版 {os.path.basename(parent_inp)}")
         with open(parent_inp, 'r', encoding='utf-8') as f:
-            lines = f.readlines()
-            
-        in_kind = False
-        cur_kind_name = None
-        
-        for line in lines:
-            clean_line = line.split('#')[0].split('!')[0].strip()
-            cl = clean_line.upper()
-            
-            if cl.startswith("BASIS_SET_FILE_NAME"):
-                basis_set_file = clean_line.split(None, 1)[1].strip()
-            elif cl.startswith("POTENTIAL_FILE_NAME"):
-                potential_file = clean_line.split(None, 1)[1].strip()
-            elif cl.startswith("CHARGE"):
-                charge_val = cl.split()[-1]
-            elif cl.startswith("MULTIPLICITY"):
-                mult_val = cl.split()[-1]
-            elif cl.startswith("UKS"):
-                uks_val = clean_line.split(None, 1)[1].strip()
-            elif cl.startswith("CUTOFF"):
-                cutoff_val = cl.split()[-1]
-            elif cl.startswith("REL_CUTOFF"):
-                rel_cutoff_val = cl.split()[-1]
-            elif cl.startswith("EPS_SCF"):
-                eps_scf_val = cl.split()[-1]
-            elif cl.startswith("EPS_DEFAULT"):
-                eps_default_val = cl.split()[-1]
-                
-            if cl.startswith("&KIND"):
-                in_kind = True
-                parts = cl.split()
-                cur_kind_name = parts[1] if len(parts) > 1 else "UNKNOWN"
-                kind_blocks[cur_kind_name] = []
-                continue
-            if in_kind:
-                if cl.startswith("&END KIND"):
-                    in_kind = False
-                    cur_kind_name = None
-                    continue
-                if cur_kind_name:
-                    kind_blocks[cur_kind_name].append(clean_line)
-        print("  🎉 [参数对账成功]: 母版物理参量及 KIND 磁性矩阵已成功解耦。")
+            parent_lines = f.readlines()
+        cfg = load_inherited_config(parent_lines)
+        basis_set_file = cfg.basis_set_file or basis_set_file
+        potential_file = cfg.potential_file or potential_file
+        charge_val = str(cfg.charge)
+        mult_val = str(cfg.multiplicity)
+        uks_val = " .TRUE." if cfg.uks else " .FALSE."
+        cutoff_val = cfg.cutoff or cutoff_val
+        rel_cutoff_val = cfg.rel_cutoff or rel_cutoff_val
+        eps_scf_val = cfg.eps_scf or eps_scf_val
+        eps_default_val = cfg.eps_default or eps_default_val
+        try:
+            parent_doc = cp2kinp.parse(parent_lines)
+            parent_kinds = [kind.clone() for kind in parent_doc.iter_sections("KIND")]
+        except cp2kinp.InpParseError as exc:
+            print(f"  ⚠️  母版结构解析失败（{exc}），将不继承 &KIND 账本。")
+        print(f"  🎉 [参数对账成功]: 母版物理参量已解耦，继承 &KIND 段 {len(parent_kinds)} 个。")
     else:
         print("  ⚠️  [参数对账警报]: 未发现变胞母版，将启用系统标准安全默认值。")
 
@@ -128,36 +104,26 @@ def run_pdos_workflow(profile="cpu"):
         os.chdir(cwd)
         sys.exit(1)
         
-    # 4. 仅从 Multiwfn 导出的文件中提取纯几何结构数据
+    # 4. 仅从 Multiwfn 导出的文件中提取纯几何结构数据（结构化解析）
     with open("dos.inp", 'r', encoding='utf-8') as f:
         m_lines = f.readlines()
-        
+
     cell_lines = []
     coord_lines = []
-    in_cell = False
-    in_coord = False
-    
-    for line in m_lines:
-        cl = line.strip().upper()
-        if cl.startswith("&CELL") and not cl.startswith("&END"):
-            in_cell = True
-            continue
-        if in_cell:
-            if cl.startswith("&END CELL"):
-                in_cell = False
-                continue
-            cell_lines.append(line.strip())
-            continue
-            
-        if cl.startswith("&COORD") and not cl.startswith("&END"):
-            in_coord = True
-            continue
-        if in_coord:
-            if cl.startswith("&END COORD"):
-                in_coord = False
-                continue
-            coord_lines.append(line.strip())
-            continue
+    try:
+        mw_doc = cp2kinp.parse(m_lines)
+    except cp2kinp.InpParseError as exc:
+        print(f"[错误] Multiwfn 产出的 dos.inp 结构不合法: {exc}")
+        os.chdir(cwd)
+        sys.exit(1)
+    cell_sec = mw_doc.find_deep("CELL")
+    coord_sec = mw_doc.find_deep("COORD")
+    if cell_sec is None or coord_sec is None:
+        print("[错误] Multiwfn 产物中缺少 &CELL 或 &COORD 段，无法提取几何结构。")
+        os.chdir(cwd)
+        sys.exit(1)
+    cell_lines = [line.text.strip() for line in cell_sec.lines if line.text.strip()]
+    coord_lines = [line.text.strip() for line in coord_sec.lines if line.text.strip()]
 
     # 5. 黄金顺序模板重组
     final_lines = []
@@ -182,12 +148,10 @@ def run_pdos_workflow(profile="cpu"):
         final_lines.append(f"      {line}\n")
     final_lines.append("    &END COORD\n\n")
     
-    # 完美注入格式化后的 KIND 磁性账本
-    for k_name, k_paras in kind_blocks.items():
-        final_lines.append(f"    &KIND {k_name}\n")
-        for para in k_paras:
-            final_lines.append(f"      {para}\n")
-        final_lines.append("    &END KIND\n\n")
+    # 完美注入继承来的 &KIND 磁性账本（含 &DFT_PLUS_U 等嵌套段，结构化克隆）
+    for kind in parent_kinds:
+        final_lines.append(kind.text())
+        final_lines.append("\n")
         
     final_lines.append("  &END SUBSYS\n\n")
     

@@ -4,6 +4,7 @@ import glob
 import re
 import numpy as np
 import config
+import cp2kinp
 import slurm
 import slurmgen
 from common import (ase_read, ase_write, find_mic, NEB, parse_cell_from_inp,
@@ -329,57 +330,74 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
 
     if os.path.exists(abs_neb_inp):
         with open(abs_neb_inp, 'r', encoding='utf-8') as f: neb_lines = f.readlines()
-        final_neb_lines = []
-        idx = 0
-        in_optimize_band = in_coord = in_replica = False
-        while idx < len(neb_lines):
-            line = neb_lines[idx]; cleaned = line.strip().upper()
-            if cleaned.startswith("&PRINT"):
-                while idx < len(neb_lines) and not neb_lines[idx].strip().upper().startswith("&END PRINT"): idx += 1
-                idx += 1; continue
-            if cleaned.startswith("NPROC_REP"): final_neb_lines.append(f"    NPROC_REP {nproc_rep}\n"); idx += 1; continue
-            if cleaned.startswith("NUMBER_OF_REPLICA"):
-                final_neb_lines.append(f"    NUMBER_OF_REPLICA {n_replicas}\n")
-                if not any(l.strip().upper().startswith("K_SPRING") for l in neb_lines): final_neb_lines.append(f"    K_SPRING {k_spring}\n")
-                idx += 1; continue
-            if cleaned.startswith("K_SPRING"): final_neb_lines.append(f"    K_SPRING {k_spring}\n"); idx += 1; continue
-            if cleaned.startswith("NSTEPS_IT"): final_neb_lines.append(f"      NSTEPS_IT  {nsteps_it}\n"); idx += 1; continue
-            if cleaned.startswith("&OPTIMIZE_BAND"):
-                in_optimize_band = True
-                if opt_type == 'md': final_neb_lines.extend(["    &OPTIMIZE_BAND\n", "      OPT_TYPE MD\n", "      OPTIMIZE_END_POINTS F\n", "      &MD\n", "        TIMESTEP [fs] 0.5\n", "        &VEL_CONTROL\n", "          ANNEALING 0.95\n", "        &END VEL_CONTROL\n", "      &END MD\n", "      &DIIS\n", f"        MAX_STEPS {max_steps_val}\n", "      &END DIIS\n", "    &END OPTIMIZE_BAND\n"])
-                else: final_neb_lines.extend(["    &OPTIMIZE_BAND\n", "      OPT_TYPE DIIS\n", "      OPTIMIZE_END_POINTS F\n", "      &DIIS\n", f"        MAX_STEPS {max_steps_val}\n", "        MAX_STEPSIZE 0.05\n", "        N_DIIS 3\n", "        NO_LS T\n", "        MAX_SD_STEPS 5\n", "      &END DIIS\n", "    &END OPTIMIZE_BAND\n"])
-                idx += 1; continue
-            if in_optimize_band:
-                if cleaned.startswith("&END OPTIMIZE_BAND"): in_optimize_band = False
-                idx += 1; continue
-            if cleaned.startswith("&COORD"): in_coord = True; final_neb_lines.append("    &TOPOLOGY\n      COORD_FILE_NAME xyz/reactant.xyz\n      COORDINATE XYZ\n    &END TOPOLOGY\n"); idx += 1; continue
-            if in_coord:
-                if cleaned.startswith("&END COORD"): in_coord = False
-                idx += 1; continue
-            if cleaned.startswith("&REPLICA"): in_replica = True; idx += 1; continue
-            if in_replica:
-                if cleaned == "&END" or cleaned.startswith("&END REPLICA"): in_replica = False
-                idx += 1; continue
-            if cleaned.startswith("&END BAND"):
-                final_neb_lines.extend([
-                    "    &CONVERGENCE_CONTROL\n",
-                    f"      MAX_DR       {max_dr}\n",
-                    f"      RMS_DR       {rms_dr}\n",
-                    f"      MAX_FORCE    {max_force}\n",
-                    f"      RMS_FORCE    {rms_force}\n",
-                    "    &END CONVERGENCE_CONTROL\n\n",
-                    "    &CONVERGENCE_INFO ON\n      &EACH\n        BAND 1\n      &END EACH\n    &END CONVERGENCE_INFO\n\n",
-                    "    &REPLICA\n      COORD_FILE_NAME xyz/reactant.xyz\n    &END REPLICA\n"
-                ])
-                for r_idx in range(1, n_replicas - 1): final_neb_lines.append(f"    &REPLICA\n      COORD_FILE_NAME xyz/replica_{r_idx:02d}.xyz\n    &END REPLICA\n")
-                final_neb_lines.extend([
-                    "    &REPLICA\n      COORD_FILE_NAME xyz/product.xyz\n    &END REPLICA\n",
-                    line,
-                    "  &PRINT\n    &RESTART_HISTORY OFF\n    &END RESTART_HISTORY\n    &RESTART\n      BACKUP_COPIES 1\n      &EACH\n        BAND 1\n      &END EACH\n    &END RESTART\n  &END PRINT\n"
-                ])
-                idx += 1; continue
-            final_neb_lines.append(line); idx += 1
-        with open(abs_neb_inp, 'w', encoding='utf-8') as f: f.writelines(final_neb_lines)
+        try:
+            doc = cp2kinp.parse(neb_lines)
+        except cp2kinp.InpParseError as exc:
+            print(f"[错误] Multiwfn 产出的 neb.inp 结构不合法: {exc}")
+            sys.exit(1)
+
+        motion = doc.ensure("MOTION")
+        band = motion.ensure("BAND")
+
+        band.set("NPROC_REP", nproc_rep)
+        band.set("NUMBER_OF_REPLICA", n_replicas)
+        band.set("K_SPRING", k_spring)
+        band.set("NSTEPS_IT", nsteps_it)
+
+        optimize = band.ensure("OPTIMIZE_BAND")
+        optimize.replace_body([f"      OPT_TYPE {opt_type.upper()}\n",
+                               "      OPTIMIZE_END_POINTS F\n"])
+        if opt_type == 'md':
+            md_block = optimize.append_section("MD", lines=["        TIMESTEP [fs] 0.5\n"])
+            md_block.append_section("VEL_CONTROL", lines=["          ANNEALING 0.95\n"])
+            optimize.append_section("DIIS", lines=[f"        MAX_STEPS {max_steps_val}\n"])
+        else:
+            optimize.append_section("DIIS", lines=[
+                f"        MAX_STEPS {max_steps_val}\n",
+                "        MAX_STEPSIZE 0.05\n",
+                "        N_DIIS 3\n",
+                "        NO_LS T\n",
+                "        MAX_SD_STEPS 5\n",
+            ])
+
+        convergence = band.ensure("CONVERGENCE_CONTROL")
+        convergence.replace_body([
+            f"      MAX_DR       {max_dr}\n",
+            f"      RMS_DR       {rms_dr}\n",
+            f"      MAX_FORCE    {max_force}\n",
+            f"      RMS_FORCE    {rms_force}\n",
+        ])
+        # &CONVERGENCE_INFO 的开关是段行上的 lone keyword
+        doc.drop_sections("CONVERGENCE_INFO")
+        cinfo = band.append_section("CONVERGENCE_INFO", args="ON")
+        cinfo.append_section("EACH", lines=["        BAND 1\n"])
+
+        # 结构来源改用 &TOPOLOGY 指向活页夹里的 xyz 序列
+        subsys = doc.find("FORCE_EVAL/SUBSYS")
+        if subsys is not None:
+            doc.drop_sections("COORD", path="FORCE_EVAL/SUBSYS")
+            subsys.append_section("TOPOLOGY", lines=[
+                "      COORD_FILE_NAME xyz/reactant.xyz\n",
+                "      COORDINATE XYZ\n",
+            ])
+
+        # 镜像链：先用模板里的旧链清空，再按 n_replicas 重建
+        doc.drop_sections("REPLICA", path="MOTION/BAND")
+        band.append_section("REPLICA", lines=["      COORD_FILE_NAME xyz/reactant.xyz\n"])
+        for r_idx in range(1, n_replicas - 1):
+            band.append_section("REPLICA", lines=[
+                f"      COORD_FILE_NAME xyz/replica_{r_idx:02d}.xyz\n"])
+        band.append_section("REPLICA", lines=["      COORD_FILE_NAME xyz/product.xyz\n"])
+
+        # &MOTION/&PRINT：重启存档控制（&RESTART_HISTORY 同样是段行 lone keyword）
+        doc.drop_sections("PRINT")
+        printer = motion.append_section("PRINT")
+        printer.append_section("RESTART", lines=["      BACKUP_COPIES 1\n"]).append_section(
+            "EACH", lines=["        BAND 1\n"])
+        printer.append_section("RESTART_HISTORY", args="OFF")
+
+        with open(abs_neb_inp, 'w', encoding='utf-8') as f:
+            f.writelines(doc.dump().splitlines(keepends=True))
 
     # 提交脚本：有母版就改写，没有就用内置 profile 现场生成
     slurmgen.ensure_script(path_dir, input_file="neb.inp", output_file="neb.out",

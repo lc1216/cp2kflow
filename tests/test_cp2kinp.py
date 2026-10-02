@@ -213,6 +213,25 @@ class KeywordTests(unittest.TestCase):
         self.assertIn("  &PRINT\n", text)
         self.assertIn("      BACKUP_COPIES 1\n", text)
 
+    def test_section_arg(self):
+        kinds = self.doc.iter_sections("KIND")
+
+        self.assertEqual([k.arg for k in kinds], ["Fe"])
+        self.assertEqual(self.doc.require("MOTION/CELL_OPT").arg, "")
+        self.assertEqual(cp2kinp.parse("&PRINT\n&END PRINT\n").require("PRINT").arg, "")
+
+    def test_drop_sections_across_tree(self):
+        doc = cp2kinp.parse("&A\n  &PRINT\n  &END PRINT\n  &B\n    &PRINT\n    &END PRINT\n  &END B\n&END A\n")
+
+        self.assertEqual(doc.drop_sections("PRINT"), 2)
+        self.assertIsNone(doc.find_deep("PRINT"))
+
+    def test_find_deep_ignores_level(self):
+        mgrid = self.doc.find_deep("MGRID")
+
+        self.assertIsNone(mgrid)                      # SAMPLE 里没有 MGRID
+        self.assertIsNotNone(cp2kinp.parse("&A\n &B\n  &C\n  &END C\n &END B\n&END A\n").find_deep("C"))
+
     def test_replace_body_keeps_sections_when_asked(self):
         doc = cp2kinp.parse(SAMPLE)
         scf = doc.find("FORCE_EVAL/DFT/SCF")

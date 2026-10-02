@@ -3,6 +3,7 @@ import sys
 import re
 
 import config
+import cp2kinp
 from common import (ase_read, ase_write, build_with_multiwfn, KindInfo, parse_kind_blocks,
                     compute_charge_multiplicity, print_charge_spin_report, write_job_params)
 
@@ -169,168 +170,131 @@ def run_cell_opt_workflow(spin=None, charge=None, mult=None):
     print_charge_spin_report(decision, title="电子/自旋对账单（cell_opt）")
     consider_spin = decision.uks
 
-    final_geo_lines = []  #[cite: 7]
-    current_kind = None  #[cite: 7]
-    current_q_suffix = ""  #[cite: 7]
-    skip_scf_block = False  #[cite: 7]
-    skip_cell_opt_block = False  #[cite: 7]
-    skip_kpoints_block = False  #[cite: 7]
-    run_type_fixed = False
-    cell_opt_seen = False
-    idx = 0  #[cite: 7]
-    
-    while idx < len(geo_lines):  #[cite: 7]
-        line = geo_lines[idx]  #[cite: 7]
-        cleaned = line.strip().upper()  #[cite: 7]
-        
-        if cleaned.startswith("&FORCE_EVAL") and not cleaned.startswith("&END"):  #[cite: 7]
-            final_geo_lines.append(line)  #[cite: 7]
-            final_geo_lines.append("  STRESS_TENSOR ANALYTICAL\n")  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
+    # =====================================================================
+    # 🧩 结构化改写（Phase 5）：不再逐行做正则手术
+    # =====================================================================
+    try:
+        doc = cp2kinp.parse(geo_lines)
+    except cp2kinp.InpParseError as exc:
+        print(f"[错误] Multiwfn 产出的模板结构不合法: {exc}")
+        sys.exit(1)
 
-        # 🌟 任务锁定：无论 Multiwfn 模板写的是什么，本命令产出的必须是变胞优化
-        if cleaned.startswith("RUN_TYPE"):
-            old_run_type = cleaned.split()[-1] if len(cleaned.split()) > 1 else "UNKNOWN"
-            indent = line[:line.find("RUN_TYPE")]
-            final_geo_lines.append(f"{indent}RUN_TYPE CELL_OPT\n")
-            run_type_fixed = True
-            if old_run_type != "CELL_OPT":
-                print(f"  -> [任务锁定] 模板 RUN_TYPE {old_run_type} 已被强制改写为 CELL_OPT")
-            idx += 1; continue
-            
-        if cleaned.startswith('&STRESS_TENSOR'):  #[cite: 7]
-            while idx < len(geo_lines) and not geo_lines[idx].strip().upper().startswith('&END STRESS_TENSOR'): idx += 1  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-        if 'STRESS_TENSOR' in cleaned: idx += 1; continue  #[cite: 7]
-        
-        if cleaned.startswith("&KPOINTS") and not cleaned.startswith("&END"):  #[cite: 7]
-            skip_kpoints_block = True  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-        if skip_kpoints_block:  #[cite: 7]
-            if cleaned.startswith("&END KPOINTS"): skip_kpoints_block = False  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-        
-        if cleaned.startswith("&SCF") and not cleaned.startswith("&END"):  #[cite: 7]
-            skip_scf_block = True  #[cite: 7]
-            if scf_algo_choice == "2":  #[cite: 7]
-                final_geo_lines.append("    &SCF\n")  #[cite: 7]
-                final_geo_lines.append("      &OT OFF\n      &END OT\n")  #[cite: 7]
-                final_geo_lines.append("      SCF_GUESS ATOMIC\n")  #[cite: 7]
-                final_geo_lines.append(f"      EPS_SCF  {eps_scf_input}\n")  #[cite: 7]
-                final_geo_lines.append(f"      MAX_SCF  {max_scf_input}\n")  #[cite: 7]
-                final_geo_lines.append("      ADDED_MOS -1\n")  #[cite: 7]
-                final_geo_lines.append("      &SMEAR ON\n")  #[cite: 7]
-                final_geo_lines.append("        METHOD FERMI_DIRAC\n")  #[cite: 7]
-                final_geo_lines.append(f"        ELECTRONIC_TEMPERATURE [K] {t_smear_input}\n")  #[cite: 7]
-                final_geo_lines.append("      &END SMEAR\n")  #[cite: 7]
-                final_geo_lines.append("      &MIXING\n")  #[cite: 7]
-                final_geo_lines.append("        METHOD BROYDEN_MIXING\n")  #[cite: 7]
-                final_geo_lines.append("        ALPHA 0.03\n")  #[cite: 7]
-                final_geo_lines.append("        NBROYDEN 8\n")  #[cite: 7]
-                final_geo_lines.append("      &END MIXING\n")  #[cite: 7]
-                final_geo_lines.append("    &END SCF\n")  #[cite: 7]
-            else:
-                final_geo_lines.append("    &SCF\n")  #[cite: 7]
-                final_geo_lines.append("      SCF_GUESS ATOMIC\n")  #[cite: 7]
-                final_geo_lines.append(f"      MAX_SCF {max_scf_input}\n")  #[cite: 7]
-                final_geo_lines.append(f"      EPS_SCF {eps_scf_input}\n")  #[cite: 7]
-                final_geo_lines.append("      &OT ON\n")  #[cite: 7]
-                final_geo_lines.append(f"        MINIMIZER {ot_minimizer}\n")   #[cite: 7]
-                if ot_minimizer == "CG":  #[cite: 7]
-                    final_geo_lines.append("        LINE_SEARCH  2PNT\n")  #[cite: 7]
-                final_geo_lines.append("        PRECONDITIONER FULL_SINGLE_INVERSE\n")  #[cite: 7]
-                final_geo_lines.append("      &END OT\n")  #[cite: 7]
-                final_geo_lines.append("      &OUTER_SCF\n")  #[cite: 7]
-                final_geo_lines.append("        MAX_SCF 10\n")  #[cite: 7]
-                final_geo_lines.append(f"        EPS_SCF {eps_scf_input}\n")  #[cite: 7]
-                final_geo_lines.append("      &END OUTER_SCF\n")  #[cite: 7]
-                final_geo_lines.append("    &END SCF\n")  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-            
-        if skip_scf_block:  #[cite: 7]
-            if cleaned.startswith("&END SCF"): skip_scf_block = False  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-            
-        if cleaned.startswith("&CELL_OPT") and not cleaned.startswith("&END"):  #[cite: 7]
-            skip_cell_opt_block = True  #[cite: 7]
-            cell_opt_seen = True
-            final_geo_lines.append("  &CELL_OPT\n")  #[cite: 7]
-            final_geo_lines.append(f"    MAX_ITER {max_iter_input}\n")  #[cite: 7]
-            final_geo_lines.append("    OPTIMIZER BFGS\n")  #[cite: 7]
-            final_geo_lines.append(f"    MAX_DR {max_dr}\n")  #[cite: 7]
-            final_geo_lines.append(f"    RMS_DR {rms_dr}\n")  #[cite: 7]
-            final_geo_lines.append(f"    MAX_FORCE {max_force}\n")  #[cite: 7]
-            final_geo_lines.append(f"    RMS_FORCE {rms_force}\n")  #[cite: 7]
-            final_geo_lines.append("    &BFGS\n")  #[cite: 7]
-            final_geo_lines.append(f"      TRUST_RADIUS {trust_radius_input}\n")  #[cite: 7]
-            final_geo_lines.append("    &END BFGS\n")  #[cite: 7]
-            final_geo_lines.append("  &END CELL_OPT\n")  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-            
-        if skip_cell_opt_block:  #[cite: 7]
-            if cleaned.startswith("&END CELL_OPT"): skip_cell_opt_block = False  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
+    # 1) 任务锁定：无论模板写的是什么，本命令产出的必须是变胞优化
+    glob = doc.ensure("GLOBAL")
+    old_run_type = (glob.get("RUN_TYPE") or "UNKNOWN").upper()
+    glob.set("RUN_TYPE", "CELL_OPT")
+    if old_run_type != "CELL_OPT":
+        print(f"  -> [任务锁定] 模板 RUN_TYPE {old_run_type} 已被强制改写为 CELL_OPT")
 
-        if cleaned.startswith("&KIND"):  #[cite: 7]
-            parts = cleaned.split()  #[cite: 7]
-            if len(parts) > 1: current_kind = parts[1].upper()  #[cite: 7]
-            current_q_suffix = ""  #[cite: 7]
-            final_geo_lines.append(line)  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-            
-        if current_kind and cleaned.startswith("BASIS_SET"):  #[cite: 7]
-            match_q = re.search(r'-(q\d+)', cleaned, flags=re.IGNORECASE)  #[cite: 7]
+    # 2) 解析-力：变胞优化必须打开解析应力张量（并清掉模板里的旧应力配置）
+    force_eval = doc.ensure("FORCE_EVAL")
+    doc.drop_sections("STRESS_TENSOR")
+    force_eval.drop("STRESS_TENSOR")
+    force_eval.set("STRESS_TENSOR", "ANALYTICAL")
+
+    # 3) 纯 Gamma 点：删掉任何位置的 &KPOINTS
+    dropped_kpoints = doc.drop_sections("KPOINTS")
+    if dropped_kpoints:
+        print(f"  -> [采样锁定] 已移除 {dropped_kpoints} 个 &KPOINTS 段（超胞纯 Gamma 点策略）")
+
+    # 4) &SCF：按策略整体重建
+    dft = doc.require("FORCE_EVAL/DFT")
+    scf = dft.ensure("SCF")
+    if scf_algo_choice == "2":
+        scf.replace_body([
+            "      &OT OFF\n      &END OT\n",
+            "      SCF_GUESS ATOMIC\n",
+            f"      EPS_SCF  {eps_scf_input}\n",
+            f"      MAX_SCF  {max_scf_input}\n",
+            "      ADDED_MOS -1\n",
+            "      &SMEAR ON\n",
+            "        METHOD FERMI_DIRAC\n",
+            f"        ELECTRONIC_TEMPERATURE [K] {t_smear_input}\n",
+            "      &END SMEAR\n",
+            "      &MIXING\n",
+            "        METHOD BROYDEN_MIXING\n",
+            "        ALPHA 0.03\n",
+            "        NBROYDEN 8\n",
+            "      &END MIXING\n",
+        ])
+    else:
+        scf.replace_body([
+            "      SCF_GUESS ATOMIC\n",
+            f"      MAX_SCF {max_scf_input}\n",
+            f"      EPS_SCF {eps_scf_input}\n",
+            "      &OT ON\n",
+            f"        MINIMIZER {ot_minimizer}\n",
+            "        PRECONDITIONER FULL_SINGLE_INVERSE\n",
+            "      &END OT\n",
+        ])
+        ot = scf.first("OT")
+        if ot is not None and ot_minimizer == "CG":
+            ot.set("LINE_SEARCH", "2PNT")
+        outer = scf.ensure("OUTER_SCF")
+        outer.set("MAX_SCF", 10)
+        outer.set("EPS_SCF", eps_scf_input)
+
+    # 5) &CELL_OPT：几何优化门禁矩阵
+    motion = doc.ensure("MOTION")
+    cell_opt_seen = motion.first("CELL_OPT") is not None
+    cell_opt = motion.ensure("CELL_OPT")
+    cell_opt.replace_body([
+        f"    MAX_ITER {max_iter_input}\n",
+        "    OPTIMIZER BFGS\n",
+        f"    MAX_DR {max_dr}\n",
+        f"    RMS_DR {rms_dr}\n",
+        f"    MAX_FORCE {max_force}\n",
+        f"    RMS_FORCE {rms_force}\n",
+    ])
+    cell_opt.append_section("BFGS", lines=[f"      TRUST_RADIUS {trust_radius_input}\n"])
+
+    # 6) &KIND：协议集改名 + 过渡金属磁矩与 Hubbard U
+    #    先统一清掉模板里的旧 &DFT_PLUS_U（避免重复注入导致 CP2K 报重复段），
+    #    再逐元素重新注入；只在确实要注入时清理，保持"不改母版"的语义。
+    if consider_spin and any(tm["U"] > 0 for tm in active_tm_configs.values()):
+        doc.drop_sections("DFT_PLUS_U")
+    for kind in list(doc.iter_sections("KIND")):
+        element = kind.arg.upper()
+        basis = kind.get("BASIS_SET")
+        q_suffix = ""
+        if basis:
+            match_q = re.search(r'-(q\d+)', basis, flags=re.IGNORECASE)
             if match_q:
-                # 统一转成大写：cleaned 本身是 upper() 过的，两者必须同一大小写才能可靠比较
-                current_q_suffix = match_q.group(1).upper()
-            if protocol_choice == "1":  #[cite: 7]
-                line = re.sub(r'MOLOPT-(?:SR-GTH|GTH|PBE-GTH)-(q\d+)', r'MOLOPT-PBE-GTH-\1', line, flags=re.IGNORECASE)  #[cite: 7]
-                
-        if current_kind and cleaned.startswith("POTENTIAL"):  #[cite: 7]
-            if protocol_choice == "1" and current_q_suffix:  #[cite: 7]
-                # 只有确实缺少 -qN 后缀时才补，避免写成 GTH-PBE-q16-q16
-                if "GTH-PBE" in cleaned and current_q_suffix not in cleaned:
-                    line = re.sub(r'(GTH-PBE)', f'\\1-{current_q_suffix.lower()}', line, flags=re.IGNORECASE)  #[cite: 7]
-                
-        if current_kind and cleaned.startswith("&END KIND"):  #[cite: 7]
-            if consider_spin and current_kind in active_tm_configs:  #[cite: 7]
-                cfg = active_tm_configs[current_kind]  #[cite: 7]
-                if cfg["MAG"] > 0: final_geo_lines.append(f"      MAGNETIZATION {cfg['MAG']}\n")  #[cite: 7]
-                if cfg["U"] > 0:  #[cite: 7]
-                    final_geo_lines.append("      &DFT_PLUS_U\n        L 2\n")  #[cite: 7]
-                    final_geo_lines.append(f"        U_MINUS_J [eV] {cfg['U']}\n      &END DFT_PLUS_U\n")  #[cite: 7]
-            current_kind = None  #[cite: 7]
-            current_q_suffix = ""  #[cite: 7]
-            final_geo_lines.append(line)  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-            
-        if cleaned.startswith("BASIS_SET_FILE_NAME"):  #[cite: 7]
-            final_geo_lines.append(f"    BASIS_SET_FILE_NAME  {basis_file_path}\n"); idx += 1; continue  #[cite: 7]
-        if cleaned.startswith("POTENTIAL_FILE_NAME"):  #[cite: 7]
-            final_geo_lines.append(f"    POTENTIAL_FILE_NAME  {potential_file_path}\n"); idx += 1; continue  #[cite: 7]
-            
-        if cleaned.startswith("CUTOFF"):  #[cite: 7]
-            final_geo_lines.append("    cutoff  500\n"); idx += 1; continue  #[cite: 7]
-        if cleaned.startswith("REL_CUTOFF"):  #[cite: 7]
-            final_geo_lines.append("    REL_CUTOFF  60\n"); idx += 1; continue  #[cite: 7]
-        if cleaned.startswith("CHARGE"):  #[cite: 7]
-            final_geo_lines.append(f"    CHARGE        {decision.charge}\n"); idx += 1; continue  #[cite: 7]
-            
-        if cleaned.startswith("MULTIPLICITY"):  #[cite: 7]
-            final_geo_lines.append(f"    MULTIPLICITY  {decision.multiplicity}\n")  #[cite: 7]
-            final_geo_lines.append(f"    UKS {' .TRUE.' if decision.uks else ' .FALSE.'}\n")  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-            
-        if cleaned.startswith("UKS"):  #[cite: 7]
-            idx += 1; continue  #[cite: 7]
-            
-        final_geo_lines.append(line)  #[cite: 7]
-        idx += 1  #[cite: 7]
+                q_suffix = match_q.group(1).upper()
+            if protocol_kind != "gth":
+                kind.set("BASIS_SET", re.sub(r'MOLOPT-(?:SR-GTH|GTH|PBE-GTH)-(q\d+)',
+                                             r'MOLOPT-PBE-GTH-\1', basis, flags=re.IGNORECASE))
+        potential = kind.get("POTENTIAL")
+        if potential and protocol_kind != "gth" and q_suffix and "GTH-PBE" in potential.upper():
+            if q_suffix not in potential.upper():
+                kind.set("POTENTIAL", re.sub(r'(GTH-PBE)', rf'\1-{q_suffix.lower()}',
+                                             potential, flags=re.IGNORECASE))
+        tm = active_tm_configs.get(element)
+        if consider_spin and tm is not None:
+            if tm["MAG"] > 0:
+                kind.set("MAGNETIZATION", tm["MAG"])
+            if tm["U"] > 0:
+                dft_u = kind.ensure("DFT_PLUS_U")
+                dft_u.replace_body([f"        U_MINUS_J [eV] {tm['U']}\n"])
+                dft_u.set("L", 2)
 
-    if not run_type_fixed:
+    # 7) 电子结构参数：数据目录 / 截断能 / 电荷自旋
+    dft.set("BASIS_SET_FILE_NAME", basis_file_path)
+    dft.set("POTENTIAL_FILE_NAME", potential_file_path)
+    mgrid = doc.find_deep("MGRID")
+    if mgrid is not None:
+        mgrid.set("CUTOFF", 500)
+        mgrid.set("REL_CUTOFF", 60)
+    dft.set("CHARGE", decision.charge)
+    dft.set("MULTIPLICITY", decision.multiplicity)
+    dft.set("UKS", " .TRUE." if decision.uks else " .FALSE.")
+
+    if doc.find("GLOBAL/RUN_TYPE") is None:
         print("  ⚠️  [提示] 模板中未发现 RUN_TYPE 行，已按 CP2K 默认值处理。")
     if not cell_opt_seen:
         print("  ⚠️  [提示] 模板中未发现 &CELL_OPT 段，将采用 CP2K 默认变胞优化设置。")
+
+    final_geo_lines = doc.dump().splitlines(keepends=True)  #[cite: 7]
 
     with open(cell_opt_inp_abs_path, 'w', encoding='utf-8') as f: f.writelines(final_geo_lines)  #[cite: 7]
     write_job_params(os.path.join(pwd, "cell_opt.job.json"), {
