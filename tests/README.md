@@ -110,8 +110,33 @@ python tests/_demo_fix_evidence.py
 新增测试：`test_phase6_features.py`、`test_restart_projects.py`、`test_spec.py`、
 `test_aimd_velocity.py`、`test_esc_gw.py`。
 
-尚未做的 Phase 6 候选：`dos` 的 GW 参数面板、
-SCF 失败自动降级（需提交脚本层面的重试包装）。
+尚未做的 Phase 6 候选：无（Phase 6 已收口）。下一步可考虑 Phase 7（打包/控制台入口、
+帮助菜单注册表化、删除 `aimd/aimd2.py` 死代码、README 拆分、CI）。
+
+## SCF 失败自动降级（`scf_guard.py` + `scf` 命令）
+
+SCF 是否收敛取决于集群上真实跑出的结果，生成器无法预判，因此做成**事后闭环**：
+
+```
+python cp2kflow.py scf [目录] [--level N] [--dry-run] [--submit]
+```
+
+`detect_scf_failure(日志)` → `plan_recovery()` → `apply_level(&SCF, 下一级)` → 时间戳备份 → （可选）重投。
+
+阶梯（每一级的写法都取自本仓库已在用的组合，不引入未核对的关键字）：
+
+| 级别 | 策略 | 适用 |
+|---|---|---|
+| 0 | 原样 | 基线；输入里没写 `&OT` 时一律视为 0 级，保证阶梯从 1 开始 |
+| 1 | OT + DIIS + FULL_SINGLE_INVERSE + `&OUTER_SCF` | 绝缘体/分子首选 |
+| 2 | OT + CG + `LINE_SEARCH 2PNT` + `&OUTER_SCF` | OT 可用但 DIIS 震荡 |
+| 3 | `&OT OFF` + `ADDED_MOS -1` + FERMI_DIRAC `&SMEAR` + Broyden `&MIXING` | 金属/近简并兜底 |
+
+要点：
+- **只认明确的失败签名**（`SCF run NOT converged` 等）才升级；日志"没正常收尾"只是
+  `completed=False`，会提示"先查 slurm 退出原因，不要盲目升级 SCF"（超时被杀也会这样）；
+- 升级保留原 `EPS_SCF`，原输入按**时间戳**备份（不覆盖历史备份）；
+- `detect_current_level()` 让反复运行能一级一级往上走，到顶后提示人工介入。
 
 **CP2K 关键字事实备忘（核对过手册，改动前先看这里）**：
 - `&VELOCITY` 在 `FORCE_EVAL > SUBSYS` 下，是显式速度数据（vx vy vz），**没有温度关键字**；

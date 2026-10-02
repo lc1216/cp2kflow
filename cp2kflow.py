@@ -16,7 +16,7 @@ def _overrides(args):
 #: 需要跟一个数值/取值的开关，避免其取值被当成位置参数（目录名/帧号）
 VALUE_FLAGS = {"--charge", "--mult", "--max-parallel", "--poll",
                "--profile", "--input", "--output", "--job-name",
-               "--ci-steps"}
+               "--ci-steps", "--level"}
 
 
 def _positionals(args):
@@ -41,7 +41,8 @@ def _run_flags(args):
     flags = {"dry_run": False, "no_wait": False, "skip_endpoints": False,
              "submit": False, "max_parallel": 0, "profile": None,
              "input_file": None, "output_file": None, "job_name": None,
-             "print_only": False, "ci_neb": None, "ci_steps": None, "template": False}
+             "print_only": False, "ci_neb": None, "ci_steps": None, "template": False,
+             "level": None}
     value_flags = {"--profile": "profile", "--input": "input_file",
                    "--output": "output_file", "--job-name": "job_name"}
     i = 1
@@ -70,6 +71,14 @@ def _run_flags(args):
                 flags["ci_steps"] = int(raw)
             except (TypeError, ValueError):
                 raise ValueError(f"--ci-steps 需要一个整数，收到 {raw!r}")
+            if not eq:
+                i += 1
+        elif key == "--level":
+            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
+            try:
+                flags["level"] = int(raw)
+            except (TypeError, ValueError):
+                raise ValueError(f"--level 需要一个整数，收到 {raw!r}")
             if not eq:
                 i += 1
         elif key == "--max-parallel":
@@ -160,6 +169,44 @@ def _dispatch(args):
                          skip_endpoints=flags["skip_endpoints"], profile=profile,
                          ci_neb=flags["ci_neb"], ci_steps=flags["ci_steps"],
                          **_overrides(args))
+
+    elif cmd_arg == 'scf':
+        import scf_guard
+        import slurm
+        target_dir = positionals[0] if positionals else "."
+        if not os.path.isdir(target_dir):
+            print(f"[错误] 目录不存在: {target_dir}")
+            return 1
+        log_path = scf_guard.find_log(target_dir)
+        if log_path is None:
+            print(f"[错误] {target_dir} 里没找到日志文件（*.out / *.log）")
+            return 1
+        inp_path = scf_guard.find_input(target_dir, log_path)
+        if inp_path is None:
+            print(f"[错误] {target_dir} 里没找到输入文件（*.inp）")
+            return 1
+        with open(inp_path, "r", encoding="utf-8") as fh:
+            current_level = scf_guard.detect_current_level(fh.readlines())
+        plan = scf_guard.plan_recovery(scf_guard.read_log(log_path), current_level)
+        print(f"  ➔ 日志 : {log_path}")
+        print(f"  ➔ 输入 : {inp_path}（当前 SCF 级别 {current_level}）")
+        print(f"  ➔ 诊断 : {plan['reason']}")
+        if plan["evidence"]:
+            print(f"     证据: ...{plan['evidence']}...")
+        print(f"  ➔ 处置 : {plan['action_text']}")
+        if flags["dry_run"] or plan["action"] != "escalate":
+            return 0 if plan["action"] != "investigate" else 1
+        if flags["level"] is not None:
+            plan["next_level"] = flags["level"]
+        applied = scf_guard.apply_level(inp_path, plan["next_level"])
+        print(f"  ➔ 已升级 : 级别 {applied['level']}（{applied['label']}）| EPS_SCF={applied['eps_scf']}")
+        if applied["backup"]:
+            print(f"  ➔ 原输入已备份: {os.path.basename(applied['backup'])}")
+        if flags["submit"]:
+            job_id = slurm.submit(target_dir)
+            print(f"  ➔ 已重新提交: Job ID {job_id}")
+        else:
+            print(f"  ➔ 重新提交: cd {target_dir} && sbatch {slurm.DEFAULT_SCRIPT}")
 
     elif cmd_arg == 'spec':
         import spec as spec_module
