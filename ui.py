@@ -149,7 +149,7 @@ def submit_task(directory=".", dry_run=False, submit=None, script=None, job_name
         print(f"     手动提交: cd {directory} && sbatch {os.path.basename(script_path)}")
         return None
 
-    job_id = slurm.submit(directory, script=os.path.basename(script_path))
+    job_id = slurm.submit(directory, script_name=os.path.basename(script_path))
     if job_id:
         print(f"  🚀 已提交 {os.path.basename(script_path)} → Job ID {job_id}（{reason}）")
     else:

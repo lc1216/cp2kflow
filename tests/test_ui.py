@@ -53,7 +53,7 @@ class SubmissionTests(unittest.TestCase):
     def test_dry_run_never_submits(self):
         with workdir("ui-dry"):
             self._fixture()
-            with mock.patch.object(slurm, "submit") as submit:
+            with mock.patch.object(slurm, "submit", autospec=True) as submit:
                 _, output = run_silently(ui.submit_task, ".", dry_run=True)
 
             submit.assert_not_called()
@@ -64,7 +64,7 @@ class SubmissionTests(unittest.TestCase):
         with workdir("ui-nontty"):
             self._fixture()
             with mock.patch.object(ui, "interactive", return_value=False):
-                with mock.patch.object(slurm, "submit") as submit:
+                with mock.patch.object(slurm, "submit", autospec=True) as submit:
                     _, output = run_silently(ui.submit_task, ".")
 
             submit.assert_not_called()
@@ -75,7 +75,7 @@ class SubmissionTests(unittest.TestCase):
             self._fixture()
             with mock.patch.object(ui, "interactive", return_value=True), \
                  patched_inputs(["y"]), \
-                 mock.patch.object(slurm, "submit", return_value="4321"):
+                 mock.patch.object(slurm, "submit", autospec=True, return_value="4321"):
                 _, output = run_silently(ui.submit_task, ".")
 
             self.assertIn("4321", output)
@@ -94,14 +94,17 @@ class SubmissionTests(unittest.TestCase):
     def test_explicit_submit_true_skips_the_prompt(self):
         with workdir("ui-forced"):
             self._fixture()
-            with mock.patch.object(slurm, "submit", return_value="99") as submit:
+            with mock.patch.object(slurm, "submit", autospec=True, return_value="99") as submit:
                 run_silently(ui.submit_task, ".", submit=True)
 
             submit.assert_called_once()
+            # 关键：调用的关键字必须真实存在（autospec 会拦住 script= 这类签名错误）
+            _args, kwargs = submit.call_args
+            self.assertEqual(set(kwargs), {"script_name"})
 
     def test_missing_script_is_reported(self):
         with workdir("ui-noscript"):
-            with mock.patch.object(slurm, "submit") as submit:
+            with mock.patch.object(slurm, "submit", autospec=True) as submit:
                 _, output = run_silently(ui.submit_task, ".", submit=True)
 
             submit.assert_not_called()
