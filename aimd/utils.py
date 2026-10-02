@@ -120,7 +120,10 @@ def rebuild_inp_for_aimd(orig_lines, current_atoms, steps, timestep, temp, ensem
                         if not (isinstance(item, cp2kinp.Section) and item.name == "PRINT")]
 
     # 6. &MOTION：丢掉旧的运动控制段，重建 &MD 与 &PRINT
-    motion.drop_children(keep=())
+    #    ⚠️ &CONSTRAINT（冻结原子/固定底部层）必须保留：静默丢掉会改变物理条件
+    motion.drop_children(keep=("CONSTRAINT",))
+    if motion.first("CONSTRAINT") is not None:
+        print("  -> [约束继承] 已保留母版 &MOTION/&CONSTRAINT 冻结原子设置")
     md_ensemble = "NPT_I" if ensemble == "NPT" else ensemble
     md = motion.append_section("MD", lines=[
         f"    ENSEMBLE {md_ensemble}\n",

@@ -186,6 +186,34 @@ def demo_phase4_job_layer():
     print()
 
 
+def demo_phase6_neb_energy():
+    """Phase 6 证据：NEB 能量监控改用 ASE 平滑拟合求真实势垒与 TS 位置。"""
+    print("=" * 78)
+    print("[Phase6] conv neb_energy：按 STEP NUMBER 对齐 + 平滑拟合势垒/TS 定位")
+    print("=" * 78)
+    import conv
+
+    with workdir("demo-neb-energy"):
+        energies = {
+            1: {1: -10.00, 2: -9.98, 3: -10.10},
+            2: {1: -10.00, 2: -9.95, 3: -10.10},
+            3: {1: -10.00, 2: -9.90, 3: -10.10},
+            4: {1: -10.00, 2: -9.89, 3: -10.10},
+        }
+        for replica in (1, 2, 3):
+            write("cp2k-BAND{}.out".format(replica), "".join(
+                " BAND STEP NUMBER = {}\n"
+                " ENERGY| Total FORCE_EVAL ( QS ) energy [hartree] : {:.8f}\n".format(step, energies[step][replica])
+                for step in sorted(energies)))
+
+        conv.run_neb_energy_workflow(3)
+        import json
+        with open("neb_energy.json", encoding="utf-8") as fh:
+            payload = json.load(fh)
+        print("   JSON 摘要: 步数 = {}, 推荐帧 = {}".format(
+            len(payload["steps"]), payload["recommended"]))
+
+
 if __name__ == "__main__":
     demo_restart()
     demo_cell_opt()
@@ -194,3 +222,4 @@ if __name__ == "__main__":
     demo_charge_spin()
     demo_phase3_config_slurm()
     demo_phase4_job_layer()
+    demo_phase6_neb_energy()

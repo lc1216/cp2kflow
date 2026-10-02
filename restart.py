@@ -7,6 +7,7 @@ from datetime import datetime
 
 import slurm
 import slurmgen
+from fsutil import backup_file
 
 
 # =========================================================================
@@ -84,7 +85,11 @@ def run_restart_workflow(profile="cpu"):
     if os.path.exists(current_out):
         bak_name = f"{current_out}.bak"
         if os.path.exists(bak_name):
-            os.remove(bak_name)
+            # 固定名 .bak 是 `restart out` 的缝合锚点，必须保住；
+            # 但上一份备份不能被直接删掉 —— 轮转成带时间戳的名字留档。
+            rotated = backup_file(bak_name, suffix=".bak", overwrite=False)
+            if rotated:
+                print(f" -> ♻️  上一份备份已轮转为 {os.path.basename(rotated)}")
         shutil.move(current_out, bak_name)
         print(f" -> ⚖️  [非数字安全滤镜]: 纯数字任务日志（如 222.out/552.out）已被安全忽略保护")
         print(f" -> 🔄 已将原有主日志 {current_out} 成功重命名归档为 : {bak_name}")

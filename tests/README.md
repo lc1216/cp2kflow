@@ -51,6 +51,9 @@ python tests/_demo_fix_evidence.py
 - `test_slurm.py`：提交脚本改写（有/无引号、长选项 `--time=`/`--job-name=`、缺行补插、缩进保留、无关行不动、墙钟规范化）
 - `test_cp2kinp.py`：往返无损（含 CRLF/无末尾换行）、路径查找、关键字改/删、段改名、
   缺段自动创建、段体替换、结构异常报错
+- `test_phase6_features.py`：NEB 能量监控（按 STEP 号对齐、平滑拟合势垒/TS、JSON 导出、
+  主日志回退选择）、CELL_OPT 内压列、AIMD `&CONSTRAINT` 继承、`--ntasks` 核数推断、
+  restart 备份轮转
 - `test_slurmgen.py`：CPU/GPU profile 渲染与字段、路径推导、binary/env 覆盖、
   profile JSON 覆盖、就地生成 vs 改写、dry-run、脚本结构自检（Linux 上另有 `bash -n`）
 - `test_slurm_jobs.py`：作业层——提交解析 Job ID、`squeue`→`sacct` 状态回退、连续 UNKNOWN 的宽限、
@@ -83,6 +86,21 @@ python tests/_demo_fix_evidence.py
 
 新增环境变量（都可选）：`CP2KFLOW_DATA_DIR`、`CP2KFLOW_MULTIWFN`、`CP2KFLOW_WALLTIME`、
 `CP2KFLOW_TM_TABLE`、`CP2KFLOW_CP2K_BIN`、`CP2KFLOW_SLURM_PROFILES`、`CP2KFLOW_DEBUG`。
+
+## Phase 6 新增能力
+
+| 位置 | 变化 |
+|---|---|
+| `conv.py:neb_barrier` | 势垒改用 ASE 平滑拟合（`ase.utils.forcecurve.fit_images`）：给前向势垒、反应能 ΔE、TS 路径位置与镜像序号；镜像不足/拟合退化时退回极差并标记 `fitted=False` |
+| `conv.py:collect_neb_steps` | `*-BAND*.out` 回退**按 STEP NUMBER 对齐**（旧实现按行号，某个镜像多跑一步就整体错位）；主日志选择改为"第一个真正含 STEP 块的 .out" |
+| `conv.py:run_neb_energy_workflow` | 报告与推荐逻辑统一用平滑拟合势垒；额外导出 `neb_energy.json`（每步势垒/ΔE/TS/拓扑 + 推荐帧） |
+| `conv.py:run_convergence_workflow` | CELL_OPT 增补 `Internal pressure [bar] [conv]` 列（GEO_OPT 显示 N/A） |
+| `aimd/utils.py` | `&MOTION/&CONSTRAINT`（冻结原子）不再被静默丢弃，改为保留并提示 |
+| `slurm.read_task_count` | `NPROC_REP` 按脚本真实核数推断：优先 `--ntasks`/`-n`，其次 `--nodes × --ntasks-per-node` |
+| `restart.py` | 固定名 `.bak` 仍是缝合锚点，但上一份备份轮转为时间戳文件而不是被删掉 |
+
+尚未做的 Phase 6 候选：CI-NEB（`&CI_NEB`）开关、`restart` 多 PROJECT 分组与 `EXT_RESTART` 识别、
+AIMD `&VELOCITY` 初速度/NPT 自由度限制、`dos` 的 GW 参数面板、CLI `spec.yaml` 非交互模式。
 
 ## 输入文件结构化（Phase 5）
 

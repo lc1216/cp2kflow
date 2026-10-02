@@ -64,6 +64,23 @@ def read_walltime(lines, default=None):
     return default if default is not None else default_walltime()
 
 
+def read_task_count(lines, default=1):
+    """推断提交脚本申请的 MPI 进程总数。
+
+    优先 `--ntasks`/`-n`；否则 `--ntasks-per-node × (--nodes 或 -N)`；都没有则用 default。
+    （旧实现只看 --ntasks-per-node，多节点或 --ntasks 写法会把 NPROC_REP 算错。）
+    """
+    text = "".join(lines)
+    m = re.search(r'^\s*#SBATCH\s+(?:--ntasks=|--ntasks\s+|-n\s+)(\d+)', text, re.M)
+    if m:
+        return int(m.group(1))
+    per_node = re.search(r'^\s*#SBATCH\s+--ntasks-per-node=(\d+)', text, re.M)
+    if per_node:
+        nodes = re.search(r'^\s*#SBATCH\s+(?:--nodes=|-N\s+)(\d+)', text, re.M)
+        return int(per_node.group(1)) * (int(nodes.group(1)) if nodes else 1)
+    return default
+
+
 def normalize_walltime(raw, default=None):
     """'48' → '48:00:00'；空串 → 默认值；其它原样返回（如 '2-00:00:00'）。"""
     default = default or default_walltime()

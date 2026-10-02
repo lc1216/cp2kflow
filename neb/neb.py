@@ -323,9 +323,8 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
     # 读取并精细缝合 neb.inp
     total_cores = 64
     if os.path.exists("cp2k_slurm.sh"):
-        with open("cp2k_slurm.sh", 'r', encoding='utf-8') as sf: sl_content = sf.read()
-        m_cores = re.search(r'--ntasks-per-node=(\d+)', sl_content)
-        if m_cores: total_cores = int(m_cores.group(1))
+        with open("cp2k_slurm.sh", 'r', encoding='utf-8') as sf:
+            total_cores = slurm.read_task_count(sf.readlines(), 64)
     nproc_rep = max(1, int(total_cores // n_replicas))
 
     if os.path.exists(abs_neb_inp):
