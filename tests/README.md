@@ -13,6 +13,10 @@ python tests/run_tests.py -v
 
 # 排查失败时保留临时工作区（默认跑完即删）
 CP2KFLOW_KEEP_TMP=1 python tests/run_tests.py -v
+
+# 受限环境（只读文件系统 / Windows 沙箱）里 pytest 无法建缓存目录时，
+# 用 -p no:cacheprovider 关掉缓存插件，避免每次运行留下临时目录
+python -m pytest -q -p no:cacheprovider
 ```
 
 临时工作区建在 `tests/_tmp/`（不写系统临时区，也便于人工翻看产物），
