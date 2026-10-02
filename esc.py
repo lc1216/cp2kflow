@@ -2,6 +2,7 @@ import os
 import sys
 import shutil
 import glob
+import re
 
 import config
 import cp2kinp
@@ -11,7 +12,113 @@ from common import build_with_multiwfn, load_inherited_config
 from fsutil import find_structure_file
 
 
-def run_pdos_workflow(profile="cpu"):
+#: 面板里可选的高级 GW 关键字：(settings 键, CP2K 关键字名)。
+#: 只有值非空时才写出，避免把未核对的默认值硬编码进产物。
+_GW_OPTIONAL_KEYS = ()
+
+#: GW / PDOS 面板的推荐默认值。
+#: ⚠️ 关键字与取值依据 CP2K 手册核对（备忘见 tests/README.md），改动前先核对，勿凭印象加关键字。
+#: 已核实的要点：
+#:   * &RI_RPA 与 &GW 的开关都是**段行上的 lone keyword**（SECTION_PARAMETERS，默认 F），
+#:     写成裸段等于没启用 —— 必须写 `&RI_RPA .TRUE.` / `&GW .TRUE.`
+#:   * SELF_CONSISTENCY 只有三个合法值：G0W0 / evGW0 / evGW（默认 G0W0）
+#:   * QUADRATURE_POINTS 在 &RI_RPA（默认 40）；CORR_MOS_OCC/VIRT、EV_GW_ITER 在 &GW（默认 10/10/1）
+#:   * 平面波截断与过滤阈值在 &WF_CORRELATION/&INTEGRALS/&WFC_GPW，**不在 &GW 下**
+GW_DEFAULTS = {
+    "self_consistency": "EVGW0",     # &RI_RPA/&GW 的自洽层级：G0W0 / evGW0 / evGW
+    "quadrature_points": "30",       # &RI_RPA 频率积分点数（手册默认 40）
+    "corr_mos_occ": "10",            # &GW 修正的占据轨道数（自 HOMO 起）
+    "corr_mos_virt": "10",           # &GW 修正的空轨道数（自 LUMO 起）
+    "pdos_nlumo": "100",             # 投影/总态密度展开的最低空轨道数
+    "pdos_components": "T",          # 分量输出
+    "pdos_append": "F",              # 追加模式
+}
+
+#: 面板"高级选项"里可填的键（留空则不写出对应关键字）
+_GW_ADVANCED_KEYS = (
+    ("ev_gw_iter", "EV_GW_ITER（evGW 自洽最大迭代数，手册默认 1）"),
+    ("added_mos", "SCF/ADDED_MOS（额外分子轨道数；官方 GW 输入都不写，除非你确实需要）"),
+    ("wfc_gpw_cutoff", "WFC_GPW/CUTOFF（平面波截断，手册默认 300）"),
+    ("wfc_gpw_rel_cutoff", "WFC_GPW/REL_CUTOFF（相对截断，官方输入与 &MGRID 保持一致）"),
+    ("wfc_gpw_eps_filter", "WFC_GPW/EPS_FILTER（过滤阈值，手册默认 1.0E-9）"),
+)
+
+
+def _missing_ri_aux(parent_kinds):
+    """列出缺少 RI 辅助基组（BASIS_SET RI_AUX ...）的 &KIND 元素。
+
+    CP2K 官方 GW 输入（tests/QS/regtest-gw，19/19）每一类元素都写了
+    `BASIS_SET RI_AUX RI_DZVP-GTH`；RI-RPA/GW 依赖它，缺失会导致计算失败。
+    """
+    missing = []
+    for kind in parent_kinds:
+        if not any("RI_AUX" in line.text.upper() for line in kind.lines):
+            missing.append(kind.arg.upper() or "?")
+    return missing
+
+
+def _looser_than(value, reference):
+    """value 是否比 reference 更宽松（数值更大）。无法解析时返回 False。"""
+    try:
+        return float(value) > reference
+    except (TypeError, ValueError):
+        return False
+
+
+def cp2k_version_hint(cwd="."):
+    """从提交脚本/输入文件路径里嗅探 CP2K 版本（形如 cp2k-2026.2），只用于提示。"""
+    pattern = re.compile(r'cp2k[-_](\d{4})[._-](\d)')
+    for name in sorted(os.listdir(cwd)):
+        if not (name.endswith(".sh") or name.endswith(".inp")):
+            continue
+        try:
+            with open(os.path.join(cwd, name), 'r', encoding='utf-8', errors='ignore') as fh:
+                match = pattern.search(fh.read())
+        except OSError:
+            continue
+        if match:
+            return (int(match.group(1)), int(match.group(2)))
+    return None
+
+
+def collect_gw_settings(settings=None):
+    """收集 GW/PDOS 参数。
+
+    settings 给定时直接使用（spec / 非交互调用），否则进入交互面板；
+    任何一项留空都用推荐默认值，因此"一路回车"等于沿用既有产物。
+    """
+    if settings is not None:
+        merged = dict(GW_DEFAULTS)
+        merged.update({k: v for k, v in dict(settings).items() if v is not None})
+        return merged
+
+    print("\n======================================================================")
+    print(" 📈 GW / PDOS 参数面板（每项直接回车 = 推荐值）")
+    print("======================================================================")
+    merged = dict(GW_DEFAULTS)
+    print("  [1/6] GW 自洽层级 SELF_CONSISTENCY: [1] G0W0  [2] evGW0  [3] evGW")
+    choice = input(f"        请输入选项 [默认 {merged['self_consistency']}]: ").strip()
+    merged["self_consistency"] = {"1": "G0W0", "2": "EVGW0", "3": "EVGW"}.get(choice,
+                                                                             merged["self_consistency"])
+    for index, (key, label) in enumerate((
+            ("quadrature_points", "频率积分点数 QUADRATURE_POINTS"),
+            ("corr_mos_occ", "修正占据轨道数 CORR_MOS_OCC"),
+            ("corr_mos_virt", "修正空轨道数 CORR_MOS_VIRT"),
+            ("pdos_nlumo", "态密度最低空轨道数 NLUMO"),
+            ("pdos_components", "分量输出 COMPONENTS (T/F)"),
+    ), start=2):
+        merged[key] = input(f"  [{index}/6] {label} [默认 {merged[key]}]: ").strip() or merged[key]
+
+    if input("  -> 是否展开高级选项（EV_GW_ITER / 平面波截断 / 过滤阈值）? [y/N]: "
+             ).strip().lower() == 'y':
+        for key, label in _GW_ADVANCED_KEYS:
+            value = input(f"     -> {label} [直接回车 = 不写出该关键字]: ").strip()
+            if value:
+                merged[key] = value
+    return merged
+
+
+def run_pdos_workflow(profile="cpu", gw_settings=None):
     print("\n==================================================")
     print("  🚀 工作流: 基于优化超胞的纯 Gamma 点 GW-DOS 架构  ")
     print("==================================================")
@@ -125,6 +232,24 @@ def run_pdos_workflow(profile="cpu"):
     cell_lines = [line.text.strip() for line in cell_sec.lines if line.text.strip()]
     coord_lines = [line.text.strip() for line in coord_sec.lines if line.text.strip()]
 
+    # 收集 GW / PDOS 参数（交互面板或调用方给定）
+    gw = collect_gw_settings(gw_settings)
+
+    # GW 前提检查：RI 辅助基组 / 精度 / CP2K 版本相关的段形式
+    missing_ri = _missing_ri_aux(parent_kinds)
+    if missing_ri:
+        print("  ⚠️  [GW 前提] 以下 &KIND 段缺少 RI 辅助基组 (BASIS_SET RI_AUX ...)："
+              + ", ".join(missing_ri))
+        print("       CP2K 官方 GW 输入 (tests/QS/regtest-gw，19/19) 每类元素都写了 "
+              "`BASIS_SET RI_AUX RI_DZVP-GTH`；RI-RPA/GW 依赖它，缺失会导致计算失败。")
+    if _looser_than(eps_scf_val, 1.0e-7) or _looser_than(eps_default_val, 1.0e-15):
+        print(f"  ⚠️  [GW 精度] 当前 EPS_SCF={eps_scf_val} / EPS_DEFAULT={eps_default_val} "
+              "比官方 GW 输入宽松（1.0E-7 / 1.0E-15）；GW 对特征值精度敏感，建议收紧。")
+    version = cp2k_version_hint(cwd)
+    if version and version >= (2026, 2):
+        print(f"  ⚠️  [版本] 嗅探到 CP2K {version[0]}.{version[1]}：该版本起 PDOS 已迁到 "
+              "&PRINT/&DOS/&PDOS 之下，而本工具生成的是 ≤2026.1 的 &PRINT/&PDOS 形式，请自行调整。")
+
     # 5. 黄金顺序模板重组
     final_lines = []
     final_lines.append("&GLOBAL\n")
@@ -175,30 +300,59 @@ def run_pdos_workflow(profile="cpu"):
     final_lines.append("    &SCF\n")
     final_lines.append("      MAX_SCF 500\n")
     final_lines.append(f"      EPS_SCF {eps_scf_val}\n")
-    final_lines.append("      &OT ON\n")
-    final_lines.append("        MINIMIZER DIIS\n")
-    final_lines.append("        PRECONDITIONER FULL_SINGLE_INVERSE\n")
-    final_lines.append("      &END OT\n")
+    final_lines.append("      SCF_GUESS ATOMIC\n")
+    if gw.get("added_mos"):
+        final_lines.append(f"      ADDED_MOS {gw['added_mos']}\n")
+    # ⚠️ 不强制 &OT：CP2K 官方 tests/QS/regtest-gw 下 19 份 GW 输入全部不指定
+    #    SCF 算法（只用 EPS_SCF/MAX_SCF/SCF_GUESS），此前强制 OT 与官方做法不一致。
     final_lines.append("    &END SCF\n\n")
     
     final_lines.append("    &XC\n")
     final_lines.append("      &XC_FUNCTIONAL PBE\n")
     final_lines.append("      &END XC_FUNCTIONAL\n")
     final_lines.append("      &WF_CORRELATION\n")
-    final_lines.append("        &RI_RPA\n")
-    final_lines.append("          QUADRATURE_POINTS 30\n")
-    final_lines.append("          &GW\n")
-    final_lines.append("            SELF_CONSISTENCY EVGW0\n")
+    # ⚠️ &RI_RPA 与 &GW 都是"段行 lone keyword"式开关，写成裸段等于没启用（手册核对）
+    final_lines.append("        &RI_RPA .TRUE.\n")
+    final_lines.append(f"          QUADRATURE_POINTS {gw['quadrature_points']}\n")
+    final_lines.append("          &GW .TRUE.\n")
+    final_lines.append(f"            SELF_CONSISTENCY {gw['self_consistency']}\n")
+    final_lines.append(f"            CORR_MOS_OCC {gw['corr_mos_occ']}\n")
+    final_lines.append(f"            CORR_MOS_VIRT {gw['corr_mos_virt']}\n")
+    if gw.get("ev_gw_iter"):
+        final_lines.append(f"            EV_GW_ITER {gw['ev_gw_iter']}\n")
     final_lines.append("          &END GW\n")
+    # &HF 的交换份额：官方 19/19 输入都显式写 FRACTION 1.0 + &SCREENING，缺了它
+    # 交换项份额取决于 CP2K 默认值，RPA/GW 的自能会与官方设置不一致。
+    final_lines.append("          &HF\n")
+    final_lines.append("            FRACTION 1.0000000\n")
+    final_lines.append("            &SCREENING\n")
+    final_lines.append("              EPS_SCHWARZ 1.0E-6\n")
+    final_lines.append("              SCREEN_ON_INITIAL_P FALSE\n")
+    final_lines.append("            &END SCREENING\n")
+    final_lines.append("          &END HF\n")
     final_lines.append("        &END RI_RPA\n")
+    # 平面波截断与过滤阈值属于 &WF_CORRELATION/&INTEGRALS/&WFC_GPW，不在 &GW 下（手册核对）
+    if gw.get("wfc_gpw_cutoff") or gw.get("wfc_gpw_eps_filter") or gw.get("wfc_gpw_rel_cutoff"):
+        final_lines.append("        &INTEGRALS\n")
+        final_lines.append("          &WFC_GPW\n")
+        if gw.get("wfc_gpw_cutoff"):
+            final_lines.append(f"            CUTOFF {gw['wfc_gpw_cutoff']}\n")
+        if gw.get("wfc_gpw_rel_cutoff"):
+            final_lines.append(f"            REL_CUTOFF {gw['wfc_gpw_rel_cutoff']}\n")
+        if gw.get("wfc_gpw_eps_filter"):
+            final_lines.append(f"            EPS_FILTER {gw['wfc_gpw_eps_filter']}\n")
+        final_lines.append("          &END WFC_GPW\n")
+        final_lines.append("        &END INTEGRALS\n")
     final_lines.append("      &END WF_CORRELATION\n")
     final_lines.append("    &END XC\n\n")
     
     final_lines.append("    &PRINT\n")
+    # 版本相关（手册逐版核对）：&PRINT/&PDOS 在 CP2K ≤ 2026.1 有效；
+    # 2026.2/trunk 起 PDOS 迁到 &PRINT/&DOS 之下。此处生成的是前者（关键词已逐条核实）。
     final_lines.append("      &PDOS\n")
-    final_lines.append("        APPEND F\n")
-    final_lines.append("        COMPONENTS T\n")
-    final_lines.append("        NLUMO 100\n")
+    final_lines.append(f"        APPEND {gw['pdos_append']}\n")
+    final_lines.append(f"        COMPONENTS {gw['pdos_components']}\n")
+    final_lines.append(f"        NLUMO {gw['pdos_nlumo']}\n")
     final_lines.append("      &END PDOS\n")
     final_lines.append("    &END PRINT\n")
     final_lines.append("  &END DFT\n")

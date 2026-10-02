@@ -4,6 +4,7 @@ P0-4 之后 geo 不再覆盖 POSCAR，如果这里不显式优先 POSCAR.relaxed
 DOS 会在未松弛的原始晶胞上计算（静默算错）。
 """
 
+import functools
 import os
 import unittest
 
@@ -23,6 +24,9 @@ from helpers import (
 )
 
 import esc
+
+#: 本文件只关心结构底相选择与产物拼接，GW 参数走非交互默认值（面板本身见 test_esc_gw.py）
+RUN_DOS = functools.partial(esc.run_pdos_workflow, gw_settings={})
 
 
 def _writer(cmd, stream, cwd):
@@ -49,7 +53,7 @@ class DosStructureSelectionTests(unittest.TestCase):
             before = read("POSCAR")
 
             with fake_multiwfn(_writer):
-                _, output = run_silently(esc.run_pdos_workflow)
+                _, output = run_silently(RUN_DOS)
 
             self.assertIn("POSCAR.relaxed", output)
             atoms = ase_read("dos/POSCAR")
@@ -64,7 +68,7 @@ class DosStructureSelectionTests(unittest.TestCase):
             write_poscar("CONTCAR", cell=7.0)
 
             with fake_multiwfn(_writer):
-                run_silently(esc.run_pdos_workflow)
+                run_silently(RUN_DOS)
 
             atoms = ase_read("dos/POSCAR")
             self.assertAlmostEqual(atoms.cell.array[0][0], 7.0, places=6)
@@ -73,7 +77,7 @@ class DosStructureSelectionTests(unittest.TestCase):
         with workdir("dos-missing"):
             self._base_fixture()
             with self.assertRaises(SystemExit) as ctx:
-                run_silently(esc.run_pdos_workflow)
+                run_silently(RUN_DOS)
 
             self.assertEqual(ctx.exception.code, 1)
 
@@ -90,7 +94,7 @@ class DosStructureSelectionTests(unittest.TestCase):
             write_poscar("POSCAR", cell=6.0)
 
             with fake_multiwfn(_writer):
-                run_silently(esc.run_pdos_workflow)
+                run_silently(RUN_DOS)
 
             text = read("dos/dos.inp")
             # 骨架

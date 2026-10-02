@@ -103,9 +103,12 @@ python tests/_demo_fix_evidence.py
 | `spec.py` | 非交互任务规格：`workflow` + `options` + `answers`；参数用真实函数签名校验，回答不足时报出具体提问。CLI：`spec <file.json>` / `spec --template <workflow>`（YAML 需 PyYAML） |
 | `aimd/utils.py` | 初速度语义修正（**手册核对后才动手**）：`&VELOCITY` 属于 `FORCE_EVAL/SUBSYS`（显式速度数据、无温度关键字），母版继承来的显式初速度默认**丢弃**，改由 `&MD TEMPERATURE` 重新随机生成；需要时可显式保留。另可写 `&GLOBAL/SEED` 让随机初速度可复现 |
 | `aimd/utils.py` | 定压系综判定修正：`NPT_I/NPT_F/NPT_IA/NPE_F/NPE_I` 都给 `&BAROSTAT`；`NPE_*`（恒压不控温）不再被塞进 `&THERMOSTAT`。`&BAROSTAT` 不写 `TYPE`（该段没有此关键字） |
+| `esc.py` | GW/PDOS 参数面板（自洽层级 / 修正轨道数 / 频率积分点数 / PDOS 展开），并修正三处与官方做法不一致的地方，见下 |
+| CP2K 关键字事实备忘（GW，核对过手册 + 官方 19 份 GW 回归输入） | ① `&RI_RPA` 与 `&GW` 是**段行 lone keyword** 开关（默认 F），裸段等于**没启用**，必须 `&RI_RPA .TRUE.` / `&GW .TRUE.`；② `SELF_CONSISTENCY` 只有 `G0W0`/`evGW0`/`evGW`；③ `QUADRATURE_POINTS` 在 `&RI_RPA`，`CORR_MOS_OCC/VIRT`、`EV_GW_ITER` 在 `&GW`，`CUTOFF/REL_CUTOFF/EPS_FILTER` 在 `&WF_CORRELATION/&INTEGRALS/&WFC_GPW`；④ 官方输入都写 `&RI_RPA/&HF FRACTION 1.0` + `&SCREENING`；⑤ 官方输入**都不指定** SCF 算法（不写 `&OT`/`&DIAGONALIZATION`），也**都不写** `ADDED_MOS`（这点仍是未解之谜，已做成可选旋钮）；⑥ 每类元素都要 `BASIS_SET RI_AUX RI_DZVP-GTH`，缺了 RI-RPA/GW 会失败；⑦ 官方 EPS_SCF 1.0E-7 / EPS_DEFAULT 1.0E-15，比默认收紧 |
+| `&PRINT/&PDOS` 版本差异 | ≤ **2026.1**：`&PRINT/&PDOS` 是直接子段（关键词 APPEND/COMPONENTS/NLUMO 已逐条核实，本工具生成的就是这种）；**2026.2/trunk 起**：PDOS 迁到 `&PRINT/&DOS/&PDOS` 之下。工具会从提交脚本里嗅探 `cp2k-YYYY.N` 并在 2026.2+ 时提示需自行调整 |
 
 新增测试：`test_phase6_features.py`、`test_restart_projects.py`、`test_spec.py`、
-`test_aimd_velocity.py`。
+`test_aimd_velocity.py`、`test_esc_gw.py`。
 
 尚未做的 Phase 6 候选：`dos` 的 GW 参数面板、
 SCF 失败自动降级（需提交脚本层面的重试包装）。

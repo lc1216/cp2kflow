@@ -15,7 +15,7 @@ def print_help_menu():
     print("   - python cp2kflow.py geo              : 固定单胞高精度优化校准 (1对1精准缝合置换母版高级电子步与高精 SCF/混合网格参数)")
     print("")
     print("【⚛️ ESC 模块 - 高阶电子结构计算】")
-    print("   - python cp2kflow.py dos                  : 超胞纯 Gamma 点高级 evGW0 态密度与准粒子能隙计算初始化 (Multiwfn 自动托管建档与 UZH 基组缝合)")
+    print("   - python cp2kflow.py dos [--profile cpu|gpu] : 超胞纯 Gamma 点 GW-DOS 初始化 (Multiwfn 托管建档 + UZH 基组缝合 + GW/PDOS 参数面板)")
     print("")
     print("【🧭 NEB 模块 - 过渡态橡皮筋能带寻径】")
     print("   - python cp2kflow.py neb [文件夹]         : 一体化全自动流水线 (端点建模优化自动递交 -> 进程守护监控 -> 收敛后自动插值并提交 NEB)")
