@@ -1,0 +1,44 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # 3.9 覆盖较老的集群环境，3.12 覆盖较新环境
+        python-version: ["3.9", "3.12"]
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: 安装（含依赖与 pytest）
+        run: |
+          python -m pip install --upgrade pip
+          pip install -e . pytest
+
+      - name: 语法自查
+        run: python -m compileall -q .
+
+      - name: pytest 全量
+        run: pytest -q
+
+      - name: 零依赖 unittest runner
+        run: python tests/run_tests.py
+
+      # 说明：生成出来的 Slurm 脚本会在这里做真实 `bash -n` 语法检查
+      # （test_slurmgen.py 里 find_bash 找得到 bash 就执行），
+      # 这正是本地 Windows 沙箱无法覆盖的部分。
+      - name: 帮助菜单与 CLI 冒烟
+        run: |
+          python cp2kflow.py help > /dev/null
+          python cp2kflow.py spec --template cell > /dev/null
+          python cp2kflow.py slurm --print --profile gpu > /dev/null

@@ -198,3 +198,11 @@ cmake --build build -j 16
 ./build/bin/cp2k.psmp --version
 
 ```
+
+## 文档
+
+- 索引：[docs/README.md](docs/README.md)
+- 目录结构与模块职责：[docs/architecture.md](docs/architecture.md)
+- 命令总览：[docs/cli.md](docs/cli.md) ｜ 帮助快照：[docs/cli-help.txt](docs/cli-help.txt)
+- 测试与 CP2K 关键字事实备忘：[docs/testing.md](docs/testing.md)
+

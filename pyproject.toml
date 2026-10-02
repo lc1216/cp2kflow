@@ -1,7 +1,11 @@
 # CP2KFLOW —— CP2K 计算流程自动化 CLI
 #
-# 说明：本文件当前只用于声明依赖与测试配置（Phase 0）。
-# 正式的包构建 / console_scripts 入口留到 Phase 7（届时补 [build-system]）。
+# 安装（可选）：pip install -e .  之后可直接用 `cp2kflow <命令>`
+# 不安装也能跑：python cp2kflow.py <命令>
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
 
 [project]
 name = "cp2kflow"
@@ -13,6 +17,14 @@ dependencies = [
     "scipy>=1.10",
     "ase>=3.22,<4",
 ]
+
+[project.scripts]
+cp2kflow = "cp2kflow:main"
+
+[tool.setuptools]
+# 根目录只留这三个入口文件，实现全部收在 core/ 与 flows/ 两个包里
+py-modules = ["cp2kflow", "ui", "clihelp"]
+packages = ["core", "flows", "flows.opt", "flows.aimd", "flows.neb"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

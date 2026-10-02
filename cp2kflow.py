@@ -4,7 +4,8 @@ import sys
 # 确保脚本根目录加入 Python 搜索路径
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from help_menu import print_help_menu
+from clihelp import print_help_menu
+import ui
 
 
 def _overrides(args):
@@ -202,11 +203,7 @@ def _dispatch(args):
         print(f"  ➔ 已升级 : 级别 {applied['level']}（{applied['label']}）| EPS_SCF={applied['eps_scf']}")
         if applied["backup"]:
             print(f"  ➔ 原输入已备份: {os.path.basename(applied['backup'])}")
-        if flags["submit"]:
-            job_id = slurm.submit(target_dir)
-            print(f"  ➔ 已重新提交: Job ID {job_id}")
-        else:
-            print(f"  ➔ 重新提交: cd {target_dir} && sbatch {slurm.DEFAULT_SCRIPT}")
+        ui.submit_task(target_dir, submit=True if flags["submit"] else None)
 
     elif cmd_arg == 'spec':
         from core import spec as spec_module

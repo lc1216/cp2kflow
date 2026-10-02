@@ -1,0 +1,85 @@
+﻿*****************************************************************************************************************************************
+  ██████╗ ██████╗ ██████╗ ██╗  ██╗███████╗██╗      ██████╗ ██╗    ██╗      v.2026.06.23
+ ██╔════╝ ██╔══██╗╚════██╗██║ ██╔╝██╔════╝██║     ██╔═══██╗██║    ██║      Copyright (c) 2026 University of
+ ██║      ██████╔╝ █████╔╝█████╔╝ █████╗  ██║     ██║   ██║██║ █╗ ██║      CP2KFLOW Developer Team
+ ██║      ██╔═══╝ ██╔═══╝ ██╔═██╗ ██╔══╝  ██║     ██║   ██║██║███╗██║
+ ╚██████╗ ██║     ███████╗██║  ██╗██║     ███████╗╚██████╔╝╚███╔███╔╝      Copyright (c) 2026
+  ╚═════╝ ╚═╝     ╚══════╝╚═╝  ╚═╝╚═╝     ╚══════╝  ╚════╝  ╚══╝╚══╝
+*****************************************************************************************************************************************
+使用主入口命令: python cp2kflow.py <提示词/命令> [可选参数]
+
+【⚙️ OPT 模块 - 结构几何弛豫优化】
+   - python cp2kflow.py cell                 : 全胞变胞晶格优化初始化 (自适应 UKS 自旋极化、过渡金属 Hubbard U 矩阵绑定与 MULTIPLICITY 锁死)
+   - python cp2kflow.py geo              : 固定单胞高精度优化校准 (1对1精准缝合置换母版高级电子步与高精 SCF/混合网格参数)
+
+【⚛️ ESC 模块 - 高阶电子结构计算】
+   - python cp2kflow.py dos [--profile cpu|gpu] : 超胞纯 Gamma 点 GW-DOS 初始化 (Multiwfn 托管建档 + UZH 基组缝合 + GW/PDOS 参数面板)
+
+【🧭 NEB 模块 - 过渡态橡皮筋能带寻径】
+   - python cp2kflow.py neb [文件夹]         : 一体化全自动流水线 (端点建模优化自动递交 -> 进程守护监控 -> 收敛后自动插值并提交 NEB)
+   - python cp2kflow.py neb3 [帧数序号]       : 能带时空拦截与接力重启 (自动提取指定步全部镜像，接力续跑)
+
+【🔬 AIMD 模块 - 高阶动力学反应模拟】
+    [前置依赖说明]: 运行以下动力学命令前，须确保已完成结构优化 (生成 geo_opt.inp 并计算完成)，
+                   AIMD 模块将自动寻找并读取优化收敛后的结构文件 (geo_opt-1.restart)。
+    - python cp2kflow.py aimd_single [文件夹] : 单点缺陷动力学特异化造样 (支持定点/随机空位剔除，注入 ASPC 外推机制、CSVR 控温与 Slurm 自动递交)
+    - python cp2kflow.py aimd_grad   [文件夹] : 梯度累计扣取批量 AIMD (支持 0/1 奇偶模式、阶梯步长累计裁剪、随机种子死锁与 eV 门禁)
+
+【🔄 RESTART 模块 - 原地断点接力大闸】
+   - python cp2kflow.py restart              : 原地独立接力续跑控制 (自适应捞取最新 *.restart 断点树，自动备份历史主日志为 .out.bak，一键衍生 cp2k_restart.sh 并生成手动递交引导)
+   - python cp2kflow.py restart pos          : 位置轨迹时空重叠清洗 (自动扫描当前目录下所有包含 'pos' 的 *.xyz 位置轨迹，精准剔除因续跑导致的重复步 i 冗余帧并独立导出为 *-restart.xyz)
+   - python cp2kflow.py restart frc          : 受力轨迹时空重叠清洗 (自动扫描当前目录下所有包含 'frc' 的 *.xyz 受力轨迹，精准剔除因续跑导致的重复步 i 冗余帧并独立导出为 *-restart.xyz)
+   - python cp2kflow.py restart cell         : 晶胞轨迹时空重叠清洗 (自动扫描当前目录下所有 *.cell 晶胞参数文件，精准剔除第一列 Step 回溯行并独立导出为 *-restart.cell)
+   - python cp2kflow.py restart ener         : 能量轨迹时空重叠清洗 (自动扫描当前目录下所有 *.ener 能量热力学文件，精准剔除第一列 Step Nr. 回溯行并独立导出为 *-restart.ener)
+   - python cp2kflow.py restart out          : 输出日志时空无缝缝合 (自动比对非纯数字主日志与 .bak 备份，基于重叠 Step number 强行切片并无缝拼接为 *-restart.out)
+   - python cp2kflow.py restart md           : AIMD 全能管家一体化排查 : 一键静默扫描上述 pos, frc, cell, ener, out 满足的所有重叠条件，自动完成全套数据矩阵清洗缝合
+
+【♻️  CONVERT 模块 - 逆向格式转换大闸】
+   - python cp2kflow.py convert pdb          : 💡 PDB轨迹逆向提取 CONTCAR : 自动检索含 'pos' 的 *.pdb 变胞优化位置轨迹，强行提取最后一帧并独立安全导出为标准 VASP 格式的 CONTCAR 文件
+   - python cp2kflow.py convert pdb_xyz      : 💡 PDB轨迹级联分解为 CELL & XYZ : 自动提取包含非正交点阵矢量的完整晶胞变胞信息与时空原子位置轨迹
+
+【📊 CONV 模块 - 多维数据矩阵监控中心】
+   - python cp2kflow.py conv                 : 基础弛豫收敛监控大表 (受力/位移格栅 + CELL_OPT 内压收敛列)
+   - python cp2kflow.py conv neb_energy [步数] : 能带能量监控中心 (ASE 平滑拟合势垒/ΔE/TS 定位 + 拓扑审计, 导出 neb_energy.json)
+   - python cp2kflow.py conv neb_force       : 能带力学受力门禁监控 (跨步提取展现整态能带四大核心力学与位移受力达标收敛状态)
+   - python cp2kflow.py conv neb_traj [帧数] : 迁移路径时空叠加阴影图 (自适应过滤邻近局域弹性让步, 迁移离子全时空叠加导出平衡态 POSCAR)
+
+【🌐 全局物理量覆盖开关 (可附加在 cell / neb / aimd_single / aimd_grad 之后)】
+   --spin / --no-spin                       : 强制开启/关闭自旋极化 UKS (省略即交互询问, 优先继承母版)
+   --charge N                               : 强制指定净电荷 CHARGE (默认继承母版)
+   --mult N                                 : 强制指定初始自旋多重度 MULTIPLICITY
+   (环境变量 CP2KFLOW_DEBUG=1 打印完整异常堆栈; geo 会将松弛结构写入 POSCAR.relaxed)
+
+【🚀 提交与编排开关 (neb / aimd_single / aimd_grad / restart / dos)】
+   --profile cpu|gpu                         : 用哪个提交脚本配方 (默认 cpu；内置，无需外源 .sh 母版)
+   --dry-run                                 : 只生成输入文件与提交脚本，回显将执行的 sbatch 命令，不真正提交
+   --no-wait                                 : 提交端点后立即返回 (配合 --skip-endpoints 事后接力)
+   --skip-endpoints                          : 跳过端点建档/提交/等待，直接用既有 IS/FS 收敛轨迹插值
+   --submit / --max-parallel N                : aimd_grad 批量提交 (N 为每波并行上限，队列友好)
+   --ci-neb / --no-ci-neb [--ci-steps N]      : neb 启用爬坡像 CI-NEB (&CI_NEB, 默认先做 5 步 IT-NEB)
+
+【🔁 SCF 自动降级 (scf)】
+   - python cp2kflow.py scf [目录] [--level N] [--dry-run] [--submit]
+     读日志诊断 SCF 不收敛 → 按阶梯升级 &SCF 策略（原输入时间戳留档）→ 打印/执行重投命令
+
+【📋 SPEC 模块 - 非交互任务规格 (脚本/CI 可驱动)】
+   - python cp2kflow.py spec <规格.json>      : 按规格文件跑完整工作流，不再逐条提问
+   - python cp2kflow.py spec --template neb  : 生成骨架 (含可传参数与提问顺序说明)
+   (规格文件也可用 .yaml，需要环境里有 PyYAML；否则请用 JSON)
+
+【🖥 SLURM 模块 - 提交脚本生成器 (不再依赖外源 .sh)】
+   - python cp2kflow.py slurm [目录]          : 用内置 profile 生成 cp2k_slurm.sh (已有脚本自动时间戳备份)
+   - python cp2kflow.py slurm --profile gpu   : 生成 GPU 异构版脚本 (gres/switch_mpi/LDFLAGS 已内置)
+   - python cp2kflow.py slurm --input aimd.inp --output aimd.out --job-name my_job
+   - python cp2kflow.py slurm --print         : 只打印脚本内容，不落盘
+   (profile 可用环境变量 CP2KFLOW_SLURM_PROFILES=<json> 覆盖/新增)
+
+【⚙️  环境变量 (可选)】
+   CP2KFLOW_DATA_DIR / CP2K_DATA_DIR : CP2K data 目录 (基组/势文件, 默认自动探测)
+   CP2KFLOW_MULTIWFN  : Multiwfn 可执行名或绝对路径 (默认 Multiwfn)
+   CP2KFLOW_WALLTIME  : Slurm 默认墙钟时间 (默认 120:00:00)
+   CP2KFLOW_TM_TABLE  : 覆盖过渡金属 MAG/U 默认值的 JSON 文件
+
+【帮助系统】
+   - python cp2kflow.py help / -h            : 唤醒此说明菜单
+*****************************************************************************************************************************************
