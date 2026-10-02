@@ -1,7 +1,6 @@
 import os
 import sys
 import random
-import subprocess
 
 import config
 import slurm
@@ -9,7 +8,7 @@ from common import (ase_read, parse_last_frame, find_structure_file, load_inheri
                     compute_charge_multiplicity, print_charge_spin_report, write_job_params)
 from aimd.utils import rebuild_inp_for_aimd
 
-def run_aimd2_workflow(target_dir="md", spin=None, charge=None, mult=None):
+def run_aimd2_workflow(target_dir="md", spin=None, charge=None, mult=None, dry_run=False):
     print("\n==================================================")
     print(f"    工作流 7-2 (aimd2): 浓度矩阵格栅增量增量式批量 AIMD 建档开荒 -> [主目录: {target_dir}]    ")
     print("==================================================")
@@ -164,17 +163,7 @@ def run_aimd2_workflow(target_dir="md", spin=None, charge=None, mult=None):
     with open(os.path.join(target_dir, "deleted_atoms.txt"), 'w', encoding='utf-8') as f_log: f_log.writelines(txt_log_lines)
     print("\n" + "="*70 + f"\n🎉 【AIMD2 浓度级联控制集群并轨成功】\n -> 增量批量工作区已锁定主轴路径 : {os.path.abspath(target_dir)}\n -> 完美级联删除对账单明细已安全导出归档 : {os.path.abspath(os.path.join(target_dir, 'deleted_atoms.txt'))}\n" + "="*70)
 
-    # 无需询问，直接遍历全部子目录批量提交
+    # 遍历全部子目录批量提交（--dry-run 只回显命令）
     print(f"\n🚀 开始全自动批量提交 {len(generated_sub_dirs)} 个任务队列:")
-    for s_dir in generated_sub_dirs:
-        sh_path = os.path.join(s_dir, "cp2k_slurm.sh")
-        folder_tag = os.path.basename(s_dir)
-        if os.path.exists(sh_path):
-            res = subprocess.run(["sbatch", "cp2k_slurm.sh"], cwd=s_dir, capture_output=True, text=True)
-            if res.returncode == 0:
-                print(f"  -> [{folder_tag}]: 提交成功 ({res.stdout.strip()})")
-            else:
-                print(f"  -> [{folder_tag}]: 提交失败 ({res.stderr.strip()})")
-        else:
-            print(f"  -> [{folder_tag}]: 未找到 cp2k_slurm.sh，已跳过")
+    slurm.submit_many(generated_sub_dirs, dry_run=dry_run)
     print("\n🎉 批量提交调度完成！可通过 `squeue -u $USER` 查看任务。")

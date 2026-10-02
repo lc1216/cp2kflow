@@ -13,9 +13,52 @@ def _overrides(args):
     return cli_overrides(args)
 
 
+#: 需要跟一个数值的开关，避免其数值被当成位置参数（目录名/帧号）
+VALUE_FLAGS = {"--charge", "--mult", "--max-parallel", "--poll"}
+
+
 def _positionals(args):
-    """过滤全局开关，避免 --no-spin 之类被当成目录名/子命令吞掉。"""
-    return [a for a in args[1:] if not a.startswith("--")]
+    """过滤全局开关与其数值，避免 --no-spin / --max-parallel 4 被当成目录名吞掉。"""
+    out = []
+    i = 1
+    while i < len(args):
+        token = args[i]
+        if token.startswith("--"):
+            if token in VALUE_FLAGS:
+                i += 2          # 连它的数值一起跳过
+                continue
+            i += 1
+            continue
+        out.append(token)
+        i += 1
+    return out
+
+
+def _run_flags(args):
+    """解析提交/编排类开关（与物理量开关分开，这些不需要 ASE）。"""
+    flags = {"dry_run": False, "no_wait": False, "skip_endpoints": False,
+             "submit": False, "max_parallel": 0}
+    i = 1
+    while i < len(args):
+        token = args[i]
+        if token == "--dry-run":
+            flags["dry_run"] = True
+        elif token == "--no-wait":
+            flags["no_wait"] = True
+        elif token == "--skip-endpoints":
+            flags["skip_endpoints"] = True
+        elif token == "--submit":
+            flags["submit"] = True
+        elif token == "--max-parallel" or token.startswith("--max-parallel="):
+            raw = args[i + 1] if token == "--max-parallel" and i + 1 < len(args) else token.split("=", 1)[-1]
+            try:
+                flags["max_parallel"] = int(raw)
+            except (TypeError, ValueError):
+                raise ValueError(f"--max-parallel 需要一个整数，收到 {raw!r}")
+            if token == "--max-parallel":
+                i += 1
+        i += 1
+    return flags
 
 
 def _dispatch(args):
@@ -30,6 +73,7 @@ def _dispatch(args):
 
     cmd_arg = args[0].lower()
     positionals = _positionals(args)
+    flags = _run_flags(args)
 
     if cmd_arg == 'cell':
         from opt import run_cell_opt_workflow
@@ -45,7 +89,9 @@ def _dispatch(args):
 
     elif cmd_arg == 'neb':
         from neb import run_neb_workflow
-        run_neb_workflow(positionals[0] if positionals else "neb", **_overrides(args))
+        run_neb_workflow(positionals[0] if positionals else "neb",
+                         dry_run=flags["dry_run"], no_wait=flags["no_wait"],
+                         skip_endpoints=flags["skip_endpoints"], **_overrides(args))
 
     elif cmd_arg == 'neb3':
         from neb import run_neb3_workflow
@@ -53,11 +99,14 @@ def _dispatch(args):
 
     elif cmd_arg == 'aimd_single':
         from aimd import run_aimd_single_workflow
-        run_aimd_single_workflow(positionals[0] if positionals else "md", **_overrides(args))
+        run_aimd_single_workflow(positionals[0] if positionals else "md",
+                                 dry_run=flags["dry_run"], **_overrides(args))
 
     elif cmd_arg == 'aimd_grad':
         from aimd import run_aimd_grad_workflow
-        run_aimd_grad_workflow(positionals[0] if positionals else "gradient_md", **_overrides(args))
+        run_aimd_grad_workflow(positionals[0] if positionals else "gradient_md",
+                               submit=flags["submit"], max_parallel=flags["max_parallel"],
+                               dry_run=flags["dry_run"], **_overrides(args))
 
     elif cmd_arg == 'restart':
         import restart

@@ -43,6 +43,8 @@ python tests/_demo_fix_evidence.py
 - `test_cli_entrypoint.py`：真实 `python cp2kflow.py <cmd>` 子进程——退出码、任意工作目录下可用、缺 POSCAR 时的干净失败
 - `test_dependencies.py`：屏蔽 ASE 后的依赖边界——`help`/`restart`/`convert` 仍可用，`cell` 报错干净（不吐堆栈）
 - `test_slurm.py`：提交脚本改写（有/无引号、长选项 `--time=`/`--job-name=`、缺行补插、缩进保留、无关行不动、墙钟规范化）
+- `test_slurm_jobs.py`：作业层——提交解析 Job ID、`squeue`→`sacct` 状态回退、连续 UNKNOWN 的宽限、
+  超时、失败作业清单、`--max-parallel` 分波、dry-run 不提交
 - `test_config.py`：CP2K data 目录探测优先级、UZH/GTH 基组解析、TM 表 JSON 覆盖、POTENTIAL 价电子补全
 - `test_restart.py`：`cp2k_restart.sh` 的 INPUT_FILE / OUTPUT_FILE 改写、最新断点选择、Slurm 日志不被误当主日志
 - `test_cell_opt.py`：`POTENTIAL`/`BASIS_SET` 后缀不被重复追加、`RUN_TYPE` 强制、磁性/Hubbard 注入、陈旧产物的备份与失败退出、电荷/自旋裁决与开关
@@ -60,13 +62,29 @@ python tests/_demo_fix_evidence.py
 | 模块 | 职责 | 依赖 |
 |---|---|---|
 | `config.py` | CP2K data 目录探测、基组/势解析、TM 的 MAG/U 表、Multiwfn 命令、默认墙钟 | 标准库 |
-| `slurm.py` | 提交脚本改写的**唯一**实现（`rewrite_slurm_script` / `write_slurm_script` / `normalize_walltime`） | 标准库 |
+| `slurm.py` | 提交脚本改写的**唯一**实现 + 作业层（`submit` / `job_state` / `wait_for` / `submit_many`） | 标准库 |
 | `fsutil.py` | 安全归档、文件选择、结构兜底优先级、job 参数落盘 | 标准库 |
 | `common.py` | ASE 依赖 + 电荷/自旋裁决 + CP2K 输入解析 | numpy/scipy/ase |
 | `cp2kflow.py` | 命令路由，**惰性导入**各工作流（`help`/`restart`/`convert` 不需要 ASE） | 标准库 |
 
 新增环境变量（都可选）：`CP2KFLOW_DATA_DIR`、`CP2KFLOW_MULTIWFN`、`CP2KFLOW_WALLTIME`、
 `CP2KFLOW_TM_TABLE`、`CP2KFLOW_DEBUG`。
+
+## 提交与编排（Phase 4）
+
+| 开关 | 作用 |
+|---|---|
+| `--dry-run` | 只生成输入/脚本，回显将执行的 sbatch 命令，不提交 |
+| `--no-wait` | `neb` 提交端点后立即返回，并打印接力命令 |
+| `--skip-endpoints` | `neb` 跳过端点建档/提交/等待，直接用既有 IS/FS 收敛轨迹插值 |
+| `--submit` / `--max-parallel N` | `aimd_grad` 批量提交；N>0 时分波提交（队列友好） |
+
+等待语义（`slurm.wait_for`，替换了原先 neb 的守护循环）：
+
+1. 状态取自 `squeue -h -j ID -o %T`，不在队列时用 `sacct` 复核；
+2. **连续 `grace_cycles` 次既不在队列也无 sacct 记录**才判定结束——避免"刚提交、Slurm 尚未登记"被误判为已完成；
+3. `timeout` 默认 None（排队拥堵属正常），超时返回 `timed_out=True` 而不是死循环；
+4. 结束状态不是 `COMPLETED` 的作业会被列出并用 `sacct` 打印 `State/ExitCode/Elapsed`。
 
 ## 电荷/自旋的唯一裁决点
 

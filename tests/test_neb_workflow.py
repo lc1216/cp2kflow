@@ -28,6 +28,7 @@ from helpers import (
 )
 
 from neb import neb
+import slurm
 
 GEO_OPT_TEMPLATE = """&GLOBAL
   PROJECT cp2k
@@ -119,15 +120,14 @@ class NebWorkflowTests(unittest.TestCase):
         write(os.path.join("neb", "IS", "cp2k-pos-1.xyz"), IS_XYZ)
         write(os.path.join("neb", "FS", "cp2k-pos-1.xyz"), FS_XYZ)
 
-    def _run(self):
+    def _run(self, *, job_state="COMPLETED", **kwargs):
         def writer(cmd, stream, cwd):
             write_multiwfn_output(stream, MULTIWFN_NEB_TEMPLATE)
 
         with fake_multiwfn(writer), patched_inputs(NEB_ANSWERS), \
-             mock.patch.object(neb, "submit_slurm_job", return_value="12345"), \
-             mock.patch.object(neb, "is_job_running", return_value=False), \
+             mock.patch.object(slurm, "job_state", return_value=job_state), \
              mock.patch.object(neb, "check_opt_convergence", return_value=True):
-            _, output = run_silently(neb.run_neb_workflow, "neb")
+            _, output = run_silently(neb.run_neb_workflow, "neb", **kwargs)
         return output
 
     def test_endpoint_spin_follows_remaining_magnetization(self):
@@ -174,14 +174,78 @@ class NebWorkflowTests(unittest.TestCase):
             submitted = []
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
-                 mock.patch.object(neb, "submit_slurm_job",
-                                   side_effect=lambda d, **kw: submitted.append(os.path.basename(d)) or "12345"), \
-                 mock.patch.object(neb, "is_job_running", return_value=False), \
+                 mock.patch.object(slurm, "submit",
+                                   side_effect=lambda d, **kw: submitted.append(d) or "12345"), \
+                 mock.patch.object(slurm, "job_state", return_value="COMPLETED"), \
                  mock.patch.object(neb, "check_opt_convergence", return_value=True):
                 run_silently(neb.run_neb_workflow, "neb")
 
-            self.assertEqual(submitted[:2], ["IS", "FS"])
-            self.assertTrue(submitted[-1].endswith("path") or submitted[-1] == "path")
+            names = [os.path.basename(d) for d in submitted]
+            self.assertEqual(names[:2], ["IS", "FS"])
+            self.assertEqual(names[-1], "path")
+
+    def test_failed_endpoint_job_is_reported(self):
+        with workdir("neb-failed"):
+            self._prepare()
+            with mock.patch.object(slurm, "job_report", return_value="Job 12345: FAILED"), \
+                 mock.patch.object(slurm, "job_state", return_value="FAILED"):
+                output = self._run(job_state="FAILED")
+
+            self.assertIn("端点作业异常结束", output)
+            self.assertIn("FAILED", output)
+
+    def test_dry_run_generates_inputs_without_submitting(self):
+        with workdir("neb-dry"):
+            self._prepare()
+
+            submitted = []
+            with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
+                 patched_inputs(NEB_ANSWERS), \
+                 mock.patch.object(slurm, "submit",
+                                   side_effect=lambda d, **kw: submitted.append((d, kw.get("dry_run")))):
+                output = run_silently(neb.run_neb_workflow, "neb", dry_run=True)[1]
+
+            self.assertTrue(submitted, "dry-run 也必须走一遍提交调用（只是不真提交）")
+            self.assertTrue(all(is_dry for _, is_dry in submitted))
+            self.assertIn("[dry-run]", output)
+            self.assertIn("未真正提交作业", output)
+            self.assertTrue(os.path.exists(os.path.join("neb", "IS", "geo_opt.inp")))
+            self.assertFalse(os.path.exists(os.path.join("neb", "path", "neb.inp")),
+                             "dry-run 应在端点阶段就返回，不进入插值")
+
+    def test_no_wait_returns_after_submission_with_resume_hint(self):
+        with workdir("neb-nowait"):
+            self._prepare()
+
+            with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
+                 patched_inputs(NEB_ANSWERS), \
+                 mock.patch.object(slurm, "job_state", side_effect=AssertionError("不应进入等待")):
+                output = run_silently(neb.run_neb_workflow, "neb", no_wait=True)[1]
+
+            self.assertIn("--no-wait", output)
+            self.assertIn("--skip-endpoints", output)
+            self.assertFalse(os.path.exists(os.path.join("neb", "path", "neb.inp")))
+
+    def test_skip_endpoints_goes_straight_to_interpolation(self):
+        with workdir("neb-skip"):
+            self._prepare()
+            # 先造出"上一轮已经跑过"的端点输入
+            for role, xyz in (("IS", IS_XYZ), ("FS", FS_XYZ)):
+                write(os.path.join("neb", role, "geo_opt.inp"), GEO_OPT_TEMPLATE)
+                write(os.path.join("neb", role, "cp2k-pos-1.xyz"), xyz)
+
+            submitted = []
+            with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
+                 patched_inputs(NEB_ANSWERS), \
+                 mock.patch.object(slurm, "submit",
+                                   side_effect=lambda d, **kw: submitted.append(d) or "12345"), \
+                 mock.patch.object(neb, "check_opt_convergence", return_value=True):
+                output = run_silently(neb.run_neb_workflow, "neb", skip_endpoints=True)[1]
+
+            self.assertEqual([os.path.basename(d) for d in submitted], ["path"],
+                             "跳过端点后只应提交最终 NEB 作业")
+            self.assertIn("--skip-endpoints", output)
+            self.assertTrue(os.path.exists(os.path.join("neb", "path", "neb.inp")))
 
 
 if __name__ == "__main__":

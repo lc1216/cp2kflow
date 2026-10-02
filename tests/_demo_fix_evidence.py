@@ -151,6 +151,41 @@ def demo_phase3_config_slurm():
     print()
 
 
+def demo_phase4_job_layer():
+    """Phase 4 证据：dry-run 预览 + 作业状态推进（不需要真实集群）。"""
+    print("=" * 78)
+    print("[Phase4] Slurm 作业层：批量提交预览 + 状态推进 + 失败诊断")
+    print("=" * 78)
+    import slurm
+
+    with workdir("demo-slurm"):
+        for name in ("grad_00", "grad_01", "grad_02"):
+            write(os.path.join(name, "cp2k_slurm.sh"), SLURM_TEMPLATE)
+        print("   --dry-run 批量提交预览（不会真的提交）:")
+        slurm.submit_many(["grad_00", "grad_01", "grad_02"], dry_run=True)
+
+    # 用脚本化的状态序列模拟两个作业：一个跑完，一个失败
+    scripted = {"111": ["PENDING", "PENDING", "RUNNING", "COMPLETED"],
+                "222": ["PENDING", "RUNNING", "FAILED"]}
+
+    def fake_state(job_id):
+        states = scripted.get(str(job_id)) or ["COMPLETED"]
+        return states.pop(0) if len(states) > 1 else states[0]
+
+    original_state = slurm.job_state
+    slurm.job_state = fake_state
+    try:
+        print("\n   状态推进（t=0 起，sleep 被替换为立即返回）:")
+        result = slurm.wait_for(
+            ["111", "222"], poll_seconds=0, grace_cycles=2, sleep=lambda _s: None,
+            on_tick=lambda states, elapsed: print(f"     t={elapsed:.0f}s  {states}"))
+        print(f"   -> 结束状态 : {result.states}")
+        print(f"   -> 失败作业 : {[slurm.job_report(j) for j in result.failed]}")
+    finally:
+        slurm.job_state = original_state
+    print()
+
+
 if __name__ == "__main__":
     demo_restart()
     demo_cell_opt()
@@ -158,3 +193,4 @@ if __name__ == "__main__":
     demo_aimd_missing_motion()
     demo_charge_spin()
     demo_phase3_config_slurm()
+    demo_phase4_job_layer()

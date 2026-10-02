@@ -8,7 +8,8 @@ from common import (ase_read, parse_last_frame, find_structure_file, load_inheri
                     compute_charge_multiplicity, print_charge_spin_report, write_job_params)
 from aimd.utils import rebuild_inp_for_aimd
 
-def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mult=None):
+def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mult=None,
+                           submit=False, max_parallel=0, dry_run=False):
     print("\n" + "=" * 68)
     print(f"    工作流 (aimd_grad): 梯度累计扣取原子 AIMD 全自动建档 -> [{target_dir}]")
     print("=" * 68)
@@ -260,11 +261,31 @@ def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mul
         f_rec.writelines(summary_log)
 
     print("\n" + "=" * 68)
-    print("🎉 【aimd_grad 梯度扣取 AIMD 任务部署完成（未自动提交）】")
+    print("🎉 【aimd_grad 梯度扣取 AIMD 任务部署完成】")
     print(f"📁 梯度总目录路径 : {os.path.abspath(target_dir)}")
     print(f"📄 原子扣除审计对账单 : {os.path.abspath(os.path.join(target_dir, 'gradient_records.txt'))}")
     print(f"⏰ Slurm 最大运行时间 : {chosen_walltime}")
-    print("💡 提示：若需提交任务，可进入对应子目录执行 `sbatch cp2k_slurm.sh`，")
-    print(f"   或在根目录使用一行脚本批量提交：")
-    print(f"   for d in {target_dir}/*/; do (cd \"$d\" && sbatch cp2k_slurm.sh); done")
     print("=" * 68 + "\n")
+
+    sub_dirs = [os.path.join(target_dir, d) for d in sorted(os.listdir(target_dir))
+                if os.path.isdir(os.path.join(target_dir, d))]
+
+    if dry_run:
+        print(f"[dry-run] 以下为将执行的批量提交命令（{len(sub_dirs)} 个，未真正提交）:")
+        slurm.submit_many(sub_dirs, dry_run=True)
+        return
+
+    if submit:
+        wave_note = f"（每波最多 {max_parallel} 个，等待上一波结束）" if max_parallel else ""
+        print(f"🚀 开始批量提交 {len(sub_dirs)} 个梯度任务{wave_note}...")
+        submitted = slurm.submit_many(sub_dirs, max_parallel=max_parallel)
+        ok = sum(1 for jid in submitted.values() if jid)
+        print(f"\n🎉 提交完毕：成功 {ok} / {len(sub_dirs)}")
+        for work_dir, job_id in submitted.items():
+            print(f"  -> {os.path.basename(work_dir):<28} {job_id or '未提交'}")
+    else:
+        print("💡 提示：本命令默认只建档不提交。")
+        print("   · 直接批量提交（队列友好，可分波）： python cp2kflow.py aimd_grad <目录> --submit [--max-parallel N]")
+        print("   · 或先预览将执行的命令：            python cp2kflow.py aimd_grad <目录> --dry-run")
+        print(f"   · 或手动执行： for d in {target_dir}/*/; do (cd \"$d\" && sbatch cp2k_slurm.sh); done")
+    print()

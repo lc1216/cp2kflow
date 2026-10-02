@@ -1,38 +1,18 @@
 import os
 import sys
-import time
 import glob
 import re
-import subprocess
 import numpy as np
 import config
 import slurm
 from common import (ase_read, ase_write, find_mic, NEB, parse_cell_from_inp,
                     parse_last_frame_with_explicit_cell, load_inherited_config,
-                    compute_charge_multiplicity, print_charge_spin_report, write_job_params)
+                    compute_charge_multiplicity, print_charge_spin_report, write_job_params,
+                    build_with_multiwfn)
 
-def submit_slurm_job(work_dir, script_name="cp2k_slurm.sh"):
-    """提交 Slurm 任务并返回作业号 Job ID"""
-    sh_path = os.path.join(work_dir, script_name)
-    if not os.path.exists(sh_path):
-        print(f"❌ [{work_dir}] 未找到提交脚本 {script_name}")
-        return None
-    res = subprocess.run(["sbatch", script_name], cwd=work_dir, capture_output=True, text=True)
-    if res.returncode == 0:
-        m = re.search(r'Submitted batch job (\d+)', res.stdout)
-        job_id = m.group(1) if m else "UNKNOWN"
-        print(f"  -> 成功提交任务 [{work_dir}] | Job ID: {job_id}")
-        return job_id
-    else:
-        print(f"❌ 任务提交失败 [{work_dir}]: {res.stderr.strip()}")
-        return None
+#: 端点守护轮询间隔（秒）；排队拥堵时长时间等待属正常现象
+WATCH_POLL_SECONDS = 30
 
-def is_job_running(job_id):
-    """查询 Slurm 队列确认作业是否处于排队或运行状态"""
-    if not job_id or job_id == "UNKNOWN":
-        return False
-    res = subprocess.run(["squeue", "-j", str(job_id)], capture_output=True, text=True)
-    return str(job_id) in res.stdout
 
 def check_opt_convergence(work_dir, out_file="geo_opt.out"):
     """精准核查几何优化是否达成收敛标准"""
@@ -55,7 +35,8 @@ def load_structure_from_dir(folder, explicit_cell):
             pass
     return parse_last_frame_with_explicit_cell(folder, explicit_cell)
 
-def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None):
+def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
+                     dry_run=False, no_wait=False, skip_endpoints=False):
     print("\n" + "=" * 70)
     print(f"    🌟 NEB 一体化全自动工作流: 端点建档优化 ➔ 守护监听 ➔ 路径自动插值提交")
     print(f"    工作区根目录: [{base_dir}]")
@@ -185,6 +166,9 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None):
 
     # 写入端点 geo_opt.inp
     for d, cur_atoms in [(is_dir, is_atoms), (fs_dir, fs_atoms)]:
+        if skip_endpoints and os.path.exists(os.path.join(d, "geo_opt.inp")):
+            print(f"  ⏭  [--skip-endpoints] 保留既有 {d}/geo_opt.inp，不覆盖")
+            continue
         new_inp_lines = []
         skip_coord = False
         for line in geo_inp_lines:
@@ -226,33 +210,61 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None):
                                      walltime=chosen_walltime)
 
     print("\n🚀 [Stage 1/3] 正在全自动提交 IS 与 FS 结构优化...")
-    job_is = submit_slurm_job(is_dir)
-    job_fs = submit_slurm_job(fs_dir)
+    if skip_endpoints:
+        print("\n⏭  [--skip-endpoints] 跳过端点提交与等待，直接校验既有收敛状态。")
+        for _d in (is_dir, fs_dir):
+            if not check_opt_convergence(_d):
+                print(f"  ⚠️  {_d} 未检测到 GEOMETRY OPTIMIZATION COMPLETED，"
+                      f"将尝试直接用现有轨迹插值。")
+    else:
+        job_is = slurm.submit(is_dir, dry_run=dry_run)
+        job_fs = slurm.submit(fs_dir, dry_run=dry_run)
 
-    # -------------------------------------------------------------
-    # [4/4] 自动守护监听进程 ➔ 收敛后全自动插值建档并提交 NEB
-    # -------------------------------------------------------------
-    print("\n🔍 [Stage 2/3] 进入守护监听状态，正在动态轮询端点收敛（每 30 秒探测一次）...")
-    while True:
-        is_active = is_job_running(job_is)
-        fs_active = is_job_running(job_fs)
-        
-        if not is_active and not fs_active:
-            print("\n  💡 IS 与 FS 计算均已退出队列，正在校验收敛完整性...")
-            is_done = check_opt_convergence(is_dir)
-            fs_done = check_opt_convergence(fs_dir)
-            
-            if is_done and fs_done:
-                print("  🎉 [成功]: IS 与 FS 端点几何优化均已收敛达标！")
-                break
-            else:
-                print(f"  ❌ 端点优化未完全收敛或异常退出！(IS 收敛: {is_done}, FS 收敛: {fs_done})")
-                print("  ⚠️ 中断自动化流，请进入对应子目录排查日志。")
-                sys.exit(1)
+        if dry_run:
+            print("\n[dry-run] 已生成全部输入文件与提交脚本，未真正提交作业；")
+            print("         检查无误后去掉 --dry-run 重跑即可。")
+            return
+
+        if not job_is or not job_fs:
+            print("\n❌ 端点作业未能提交（IS: %s, FS: %s）。" % (job_is, job_fs))
+            print("   若本机不是 Slurm 集群，请用 --dry-run 只生成输入；或在登录节点执行。")
+            sys.exit(1)
+
+        if no_wait:
+            print("\n⏸  [--no-wait] 已提交端点作业，不再等待。")
+            print(f"   IS Job = {job_is}   FS Job = {job_fs}")
+            print("   端点收敛后重跑本流水线时加 --skip-endpoints，可直接进入插值+提交 NEB 阶段：")
+            print(f"     python cp2kflow.py neb {base_dir} --skip-endpoints")
+            return
+
+        # ---------------------------------------------------------
+        # [4/4] 守护监听 ➔ 收敛后全自动插值建档并提交 NEB
+        # ---------------------------------------------------------
+        print(f"\n🔍 [Stage 2/3] 等待端点作业离开队列"
+              f"（每 {WATCH_POLL_SECONDS} 秒轮询一次状态）...")
+
+        def _tick(states, elapsed):
+            stamp = f"{int(elapsed // 60)}m{int(elapsed % 60):02d}s"
+            detail = " | ".join(f"{jid}:{st}" for jid, st in states.items())
+            print(f"  -> [{stamp}] {detail}", end="\r")
+
+        result = slurm.wait_for([job_is, job_fs], poll_seconds=WATCH_POLL_SECONDS, on_tick=_tick)
+        print()
+
+        if result.failed:
+            print("\n  ❌ 端点作业异常结束：")
+            for jid in result.failed:
+                print(f"     {slurm.job_report(jid)}")
         else:
-            status_str = f"IS [Job {job_is}]: {'RUNNING' if is_active else 'COMPLETED'} | FS [Job {job_fs}]: {'RUNNING' if fs_active else 'COMPLETED'}"
-            print(f"  -> [{time.strftime('%Y-%m-%d %H:%M:%S')}] 监控中: {status_str}", end="\r")
-            time.sleep(30)
+            print("\n  💡 IS 与 FS 计算均已退出队列，正在校验收敛完整性...")
+
+        is_done = check_opt_convergence(is_dir)
+        fs_done = check_opt_convergence(fs_dir)
+        if not (is_done and fs_done):
+            print(f"  ❌ 端点优化未完全收敛或异常退出！(IS 收敛: {is_done}, FS 收敛: {fs_done})")
+            print("  ⚠️ 中断自动化流，请进入对应子目录排查日志。")
+            sys.exit(1)
+        print("  🎉 [成功]: IS 与 FS 端点几何优化均已收敛达标！")
 
     print("\n\n🚀 [Stage 3/3] 端点就绪！立即自动启动跨周期插值与 NEB 任务组装...")
     path_dir = os.path.join(base_dir, 'path')
@@ -302,8 +314,10 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None):
     ase_write(os.path.join(path_dir, "POSCAR"), is_opt_atoms, format="vasp", direct=True)
     abs_poscar = os.path.abspath(os.path.join(path_dir, "POSCAR"))
     abs_neb_inp = os.path.abspath(os.path.join(path_dir, "neb.inp"))
-    cmd_stream = f"{abs_poscar}\ncp2k\n{abs_neb_inp}\n-1\n8\n0\nq\n"
-    subprocess.run(["bash", "-ic", "Multiwfn"], input=cmd_stream, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, cwd=path_dir)
+    commands = [abs_poscar, "cp2k", abs_neb_inp, "-1", "8", "0", "q"]
+    if not build_with_multiwfn(commands, abs_neb_inp, cwd=path_dir):
+        print("[错误] Multiwfn 未能写出 neb.inp，已中止流水线（避免误用陈旧文件）。")
+        sys.exit(1)
 
     # 读取并精细缝合 neb.inp
     total_cores = 64
@@ -374,9 +388,11 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None):
                                  walltime=chosen_walltime)
 
     print("\n🚀 正在提交最终 NEB 橡皮筋优化作业...")
-    job_neb = submit_slurm_job(path_dir)
+    job_neb = slurm.submit(path_dir, dry_run=dry_run)
     print("\n" + "=" * 70)
     print(f"🎉 【NEB 全自动流水线部署成功】")
     print(f"  -> NEB 任务工作区 : {os.path.abspath(path_dir)}")
     print(f"  -> 当前 NEB Job ID : {job_neb}")
+    if job_neb:
+        print(f"  -> 提交后可随时查看: squeue -j {job_neb}    /    sacct -j {job_neb}")
     print("=" * 70 + "\n")

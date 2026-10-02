@@ -1,7 +1,6 @@
 import os
 import sys
 import random
-import subprocess
 
 import config
 import slurm
@@ -10,7 +9,7 @@ from common import (ase_read, ase_write, parse_last_frame, find_structure_file,
                     write_job_params)
 from aimd.utils import rebuild_inp_for_aimd
 
-def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None):
+def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None, dry_run=False):
     print("\n==================================================")
     print(f"    工作流 (aimd_single): 单点特异性高级 AIMD 反应区构建 -> [主目录: {target_dir}]    ")
     print("==================================================")
@@ -131,13 +130,9 @@ def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None)
 
     print(f"\n✅ AIMD1 工作区建档完毕: {os.path.abspath(target_dir)}")
 
-    # 无需询问，直接自动递交
+    # 无需询问，直接自动递交（--dry-run 时只回显命令）
     slurm_file = os.path.join(target_dir, "cp2k_slurm.sh")
     if os.path.exists(slurm_file):
-        res = subprocess.run(["sbatch", "cp2k_slurm.sh"], cwd=target_dir, capture_output=True, text=True)
-        if res.returncode == 0:
-            print(f"🚀 [自动提交成功] -> {res.stdout.strip()}")
-        else:
-            print(f"❌ [自动提交失败] -> {res.stderr.strip()}")
+        slurm.submit(target_dir, dry_run=dry_run)
     else:
         print("⚠️ 未检测到 cp2k_slurm.sh 脚本，已跳过作业提交。")
