@@ -19,8 +19,8 @@ AIMD 的 SCF 重建），不引入未经核对的新关键字：
 import os
 import re
 
-import cp2kinp
-from fsutil import backup_file
+from . import cp2kinp
+from .fsutil import backup_file
 
 #: 升级阶梯：level → (标签, &SCF 段体行, 说明)
 SCF_LEVELS = {

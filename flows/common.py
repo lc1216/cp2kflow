@@ -6,9 +6,9 @@ import subprocess
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
-import config
-from fsutil import (DEFAULT_STRUCTURE_ORDER, backup_file, find_structure_file,
-                    select_file, write_job_params)
+from core import config
+from core.fsutil import (DEFAULT_STRUCTURE_ORDER, backup_file, find_structure_file,
+                         select_file, write_job_params)
 
 
 class MissingDependency(RuntimeError):

@@ -5,7 +5,7 @@
 未触碰的内容（注释、&KIND、&XC……）原样保留。
 """
 
-import cp2kinp
+from core import cp2kinp
 
 #: MD 打印控制块（&MOTION/&PRINT 下的子段）
 _PRINT_TRAJECTORY = "&TRAJECTORY"

@@ -18,8 +18,8 @@ from helpers import (
     write,
 )
 
-import cp2kinp
-from neb import neb3
+from core import cp2kinp
+from flows.neb import neb3
 
 #: 每帧的 Fe 位置不同，用来验证 frame_idx（读第几帧）确实生效
 REPLICA_XYZ = """     2

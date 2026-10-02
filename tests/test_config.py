@@ -5,7 +5,7 @@ import os
 import unittest
 from unittest import mock
 
-import config
+from core import config
 
 from helpers import TMP_ROOT, workdir, write
 
@@ -115,7 +115,7 @@ Na GTH-PBE-q9  GTH-PBE-q1
         self.assertEqual(table["NA"], 9)
 
     def test_fill_missing_valence_only_touches_unknown(self):
-        from common import KindInfo
+        from flows.common import KindInfo
 
         with workdir("cfg-pot-fill"):
             write("POTENTIAL", self.POTENTIAL)
@@ -145,7 +145,7 @@ class MiscConfigTests(unittest.TestCase):
 
     def test_load_inherited_config_uses_potential_file_for_valence(self):
         """BASIS_SET 缺 -qN 时，load_inherited_config 应回落到 POTENTIAL 文件。"""
-        from common import load_inherited_config
+        from flows.common import load_inherited_config
 
         with workdir("cfg-inherit"):
             write("POTENTIAL", "Fe GTH-PBE-q16\nCl GTH-PBE-q7\n")

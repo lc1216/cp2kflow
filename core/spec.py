@@ -36,19 +36,19 @@ TOP_LEVEL_KEYS = {"workflow", "options", "answers", "_prompt_order", "descriptio
 
 #: 规范的 workflow 名 → (模块, 函数)
 WORKFLOW_TARGETS = {
-    "cell": ("opt", "run_cell_opt_workflow"),
-    "geo": ("opt", "run_geo_opt_workflow"),
-    "dos": ("esc", "run_pdos_workflow"),
-    "neb": ("neb", "run_neb_workflow"),
-    "neb3": ("neb", "run_neb3_workflow"),
-    "aimd_single": ("aimd", "run_aimd_single_workflow"),
-    "aimd_grad": ("aimd", "run_aimd_grad_workflow"),
-    "restart": ("restart", "run_restart_workflow"),
-    "convert_pdb": ("convert", "run_pdb_to_contcar_workflow"),
-    "convert_pdb_xyz": ("convert", "run_pdb_to_cell_xyz_workflow"),
-    "conv": ("conv", "run_convergence_workflow"),
-    "conv_neb_energy": ("conv", "run_neb_energy_workflow"),
-    "conv_neb_force": ("conv", "run_neb_force_workflow"),
+    "cell": ("flows.opt", "run_cell_opt_workflow"),
+    "geo": ("flows.opt", "run_geo_opt_workflow"),
+    "dos": ("flows.esc", "run_pdos_workflow"),
+    "neb": ("flows.neb", "run_neb_workflow"),
+    "neb3": ("flows.neb", "run_neb3_workflow"),
+    "aimd_single": ("flows.aimd", "run_aimd_single_workflow"),
+    "aimd_grad": ("flows.aimd", "run_aimd_grad_workflow"),
+    "restart": ("flows.restart", "run_restart_workflow"),
+    "convert_pdb": ("flows.convert", "run_pdb_to_contcar_workflow"),
+    "convert_pdb_xyz": ("flows.convert", "run_pdb_to_cell_xyz_workflow"),
+    "conv": ("flows.conv", "run_convergence_workflow"),
+    "conv_neb_energy": ("flows.conv", "run_neb_energy_workflow"),
+    "conv_neb_force": ("flows.conv", "run_neb_force_workflow"),
 }
 
 #: 文档用途：各工作流的提问顺序（与代码/测试一致；answers 不足时会报出具体提问）

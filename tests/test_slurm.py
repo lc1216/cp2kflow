@@ -3,7 +3,7 @@
 import os
 import unittest
 
-import slurm
+from core import slurm
 
 from helpers import read, workdir, write
 

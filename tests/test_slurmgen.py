@@ -10,9 +10,9 @@ import unittest
 from dataclasses import replace
 from unittest import mock
 
-import config
-import slurm
-import slurmgen
+from core import config
+from core import slurm
+from core import slurmgen
 
 from helpers import TMP_ROOT, captured, fake_cp2k_data, find_bash, run_silently, workdir, write
 

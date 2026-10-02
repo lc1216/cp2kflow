@@ -23,7 +23,7 @@ from helpers import (
     write_poscar,
 )
 
-import esc
+from flows import esc
 
 #: 本文件只关心结构底相选择与产物拼接，GW 参数走非交互默认值（面板本身见 test_esc_gw.py）
 RUN_DOS = functools.partial(esc.run_pdos_workflow, gw_settings={})
@@ -112,7 +112,7 @@ class DosStructureSelectionTests(unittest.TestCase):
             self.assertIn("&DFT_PLUS_U", text)
             self.assertIn("U_MINUS_J [eV] 3.0", text)
             # 生成的 dos.inp 自身可以被结构化解析（段闭合完整）
-            import cp2kinp
+            from core import cp2kinp
             cp2kinp.parse(text)
 
 

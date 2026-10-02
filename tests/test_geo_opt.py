@@ -15,7 +15,7 @@ from helpers import (
     write_poscar,
 )
 
-from opt import geo_opt
+from flows.opt import geo_opt
 
 #: 只有几何信息的最小 Multiwfn 产物：既有的 &CELL / &COORD 才是被缝合的对象
 MULTIWFN_GEOMETRY_TEMPLATE = """&GLOBAL

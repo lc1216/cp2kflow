@@ -3,8 +3,8 @@ import sys
 import glob
 import re
 import numpy as np
-from common import parse_cell_from_inp, ase_read, ase_write, find_mic
-from fsutil import write_job_params
+from .common import parse_cell_from_inp, ase_read, ase_write, find_mic
+from core.fsutil import write_job_params
 
 def run_convergence_workflow():
     print("\n======================================================================================\n 📊 Core Monitoring Center (conv): Analyzing the latest optimization logs...\n======================================================================================")

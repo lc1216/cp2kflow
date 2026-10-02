@@ -2,10 +2,10 @@ import os
 import sys
 import re
 
-import config
-import cp2kinp
-from common import (ase_read, ase_write, build_with_multiwfn, KindInfo, parse_kind_blocks,
-                    compute_charge_multiplicity, print_charge_spin_report, write_job_params)
+from core import config
+from core import cp2kinp
+from ..common import (ase_read, ase_write, build_with_multiwfn, KindInfo, parse_kind_blocks,
+                      compute_charge_multiplicity, print_charge_spin_report, write_job_params)
 
 def run_cell_opt_workflow(spin=None, charge=None, mult=None):
     print("\n==================================================")

@@ -13,8 +13,8 @@ import unittest
 
 from ase import Atoms
 
-import cp2kinp
-from aimd.utils import rebuild_inp_for_aimd
+from core import cp2kinp
+from flows.aimd.utils import rebuild_inp_for_aimd
 
 BASE = """&GLOBAL
   PROJECT cp2k

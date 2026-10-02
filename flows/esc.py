@@ -4,12 +4,12 @@ import shutil
 import glob
 import re
 
-import config
-import cp2kinp
-import slurm
-import slurmgen
-from common import build_with_multiwfn, load_inherited_config
-from fsutil import find_structure_file
+from core import config
+from core import cp2kinp
+from core import slurm
+from core import slurmgen
+from .common import build_with_multiwfn, load_inherited_config
+from core.fsutil import find_structure_file
 
 
 #: 面板里可选的高级 GW 关键字：(settings 键, CP2K 关键字名)。

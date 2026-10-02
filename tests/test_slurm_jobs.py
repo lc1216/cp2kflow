@@ -7,7 +7,7 @@ import os
 import unittest
 from unittest import mock
 
-import slurm
+from core import slurm
 
 from helpers import captured, workdir, write
 

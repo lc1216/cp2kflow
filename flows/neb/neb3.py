@@ -3,9 +3,9 @@ import sys
 import glob
 import re
 
-import cp2kinp
-import slurmgen
-from common import ase_read, ase_write, parse_cell_from_inp
+from core import cp2kinp
+from core import slurmgen
+from ..common import ase_read, ase_write, parse_cell_from_inp
 
 def run_neb3_workflow(frame_idx="-1", profile="cpu"):
     try: 

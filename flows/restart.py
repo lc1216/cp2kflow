@@ -5,9 +5,9 @@ import shutil
 import re
 from datetime import datetime
 
-import slurm
-import slurmgen
-from fsutil import backup_file, select_file
+from core import slurm
+from core import slurmgen
+from core.fsutil import backup_file, select_file
 
 
 # =========================================================================

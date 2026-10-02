@@ -3,9 +3,9 @@ import sys
 import glob
 import shutil
 
-import cp2kinp
-from common import (ase_read, ase_write, parse_last_frame, build_with_multiwfn, find_structure_file,
-                    load_inherited_config, write_job_params)  #[cite: 7]
+from core import cp2kinp
+from ..common import (ase_read, ase_write, parse_last_frame, build_with_multiwfn, find_structure_file,
+                      load_inherited_config, write_job_params)  #[cite: 7]
 
 def run_geo_opt_workflow():
     print("\n==================================================")

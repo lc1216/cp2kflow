@@ -25,8 +25,8 @@ import os
 from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Sequence, Tuple
 
-import config
-import slurm
+from . import config
+from . import slurm
 
 PROFILES_ENV = "CP2KFLOW_SLURM_PROFILES"
 BIN_ENV = "CP2KFLOW_CP2K_BIN"

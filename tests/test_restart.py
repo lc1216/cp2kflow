@@ -13,7 +13,7 @@ from helpers import (
     write,
 )
 
-import restart
+from flows import restart
 
 
 class RestartScriptTests(unittest.TestCase):

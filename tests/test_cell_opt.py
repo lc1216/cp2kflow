@@ -21,8 +21,8 @@ from helpers import (
     write_poscar,
 )
 
-from opt import cell_opt
-from common import ChargeSpinError
+from flows.opt import cell_opt
+from flows.common import ChargeSpinError
 
 
 class _NeedsFakeData(unittest.TestCase):

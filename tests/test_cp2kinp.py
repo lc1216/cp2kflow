@@ -2,7 +2,7 @@
 
 import unittest
 
-import cp2kinp
+from core import cp2kinp
 
 from helpers import read, workdir, write
 

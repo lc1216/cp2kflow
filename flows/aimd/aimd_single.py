@@ -2,13 +2,13 @@ import os
 import sys
 import random
 
-import config
-import slurm
-import slurmgen
-from common import (ase_read, ase_write, parse_last_frame, find_structure_file,
-                    load_inherited_config, compute_charge_multiplicity, print_charge_spin_report,
-                    write_job_params)
-from aimd.utils import rebuild_inp_for_aimd
+from core import config
+from core import slurm
+from core import slurmgen
+from ..common import (ase_read, ase_write, parse_last_frame, find_structure_file,
+                      load_inherited_config, compute_charge_multiplicity, print_charge_spin_report,
+                      write_job_params)
+from .utils import rebuild_inp_for_aimd
 
 def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
                              dry_run=False, profile="cpu",

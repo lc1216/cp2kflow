@@ -6,7 +6,7 @@ import unittest
 
 from helpers import patched_inputs, read, run_silently, workdir, write, write_pdb
 
-import convert
+from flows import convert
 
 FRAMES = [
     [("Fe", 0.0, 0.0, 0.0), ("Cl", 1.0, 0.0, 0.0)],

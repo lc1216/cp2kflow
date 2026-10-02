@@ -6,7 +6,7 @@ from ase import Atoms
 
 from helpers import MULTIWFN_TEMPLATE_NO_MOTION, workdir
 
-from aimd.utils import rebuild_inp_for_aimd
+from flows.aimd.utils import rebuild_inp_for_aimd
 
 PARENT_TEMPLATE = """&GLOBAL
   PROJECT cp2k

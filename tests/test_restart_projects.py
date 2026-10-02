@@ -5,7 +5,7 @@ import unittest
 
 from helpers import patched_inputs, read, run_silently, workdir, write
 
-import restart
+from flows import restart
 
 SCRIPT = ("#!/bin/bash\n#SBATCH -J cp2k\n#SBATCH -t 1:00:00\n"
           "INPUT_FILE=\"aimd.inp\"\nOUTPUT_FILE=\"aimd.out\"\n")

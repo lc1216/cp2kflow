@@ -19,7 +19,7 @@ from helpers import (
     write_cp2k_trajectory,
 )
 
-from aimd import aimd_grad, aimd_single
+from flows.aimd import aimd_grad, aimd_single
 
 #: Fe2Cl4：N = 2*16 + 4*7 = 60（偶数），Σ MAG = 8 → 母版 MULT = 9
 GEO_OPT_TEMPLATE = """&GLOBAL

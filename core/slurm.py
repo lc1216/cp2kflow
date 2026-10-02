@@ -3,7 +3,7 @@
 改写层（Phase 3）：此前同一件事在 5 处各写了一遍，行为还互不一致：
   - restart.py  : 漏 append，INPUT_FILE 整行被吃掉
   - esc.py      : 正则强制要求引号，`INPUT_FILE=aimd.inp` 静默不替换
-  - neb.py / aimd_single.py / aimd_grad.py / aimd2.py: 缺 -t 时插到第 1 行后面
+  - neb.py / aimd_single.py / aimd_grad.py: 缺 -t 时插到第 1 行后面
 
 作业层（Phase 4）：
   - submit()      : 提交（支持 --dependency / --array），sbatch 不存在时给明确提示而不是抛异常
@@ -29,7 +29,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Callable, Dict, List, Optional, Sequence
 
-from config import default_walltime
+from .config import default_walltime
 
 DEFAULT_SCRIPT = "cp2k_slurm.sh"
 SBATCH_CMD = "sbatch"

@@ -5,7 +5,7 @@ import unittest
 
 from helpers import REPO_ROOT  # noqa: F401  （顺带把仓库根加入 sys.path）
 
-from common import (
+from flows.common import (
     ChargeSpinError,
     cli_overrides,
     compute_charge_multiplicity,

@@ -26,8 +26,9 @@ from helpers import (  # noqa: E402
     MULTIWFN_TEMPLATE_NO_MOTION,
 )
 
-import restart  # noqa: E402
-from opt import cell_opt, geo_opt  # noqa: E402
+from flows import restart  # noqa: E402
+from flows.opt import cell_opt  # noqa: E402
+from flows.opt import geo_opt  # noqa: E402
 
 
 def demo_restart():
@@ -81,7 +82,7 @@ def demo_aimd_missing_motion():
     print("=" * 78)
     print("[P1-5] AIMD 模板缺 &MOTION 时的报错（原为 IndexError）")
     print("=" * 78)
-    from aimd.utils import rebuild_inp_for_aimd
+    from flows.aimd.utils import rebuild_inp_for_aimd
     from ase import Atoms
 
     try:
@@ -100,7 +101,7 @@ def demo_charge_spin():
     print("=" * 78)
     print("[Phase2] 电荷/自旋单一真相源（Li8Fe4Cl8，母版 MULT=17、Fe MAG=4）")
     print("=" * 78)
-    from common import compute_charge_multiplicity, load_inherited_config, print_charge_spin_report
+    from flows.common import compute_charge_multiplicity, load_inherited_config, print_charge_spin_report
     from test_charge_spin import FULL, PARENT_LINES
 
     cfg = load_inherited_config(PARENT_LINES)
@@ -129,8 +130,8 @@ def demo_phase3_config_slurm():
     print("=" * 78)
     print("[Phase3] CP2K data 目录自动探测 + Slurm 脚本统一改写")
     print("=" * 78)
-    import config
-    import slurm
+    from core import config
+    from core import slurm
 
     with fake_cp2k_data() as root:
         basis, potential = config.resolve_basis_files("uzh")
@@ -156,7 +157,7 @@ def demo_phase4_job_layer():
     print("=" * 78)
     print("[Phase4] Slurm 作业层：批量提交预览 + 状态推进 + 失败诊断")
     print("=" * 78)
-    import slurm
+    from core import slurm
 
     with workdir("demo-slurm"):
         for name in ("grad_00", "grad_01", "grad_02"):
@@ -191,7 +192,7 @@ def demo_phase6_neb_energy():
     print("=" * 78)
     print("[Phase6] conv neb_energy：按 STEP NUMBER 对齐 + 平滑拟合势垒/TS 定位")
     print("=" * 78)
-    import conv
+    from flows import conv
 
     with workdir("demo-neb-energy"):
         energies = {

@@ -27,8 +27,8 @@ from helpers import (
     write_multiwfn_output,
 )
 
-from neb import neb
-import slurm
+from flows.neb import neb
+from core import slurm
 
 GEO_OPT_TEMPLATE = """&GLOBAL
   PROJECT cp2k

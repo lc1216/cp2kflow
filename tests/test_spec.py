@@ -18,7 +18,7 @@ from helpers import (
 )
 
 import cp2kflow
-import spec
+from core import spec
 
 
 def _multiwfn_writer(cmd, stream, cwd):

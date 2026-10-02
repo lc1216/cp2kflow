@@ -4,7 +4,7 @@ import glob
 import re
 import numpy as np
 
-from fsutil import backup_file, select_file
+from core.fsutil import backup_file, select_file
 
 def parse_pdb_to_frames_matrix(pdb_path):
     """🧠 高精单 pass 状态机流式文本解析器：彻底免疫 CP2K 各种多帧间距变异与多行前瞻错位"""

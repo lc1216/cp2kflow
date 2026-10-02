@@ -4,7 +4,7 @@ import unittest
 
 from helpers import captured, workdir, write
 
-import conv
+from flows import conv
 
 _REPLICA_XYZ = "     2\n i =        1, time =        0.000\n Fe  0.0 0.0 0.0\n Cl  1.0 0.0 0.0\n"
 

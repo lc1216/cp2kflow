@@ -25,8 +25,8 @@ from helpers import (
     write_poscar,
 )
 
-import cp2kinp
-import esc
+from core import cp2kinp
+from flows import esc
 
 #: 面板：自洽层级选 2(evGW0) + 其余五项默认；高级选项答 n
 PANEL_ANSWERS_DEFAULT = ["2", "", "", "", "", "", "n"]

@@ -3,14 +3,14 @@ import sys
 import glob
 import re
 import numpy as np
-import config
-import cp2kinp
-import slurm
-import slurmgen
-from common import (ase_read, ase_write, find_mic, NEB, parse_cell_from_inp,
-                    parse_last_frame_with_explicit_cell, load_inherited_config,
-                    compute_charge_multiplicity, print_charge_spin_report, write_job_params,
-                    build_with_multiwfn)
+from core import config
+from core import cp2kinp
+from core import slurm
+from core import slurmgen
+from ..common import (ase_read, ase_write, find_mic, NEB, parse_cell_from_inp,
+                      parse_last_frame_with_explicit_cell, load_inherited_config,
+                      compute_charge_multiplicity, print_charge_spin_report, write_job_params,
+                      build_with_multiwfn)
 
 #: 端点守护轮询间隔（秒）；排队拥堵时长时间等待属正常现象
 WATCH_POLL_SECONDS = 30

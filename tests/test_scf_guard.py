@@ -6,8 +6,8 @@ import unittest
 from helpers import captured, read, run_silently, workdir, write
 
 import cp2kflow
-import cp2kinp
-import scf_guard
+from core import cp2kinp
+from core import scf_guard
 
 INPUT = """&GLOBAL
   PROJECT cp2k

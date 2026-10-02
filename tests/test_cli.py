@@ -6,11 +6,11 @@ from unittest import mock
 
 from helpers import captured
 
-import aimd
-import conv
+from flows import aimd
+from flows import conv
 import cp2kflow
-import neb
-import opt
+from flows.neb import neb
+from flows import opt
 
 
 class CliDispatchTests(unittest.TestCase):

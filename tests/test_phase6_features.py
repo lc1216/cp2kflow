@@ -7,10 +7,10 @@ import unittest
 
 from helpers import captured, read, run_silently, workdir, write
 
-import conv
-import restart
-import slurm
-from aimd.utils import rebuild_inp_for_aimd
+from flows import conv
+from flows import restart
+from core import slurm
+from flows.aimd.utils import rebuild_inp_for_aimd
 from ase import Atoms
 
 

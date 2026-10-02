@@ -9,7 +9,7 @@ from help_menu import print_help_menu
 
 def _overrides(args):
     """惰性解析 --spin/--no-spin/--charge/--mult（只有真正用到的工作流才 import common）。"""
-    from common import cli_overrides
+    from flows.common import cli_overrides
     return cli_overrides(args)
 
 
@@ -102,9 +102,9 @@ def _run_flags(args):
 
 def _generate_slurm_script(args, flags, positionals):
     """`cp2kflow slurm`：按 profile 生成提交脚本（不再需要外源 .sh 母版）。"""
-    import slurmgen
-    from fsutil import backup_file
-    import slurm
+    from core import slurmgen
+    from core.fsutil import backup_file
+    from core import slurm
 
     target_dir = positionals[0] if positionals else "."
     input_file = flags["input_file"] or "cp2k.inp"
@@ -126,7 +126,7 @@ def _generate_slurm_script(args, flags, positionals):
     print(f"🎉 已生成提交脚本: {target}")
     print(f"   配方 profile = {profile_name} | 输入 = {input_file} | 输出 = {output_file}")
     print(f"   CP2K_BIN   = {slurmgen.resolve_cp2k_binary(profile)}")
-    data_dir = profile.cp2k_data_dir or __import__("config").find_cp2k_data_dir()
+    data_dir = profile.cp2k_data_dir or __import__("core.config", fromlist=["config"]).find_cp2k_data_dir()
     print(f"   data 目录   = {data_dir or '未探测到（脚本中已给出注释占位）'}")
     print(f"   提交方式   : cd {target_dir} && sbatch {slurm.DEFAULT_SCRIPT}")
     return 0
@@ -148,22 +148,22 @@ def _dispatch(args):
     profile = flags["profile"] or "cpu"
 
     if cmd_arg == 'cell':
-        from opt import run_cell_opt_workflow
+        from flows.opt import run_cell_opt_workflow
         run_cell_opt_workflow(**_overrides(args))
 
     elif cmd_arg == 'geo':
-        from opt import run_geo_opt_workflow
+        from flows.opt import run_geo_opt_workflow
         run_geo_opt_workflow()
 
     elif cmd_arg == 'dos':
-        import esc
+        from flows import esc
         esc.run_pdos_workflow(profile=profile)
 
     elif cmd_arg == 'slurm':
         return _generate_slurm_script(args, flags, positionals)
 
     elif cmd_arg == 'neb':
-        from neb import run_neb_workflow
+        from flows.neb.neb import run_neb_workflow
         run_neb_workflow(positionals[0] if positionals else "neb",
                          dry_run=flags["dry_run"], no_wait=flags["no_wait"],
                          skip_endpoints=flags["skip_endpoints"], profile=profile,
@@ -171,8 +171,8 @@ def _dispatch(args):
                          **_overrides(args))
 
     elif cmd_arg == 'scf':
-        import scf_guard
-        import slurm
+        from core import scf_guard
+        from core import slurm
         target_dir = positionals[0] if positionals else "."
         if not os.path.isdir(target_dir):
             print(f"[错误] 目录不存在: {target_dir}")
@@ -209,7 +209,7 @@ def _dispatch(args):
             print(f"  ➔ 重新提交: cd {target_dir} && sbatch {slurm.DEFAULT_SCRIPT}")
 
     elif cmd_arg == 'spec':
-        import spec as spec_module
+        from core import spec as spec_module
         if flags["template"]:
             if not positionals:
                 print("用法: python cp2kflow.py spec --template <workflow>")
@@ -221,23 +221,23 @@ def _dispatch(args):
         return spec_module.run_spec_file(positionals[0])
 
     elif cmd_arg == 'neb3':
-        from neb import run_neb3_workflow
+        from flows.neb.neb3 import run_neb3_workflow
         run_neb3_workflow(positionals[0] if positionals else "-1", profile=profile)
 
     elif cmd_arg == 'aimd_single':
-        from aimd import run_aimd_single_workflow
+        from flows.aimd import run_aimd_single_workflow
         run_aimd_single_workflow(positionals[0] if positionals else "md",
                                  dry_run=flags["dry_run"], profile=profile,
                                  **_overrides(args))
 
     elif cmd_arg == 'aimd_grad':
-        from aimd import run_aimd_grad_workflow
+        from flows.aimd import run_aimd_grad_workflow
         run_aimd_grad_workflow(positionals[0] if positionals else "gradient_md",
                                submit=flags["submit"], max_parallel=flags["max_parallel"],
                                dry_run=flags["dry_run"], profile=profile, **_overrides(args))
 
     elif cmd_arg == 'restart':
-        import restart
+        from flows import restart
         if positionals:
             sub_flag = positionals[0].lower()
             handlers = {
@@ -256,7 +256,7 @@ def _dispatch(args):
             restart.run_restart_workflow(profile=profile)
 
     elif cmd_arg == 'convert':
-        import convert
+        from flows import convert
         if positionals and positionals[0].lower() == 'pdb':
             convert.run_pdb_to_contcar_workflow()
         elif positionals and positionals[0].lower() == 'pdb_xyz':
@@ -266,7 +266,7 @@ def _dispatch(args):
             return 1
 
     elif cmd_arg == 'conv':
-        import conv
+        from flows import conv
         sub_arg = positionals[0].lower() if positionals else None
         if sub_arg in ['neb_energy', 'e']:
             conv.run_neb_energy_workflow()
