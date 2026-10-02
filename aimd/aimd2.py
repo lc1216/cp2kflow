@@ -4,11 +4,13 @@ import random
 
 import config
 import slurm
+import slurmgen
 from common import (ase_read, parse_last_frame, find_structure_file, load_inherited_config,
                     compute_charge_multiplicity, print_charge_spin_report, write_job_params)
 from aimd.utils import rebuild_inp_for_aimd
 
-def run_aimd2_workflow(target_dir="md", spin=None, charge=None, mult=None, dry_run=False):
+def run_aimd2_workflow(target_dir="md", spin=None, charge=None, mult=None, dry_run=False,
+                       profile="cpu"):
     print("\n==================================================")
     print(f"    工作流 7-2 (aimd2): 浓度矩阵格栅增量增量式批量 AIMD 建档开荒 -> [主目录: {target_dir}]    ")
     print("==================================================")
@@ -155,10 +157,9 @@ def run_aimd2_workflow(target_dir="md", spin=None, charge=None, mult=None, dry_r
             "deleted_atoms": sorted(i + 1 for i in accumulated_deleted_indices),
             "charge_spin": decision.as_dict(),
         })
-        if os.path.exists("cp2k_slurm.sh"):
-            slurm.write_slurm_script("cp2k_slurm.sh", os.path.join(sub_dir, "cp2k_slurm.sh"),
-                                     input_file="aimd.inp", output_file="aimd.out",
-                                     walltime=chosen_walltime)
+        slurmgen.ensure_script(sub_dir, input_file="aimd.inp", output_file="aimd.out",
+                               walltime=chosen_walltime, job_name=f"cp2k_aimd2_{folder_name}",
+                               profile=profile, source_dir=".")
 
     with open(os.path.join(target_dir, "deleted_atoms.txt"), 'w', encoding='utf-8') as f_log: f_log.writelines(txt_log_lines)
     print("\n" + "="*70 + f"\n🎉 【AIMD2 浓度级联控制集群并轨成功】\n -> 增量批量工作区已锁定主轴路径 : {os.path.abspath(target_dir)}\n -> 完美级联删除对账单明细已安全导出归档 : {os.path.abspath(os.path.join(target_dir, 'deleted_atoms.txt'))}\n" + "="*70)

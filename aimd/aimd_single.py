@@ -4,12 +4,14 @@ import random
 
 import config
 import slurm
+import slurmgen
 from common import (ase_read, ase_write, parse_last_frame, find_structure_file,
                     load_inherited_config, compute_charge_multiplicity, print_charge_spin_report,
                     write_job_params)
 from aimd.utils import rebuild_inp_for_aimd
 
-def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None, dry_run=False):
+def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
+                             dry_run=False, profile="cpu"):
     print("\n==================================================")
     print(f"    工作流 (aimd_single): 单点特异性高级 AIMD 反应区构建 -> [主目录: {target_dir}]    ")
     print("==================================================")
@@ -123,16 +125,11 @@ def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
         "charge_spin": decision.as_dict(),
     })
     
-    if os.path.exists("cp2k_slurm.sh"):
-        slurm.write_slurm_script("cp2k_slurm.sh", os.path.join(target_dir, "cp2k_slurm.sh"),
-                                 input_file="aimd.inp", output_file="aimd.out",
-                                 walltime=chosen_walltime)
+    slurmgen.ensure_script(target_dir, input_file="aimd.inp", output_file="aimd.out",
+                           walltime=chosen_walltime, job_name="cp2k_aimd",
+                           profile=profile, source_dir=".")
 
     print(f"\n✅ AIMD1 工作区建档完毕: {os.path.abspath(target_dir)}")
 
     # 无需询问，直接自动递交（--dry-run 时只回显命令）
-    slurm_file = os.path.join(target_dir, "cp2k_slurm.sh")
-    if os.path.exists(slurm_file):
-        slurm.submit(target_dir, dry_run=dry_run)
-    else:
-        print("⚠️ 未检测到 cp2k_slurm.sh 脚本，已跳过作业提交。")
+    slurm.submit(target_dir, dry_run=dry_run)

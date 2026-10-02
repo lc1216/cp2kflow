@@ -53,9 +53,9 @@ class CliDispatchTests(unittest.TestCase):
             cp2kflow.main(["aimd_single", "my_md", "--charge", "1", "--mult", "7"])
 
         self.assertEqual(seen[0], ("md", {"spin": False, "charge": None, "mult": None,
-                                          "dry_run": False}))
+                                          "dry_run": False, "profile": "cpu"}))
         self.assertEqual(seen[1], ("my_md", {"spin": None, "charge": 1, "mult": 7,
-                                             "dry_run": False}))
+                                             "dry_run": False, "profile": "cpu"}))
 
     def test_value_flags_are_not_taken_as_directory(self):
         """--max-parallel 4 的数值 4 不能被当成目录名。"""

@@ -5,10 +5,12 @@ import glob
 
 import config
 import slurm
+import slurmgen
 from common import build_with_multiwfn
 from fsutil import find_structure_file
 
-def run_pdos_workflow():
+
+def run_pdos_workflow(profile="cpu"):
     print("\n==================================================")
     print("  🚀 工作流: 基于优化超胞的纯 Gamma 点 GW-DOS 架构  ")
     print("==================================================")
@@ -35,14 +37,12 @@ def run_pdos_workflow():
     target_poscar = os.path.join(dos_dir, "POSCAR")
     shutil.copy(source_structure, target_poscar)
     
-    slurm_src = os.path.join(cwd, "cp2k_slurm.sh")
-    if os.path.exists(slurm_src):
-        slurm_dst = os.path.join(dos_dir, "cp2k_slurm.sh")
-        slurm.write_slurm_script(slurm_src, slurm_dst, input_file="dos.inp",
-                                 output_file="dos.out", job_name="cp2k_dos")
-        print("  🎉 [脚本对账成功]: 已将 cp2k_slurm.sh 的有效变量修正为 dos.inp / dos.out，作业名已重塑为 cp2k_dos")
-    else:
-        print("  ⚠️  [脚本同步提示]: 未在当前目录下发现 cp2k_slurm.sh，跳过同步修改流程")
+    target, action = slurmgen.ensure_script(dos_dir, input_file="dos.inp", output_file="dos.out",
+                                           job_name="cp2k_dos", profile=profile, source_dir=cwd)
+    note = {"generated": "内置 profile 现场生成",
+            "rewritten": "在上级母版基础上改写",
+            "reused": "沿用既有脚本"}.get(action, action)
+    print(f"  🎉 [脚本就绪]: dos/cp2k_slurm.sh（{note}），INPUT/OUTPUT 已锁定为 dos.inp / dos.out")
 
     # 1. 初始化高精度自适应继承账本
     try:

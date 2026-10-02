@@ -4,12 +4,13 @@ import random
 
 import config
 import slurm
+import slurmgen
 from common import (ase_read, parse_last_frame, find_structure_file, load_inherited_config,
                     compute_charge_multiplicity, print_charge_spin_report, write_job_params)
 from aimd.utils import rebuild_inp_for_aimd
 
 def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mult=None,
-                           submit=False, max_parallel=0, dry_run=False):
+                           submit=False, max_parallel=0, dry_run=False, profile="cpu"):
     print("\n" + "=" * 68)
     print(f"    工作流 (aimd_grad): 梯度累计扣取原子 AIMD 全自动建档 -> [{target_dir}]")
     print("=" * 68)
@@ -251,10 +252,9 @@ def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mul
             "charge_spin": decision.as_dict(),
         })
 
-        if os.path.exists("cp2k_slurm.sh"):
-            slurm.write_slurm_script("cp2k_slurm.sh", os.path.join(sub_dir, "cp2k_slurm.sh"),
-                                     input_file="aimd.inp", output_file="aimd.out",
-                                     walltime=chosen_walltime)
+        slurmgen.ensure_script(sub_dir, input_file="aimd.inp", output_file="aimd.out",
+                               walltime=chosen_walltime, job_name=f"cp2k_grad_{grad_idx:02d}",
+                               profile=profile, source_dir=".")
 
     # 导出对账记录
     with open(os.path.join(target_dir, "gradient_records.txt"), 'w', encoding='utf-8') as f_rec:

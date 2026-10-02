@@ -5,6 +5,7 @@ import re
 import numpy as np
 import config
 import slurm
+import slurmgen
 from common import (ase_read, ase_write, find_mic, NEB, parse_cell_from_inp,
                     parse_last_frame_with_explicit_cell, load_inherited_config,
                     compute_charge_multiplicity, print_charge_spin_report, write_job_params,
@@ -36,7 +37,7 @@ def load_structure_from_dir(folder, explicit_cell):
     return parse_last_frame_with_explicit_cell(folder, explicit_cell)
 
 def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
-                     dry_run=False, no_wait=False, skip_endpoints=False):
+                     dry_run=False, no_wait=False, skip_endpoints=False, profile="cpu"):
     print("\n" + "=" * 70)
     print(f"    🌟 NEB 一体化全自动工作流: 端点建档优化 ➔ 守护监听 ➔ 路径自动插值提交")
     print(f"    工作区根目录: [{base_dir}]")
@@ -165,7 +166,7 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
     os.makedirs(fs_dir, exist_ok=True)
 
     # 写入端点 geo_opt.inp
-    for d, cur_atoms in [(is_dir, is_atoms), (fs_dir, fs_atoms)]:
+    for d, cur_atoms, role in [(is_dir, is_atoms, "IS"), (fs_dir, fs_atoms, "FS")]:
         if skip_endpoints and os.path.exists(os.path.join(d, "geo_opt.inp")):
             print(f"  ⏭  [--skip-endpoints] 保留既有 {d}/geo_opt.inp，不覆盖")
             continue
@@ -196,18 +197,17 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
 
         write_job_params(os.path.join(d, "endpoint.job.json"), {
             "workflow": "neb_endpoint",
-            "role": "IS" if d == is_dir else "FS",
+            "role": role,
             "source_template": os.path.abspath(geo_template),
             "moving_element": target_elem,
             "n_atoms": len(cur_atoms),
             "charge_spin": endpoint_decision.as_dict(),
         })
 
-        # 写入 Slurm 脚本并覆盖运行时间
-        if os.path.exists("cp2k_slurm.sh"):
-            slurm.write_slurm_script("cp2k_slurm.sh", os.path.join(d, "cp2k_slurm.sh"),
-                                     input_file="geo_opt.inp", output_file="geo_opt.out",
-                                     walltime=chosen_walltime)
+        # 提交脚本：有母版就改写，没有就用内置 profile 现场生成
+        slurmgen.ensure_script(d, input_file="geo_opt.inp", output_file="geo_opt.out",
+                               walltime=chosen_walltime, job_name=f"cp2k_neb_{role.lower()}",
+                               profile=profile, source_dir=".")
 
     print("\n🚀 [Stage 1/3] 正在全自动提交 IS 与 FS 结构优化...")
     if skip_endpoints:
@@ -381,11 +381,10 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
             final_neb_lines.append(line); idx += 1
         with open(abs_neb_inp, 'w', encoding='utf-8') as f: f.writelines(final_neb_lines)
 
-    # 写入 path 的 Slurm 并自动提交
-    if os.path.exists("cp2k_slurm.sh"):
-        slurm.write_slurm_script("cp2k_slurm.sh", os.path.join(path_dir, "cp2k_slurm.sh"),
-                                 input_file="neb.inp", output_file="neb.out",
-                                 walltime=chosen_walltime)
+    # 提交脚本：有母版就改写，没有就用内置 profile 现场生成
+    slurmgen.ensure_script(path_dir, input_file="neb.inp", output_file="neb.out",
+                           walltime=chosen_walltime, job_name="cp2k_neb",
+                           profile=profile, source_dir=".")
 
     print("\n🚀 正在提交最终 NEB 橡皮筋优化作业...")
     job_neb = slurm.submit(path_dir, dry_run=dry_run)

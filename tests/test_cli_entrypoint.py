@@ -50,6 +50,30 @@ class CliEntrypointTests(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertIn("OPT 模块", res.stdout)
 
+    def test_slurm_command_prints_script(self):
+        res = run_cli("slurm", "--print", "--input", "aimd.inp", "--job-name", "my_job")
+
+        self.assertEqual(res.returncode, 0, res.stderr)
+        self.assertIn("#SBATCH -p debug", res.stdout)
+        self.assertIn("#SBATCH -J my_job", res.stdout)
+        self.assertIn('INPUT_FILE="aimd.inp"', res.stdout)
+
+    def test_slurm_command_generates_file_with_backup(self):
+        with workdir("cli-slurm-generate") as root:
+            existing = os.path.join(root, "cp2k_slurm.sh")
+            with open(existing, "w", encoding="utf-8") as fh:
+                fh.write("#!/bin/bash\n#SBATCH -p my-old-queue\n")
+
+            res = run_cli("slurm", "--profile", "gpu", cwd=root)
+
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("已生成提交脚本", res.stdout)
+            with open(existing, encoding="utf-8") as fh:
+                generated = fh.read()
+            self.assertIn("#SBATCH --gres=gpu:1", generated)
+            backups = [n for n in os.listdir(root) if n.startswith("cp2k_slurm.sh.") and n.endswith(".bak")]
+            self.assertTrue(backups, "原有脚本应被时间戳归档")
+
 
 if __name__ == "__main__":
     unittest.main()

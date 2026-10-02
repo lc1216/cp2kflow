@@ -6,6 +6,7 @@ import re
 from datetime import datetime
 
 import slurm
+import slurmgen
 
 
 # =========================================================================
@@ -24,18 +25,20 @@ def _is_main_log_name(name):
     return True
 
 
-def run_restart_workflow():
+def run_restart_workflow(profile="cpu"):
     print("\n======================================================================================\n 🔄 CP2K 通用前缀重启引擎 (restart): 正在动态衍生自适应控制流...\n======================================================================================")
     
     # 1. 自动化检索当前工作区内的 Slurm 算力提交母版脚本
     slurm_script_src = "cp2k_slurm.sh"
+    generated_master = False
     if not os.path.exists(slurm_script_src):
         sh_files = [f for f in glob.glob("*.sh") if f != "cp2k_restart.sh"]
         if sh_files:
             slurm_script_src = sh_files[0]
         else:
-            print("❌ [错误] 当前目录下未检测到任何 Slurm 母版提交脚本 (*.sh)！")
-            sys.exit(1)
+            # 没有任何母版也能干活：用内置 profile 现场生成
+            generated_master = True
+            slurm_script_src = "(内置 profile 现场生成)"
 
     slurm_script_target = "cp2k_restart.sh"
             
@@ -51,9 +54,14 @@ def run_restart_workflow():
     print(f" -> 探测到 Slurm 母版脚本模板  : {slurm_script_src}")
     print(f" -> 目标将衍生并修改的重启脚本 : {slurm_script_target}")
     
-    # 3. 读取母版脚本内容，并动态解析出合规的、非纯数字的 OUTPUT_FILE
-    with open(slurm_script_src, 'r', encoding='utf-8', errors='ignore') as f:
-        lines = f.readlines()
+    # 3. 读取母版脚本内容（没有母版时由内置 profile 渲染），并动态解析出合规的、非纯数字的 OUTPUT_FILE
+    if generated_master:
+        print(" -> 未找到任何 *.sh 母版：将由内置 profile 现场生成提交脚本")
+        lines = slurmgen.render(slurmgen.get_profile(profile), input_file="cp2k.inp",
+                                output_file="cp2k.out", job_name="cp2k").splitlines(keepends=True)
+    else:
+        with open(slurm_script_src, 'r', encoding='utf-8', errors='ignore') as f:
+            lines = f.readlines()
         
     current_out = None
     for line in lines:
@@ -84,7 +92,8 @@ def run_restart_workflow():
         print(f" -> 💡 未发现既往主日志 {current_out}，新任务将直接全新写出")
         
     # 5. 核心语法解析：同时动态覆写新脚本中的 INPUT_FILE 和 OUTPUT_FILE 变量
-    new_lines = slurm.rewrite_slurm_script(lines, input_file=latest_restart, output_file=current_out)
+    new_lines = slurm.rewrite_slurm_script(lines, input_file=latest_restart,
+                                           output_file=current_out, job_name="cp2k_restart")
         
     with open(slurm_script_target, 'w', encoding='utf-8') as f:
         f.writelines(new_lines)

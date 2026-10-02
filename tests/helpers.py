@@ -152,6 +152,30 @@ def read(path):
 CLI_PATH = os.path.join(REPO_ROOT, "cp2kflow.py")
 
 
+def find_bash():
+    """返回一个真正可用的 bash 路径（Windows 上 system32\\bash.exe 是 WSL 存根，不可用）。"""
+    candidates = []
+    which = shutil.which("bash")
+    if which:
+        candidates.append(which)
+    git = shutil.which("git")
+    if git:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(git)))
+        candidates += [os.path.join(root, "bin", "bash.exe"),
+                       os.path.join(root, "usr", "bin", "bash.exe")]
+    candidates += ["/bin/bash", "/usr/bin/bash"]
+    for path in candidates:
+        if not path or not os.path.exists(path):
+            continue
+        try:
+            res = subprocess.run([path, "-c", "exit 0"], capture_output=True, timeout=20)
+        except (OSError, subprocess.SubprocessError):
+            continue
+        if res.returncode == 0:
+            return path
+    return None
+
+
 def run_cli(*args, cwd=None, extra_env=None):
     """在子进程里跑真实 CLI，返回 CompletedProcess（utf-8 解码，跨平台一致）。"""
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")

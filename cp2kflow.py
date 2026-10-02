@@ -13,8 +13,9 @@ def _overrides(args):
     return cli_overrides(args)
 
 
-#: 需要跟一个数值的开关，避免其数值被当成位置参数（目录名/帧号）
-VALUE_FLAGS = {"--charge", "--mult", "--max-parallel", "--poll"}
+#: 需要跟一个数值/取值的开关，避免其取值被当成位置参数（目录名/帧号）
+VALUE_FLAGS = {"--charge", "--mult", "--max-parallel", "--poll",
+               "--profile", "--input", "--output", "--job-name"}
 
 
 def _positionals(args):
@@ -37,10 +38,15 @@ def _positionals(args):
 def _run_flags(args):
     """解析提交/编排类开关（与物理量开关分开，这些不需要 ASE）。"""
     flags = {"dry_run": False, "no_wait": False, "skip_endpoints": False,
-             "submit": False, "max_parallel": 0}
+             "submit": False, "max_parallel": 0, "profile": None,
+             "input_file": None, "output_file": None, "job_name": None,
+             "print_only": False}
+    value_flags = {"--profile": "profile", "--input": "input_file",
+                   "--output": "output_file", "--job-name": "job_name"}
     i = 1
     while i < len(args):
         token = args[i]
+        key, eq, inline = token.partition("=")
         if token == "--dry-run":
             flags["dry_run"] = True
         elif token == "--no-wait":
@@ -49,16 +55,57 @@ def _run_flags(args):
             flags["skip_endpoints"] = True
         elif token == "--submit":
             flags["submit"] = True
-        elif token == "--max-parallel" or token.startswith("--max-parallel="):
-            raw = args[i + 1] if token == "--max-parallel" and i + 1 < len(args) else token.split("=", 1)[-1]
+        elif token == "--print":
+            flags["print_only"] = True
+        elif key == "--max-parallel":
+            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
             try:
                 flags["max_parallel"] = int(raw)
             except (TypeError, ValueError):
                 raise ValueError(f"--max-parallel 需要一个整数，收到 {raw!r}")
-            if token == "--max-parallel":
+            if not eq:
+                i += 1
+        elif key in value_flags:
+            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
+            if raw is None:
+                raise ValueError(f"{key} 后面缺少取值")
+            flags[value_flags[key]] = raw
+            if not eq:
                 i += 1
         i += 1
     return flags
+
+
+def _generate_slurm_script(args, flags, positionals):
+    """`cp2kflow slurm`：按 profile 生成提交脚本（不再需要外源 .sh 母版）。"""
+    import slurmgen
+    from fsutil import backup_file
+    import slurm
+
+    target_dir = positionals[0] if positionals else "."
+    input_file = flags["input_file"] or "cp2k.inp"
+    output_file = flags["output_file"] or (os.path.splitext(input_file)[0] + ".out")
+    profile_name = flags["profile"] or "cpu"
+    profile = slurmgen.get_profile(profile_name, job_name=flags["job_name"])
+
+    text = slurmgen.render(profile, input_file=input_file, output_file=output_file)
+    if flags["print_only"]:
+        print(text, end="")
+        return 0
+
+    os.makedirs(target_dir, exist_ok=True)
+    target = os.path.join(target_dir, slurm.DEFAULT_SCRIPT)
+    archived = backup_file(target)
+    if archived:
+        print(f"  -> 原有 {os.path.basename(target)} 已归档为 {os.path.basename(archived)}")
+    slurmgen.write_script(target, profile, input_file=input_file, output_file=output_file)
+    print(f"🎉 已生成提交脚本: {target}")
+    print(f"   配方 profile = {profile_name} | 输入 = {input_file} | 输出 = {output_file}")
+    print(f"   CP2K_BIN   = {slurmgen.resolve_cp2k_binary(profile)}")
+    data_dir = profile.cp2k_data_dir or __import__("config").find_cp2k_data_dir()
+    print(f"   data 目录   = {data_dir or '未探测到（脚本中已给出注释占位）'}")
+    print(f"   提交方式   : cd {target_dir} && sbatch {slurm.DEFAULT_SCRIPT}")
+    return 0
 
 
 def _dispatch(args):
@@ -74,6 +121,7 @@ def _dispatch(args):
     cmd_arg = args[0].lower()
     positionals = _positionals(args)
     flags = _run_flags(args)
+    profile = flags["profile"] or "cpu"
 
     if cmd_arg == 'cell':
         from opt import run_cell_opt_workflow
@@ -85,13 +133,17 @@ def _dispatch(args):
 
     elif cmd_arg == 'dos':
         import esc
-        esc.run_pdos_workflow()
+        esc.run_pdos_workflow(profile=profile)
+
+    elif cmd_arg == 'slurm':
+        return _generate_slurm_script(args, flags, positionals)
 
     elif cmd_arg == 'neb':
         from neb import run_neb_workflow
         run_neb_workflow(positionals[0] if positionals else "neb",
                          dry_run=flags["dry_run"], no_wait=flags["no_wait"],
-                         skip_endpoints=flags["skip_endpoints"], **_overrides(args))
+                         skip_endpoints=flags["skip_endpoints"], profile=profile,
+                         **_overrides(args))
 
     elif cmd_arg == 'neb3':
         from neb import run_neb3_workflow
@@ -100,13 +152,14 @@ def _dispatch(args):
     elif cmd_arg == 'aimd_single':
         from aimd import run_aimd_single_workflow
         run_aimd_single_workflow(positionals[0] if positionals else "md",
-                                 dry_run=flags["dry_run"], **_overrides(args))
+                                 dry_run=flags["dry_run"], profile=profile,
+                                 **_overrides(args))
 
     elif cmd_arg == 'aimd_grad':
         from aimd import run_aimd_grad_workflow
         run_aimd_grad_workflow(positionals[0] if positionals else "gradient_md",
                                submit=flags["submit"], max_parallel=flags["max_parallel"],
-                               dry_run=flags["dry_run"], **_overrides(args))
+                               dry_run=flags["dry_run"], profile=profile, **_overrides(args))
 
     elif cmd_arg == 'restart':
         import restart
@@ -125,7 +178,7 @@ def _dispatch(args):
                 return 1
             handlers[sub_flag]()
         else:
-            restart.run_restart_workflow()
+            restart.run_restart_workflow(profile=profile)
 
     elif cmd_arg == 'convert':
         import convert
