@@ -29,6 +29,7 @@ from helpers import (
 
 from flows.neb import neb
 from core import slurm
+import ui
 
 GEO_OPT_TEMPLATE = """&GLOBAL
   PROJECT cp2k
@@ -106,6 +107,27 @@ FS_XYZ = """     5
 #: target_elem / idx_start / idx_target / spin / n_replicas / nsteps_it / k_spring
 #: / interp / opt_type / ci_neb / conv / walltime
 NEB_ANSWERS = ["Fe", "1", "2", "", "3", "", "", "", "", "", "", ""]
+
+#: 失败的端点日志：明确命中 SCF 未收敛签名（唯一允许改输入的类别）
+SCF_FAILED_LOG = " *** SCF run NOT converged ***\n ABORT\n"
+
+#: 去掉 &OT 策略后的母版：&SCF 只有 EPS_SCF/MAX_SCF → 恢复阶梯从 0 级起步，
+#: 第一次 SCF 恢复必须升级到级别 1（OT + MINIMIZER DIIS + OUTER_SCF）。
+GEO_OPT_TEMPLATE_NO_OT = GEO_OPT_TEMPLATE.replace("      &OT ON\n", "").replace(
+    "      &END OT\n", "")
+
+
+def read_bytes(path):
+    with open(path, "rb") as fh:
+        return fh.read()
+
+
+def _unique_submit(submitted, base=1000):
+    """记录提交目录并返回各不相同的 Job ID（真实集群也不会复用 ID）。"""
+    def _submit(directory, **kwargs):
+        submitted.append(directory)
+        return str(base + len(submitted))
+    return _submit
 
 
 class NebWorkflowTests(unittest.TestCase):
@@ -232,6 +254,225 @@ class NebWorkflowTests(unittest.TestCase):
 
             self.assertIn("端点作业异常结束", output)
             self.assertIn("FAILED", output)
+
+    # ------------------------------------------------------------------
+    # B1：端点失败后的自动恢复（--scf-fallback N → recover_attempts）
+    #   · 只有 SCF 未收敛允许改输入后重投；
+    #   · NODE_FAIL 等瞬时故障原样重投（输入一字不改）；
+    #   · 超时/内存/磁盘只打印建议，绝不自动重投；
+    #   · recover_attempts=0（默认）完全不介入 = 原行为。
+    # ------------------------------------------------------------------
+    def _failure_logs(self, text=SCF_FAILED_LOG):
+        """给 IS/FS 端点目录各放一份失败日志（等价于端点作业的输出文件）。"""
+        for role in ("IS", "FS"):
+            write(os.path.join("neb", role, "geo_opt.out"), text)
+
+    def _snapshotting_recover(self, before):
+        """包一层 core.recovery.recover_directory，在被调用前抓取端点输入快照。"""
+        real_recover = neb.recovery.recover_directory
+
+        def spy(directory, **kwargs):
+            before[os.path.basename(os.path.normpath(directory))] = read_bytes(
+                os.path.join(directory, "geo_opt.inp"))
+            return real_recover(directory, **kwargs)
+
+        return spy
+
+    def test_scf_failure_escalates_endpoint_input_and_resubmits(self):
+        with workdir("neb-scf-recover"):
+            self._prepare()
+            # 基线 &SCF 里没有 &OT 策略 → 阶梯 0 级，第一次恢复应升到 1 级（OT+DIIS+OUTER_SCF）
+            write("geo_opt.inp", GEO_OPT_TEMPLATE_NO_OT)
+            self._failure_logs()
+
+            submitted = []
+
+            def fake_converged(work_dir, out_file="geo_opt.out"):
+                # 只有 &SCF 被升级过（出现 MINIMIZER DIIS）才算收敛
+                return "MINIMIZER DIIS" in read(os.path.join(work_dir, "geo_opt.inp"))
+
+            with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
+                 patched_inputs(NEB_ANSWERS), \
+                 mock.patch.object(slurm, "submit", side_effect=_unique_submit(submitted)), \
+                 mock.patch.object(slurm, "job_state",
+                                   side_effect=["FAILED", "FAILED", "COMPLETED", "COMPLETED"]), \
+                 mock.patch.object(slurm, "job_report",
+                                   side_effect=lambda jid: f"Job {jid}: FAILED"), \
+                 mock.patch.object(neb, "check_opt_convergence", side_effect=fake_converged):
+                output = run_silently(neb.run_neb_workflow, "neb", recover_attempts=2)[1]
+
+            names = [os.path.basename(d) for d in submitted]
+            self.assertEqual(names, ["IS", "FS", "IS", "FS", "path"],
+                             "两个端点都应被升级并第二次提交")
+
+            for role in ("IS", "FS"):
+                endpoint = read(os.path.join("neb", role, "geo_opt.inp"))
+                self.assertIn("&OT ON", endpoint, role)
+                self.assertIn("MINIMIZER DIIS", endpoint, role)
+                self.assertIn("&OUTER_SCF", endpoint, role)
+                backups = [n for n in os.listdir(os.path.join("neb", role))
+                           if n.endswith(".bak")]
+                self.assertTrue(backups, f"{role} 升级前必须时间戳留档原输入")
+
+            self.assertIn("[恢复]", output)
+            self.assertIn("第 1 次尝试 [IS]", output)
+            self.assertIn("类别 scf", output)
+            self.assertIn("动作 escalate_resubmit", output)
+
+    def test_timeout_recovery_advises_only_and_never_resubmits(self):
+        with workdir("neb-timeout-recover"):
+            self._prepare()
+
+            submitted = []
+            before = {}
+
+            with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
+                 patched_inputs(NEB_ANSWERS), \
+                 mock.patch.object(slurm, "submit", side_effect=_unique_submit(submitted)), \
+                 mock.patch.object(slurm, "job_state", return_value="TIMEOUT"), \
+                 mock.patch.object(neb.recovery, "recover_directory",
+                                   side_effect=self._snapshotting_recover(before)), \
+                 mock.patch.object(neb, "check_opt_convergence", return_value=True):
+                output = run_silently(neb.run_neb_workflow, "neb", recover_attempts=2)[1]
+
+            names = [os.path.basename(d) for d in submitted]
+            self.assertEqual(names, ["IS", "FS", "path"],
+                             "超时不属于可重投类别：端点不得出现额外提交")
+            for role in ("IS", "FS"):
+                endpoint = os.path.join("neb", role, "geo_opt.inp")
+                self.assertEqual(read_bytes(endpoint), before[role],
+                                 f"{role} 超时后输入必须逐字节不变")
+                self.assertIn("&OT ON", read(endpoint), role)
+                self.assertNotIn("MINIMIZER", read(endpoint), role)
+
+            self.assertIn("[恢复]", output)
+            self.assertIn("类别 timeout", output)
+            self.assertIn("动作 manual", output)
+            self.assertIn("墙钟", output)
+            self.assertNotIn("已升级", output)
+
+    def test_recover_attempts_zero_keeps_current_behaviour(self):
+        with workdir("neb-no-recover"):
+            self._prepare()
+            self._failure_logs()
+
+            submitted = []
+            with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
+                 patched_inputs(NEB_ANSWERS), \
+                 mock.patch.object(slurm, "submit", side_effect=_unique_submit(submitted)), \
+                 mock.patch.object(slurm, "job_state", return_value="FAILED"), \
+                 mock.patch.object(slurm, "job_report",
+                                   side_effect=lambda jid: f"Job {jid}: FAILED"), \
+                 mock.patch.object(neb, "check_opt_convergence", return_value=True):
+                # 不传 recover_attempts：默认 0 = 完全不介入
+                output = run_silently(neb.run_neb_workflow, "neb")[1]
+
+            self.assertNotIn("[恢复]", output)
+            self.assertEqual([os.path.basename(d) for d in submitted], ["IS", "FS", "path"])
+            self.assertIn("端点作业异常结束", output)
+            for role in ("IS", "FS"):
+                endpoint = read(os.path.join("neb", role, "geo_opt.inp"))
+                self.assertIn("&OT ON", endpoint, role)
+                self.assertNotIn("MINIMIZER", endpoint, role)
+                self.assertNotIn("&OUTER_SCF", endpoint, role)
+
+    def test_node_failure_resubmits_with_unchanged_input(self):
+        with workdir("neb-node-recover"):
+            self._prepare()
+
+            submitted = []
+            before = {}
+
+            with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
+                 patched_inputs(NEB_ANSWERS), \
+                 mock.patch.object(slurm, "submit", side_effect=_unique_submit(submitted)), \
+                 mock.patch.object(slurm, "job_state",
+                                   side_effect=["NODE_FAIL", "NODE_FAIL",
+                                                "COMPLETED", "COMPLETED"]), \
+                 mock.patch.object(slurm, "job_report",
+                                   side_effect=lambda jid: f"Job {jid}: NODE_FAIL"), \
+                 mock.patch.object(neb.recovery, "recover_directory",
+                                   side_effect=self._snapshotting_recover(before)), \
+                 mock.patch.object(neb, "check_opt_convergence", return_value=True):
+                output = run_silently(neb.run_neb_workflow, "neb", recover_attempts=1)[1]
+
+            names = [os.path.basename(d) for d in submitted]
+            self.assertEqual(names, ["IS", "FS", "IS", "FS", "path"],
+                             "瞬时故障应原样重投一次")
+            for role in ("IS", "FS"):
+                endpoint = os.path.join("neb", role, "geo_opt.inp")
+                self.assertEqual(read_bytes(endpoint), before[role],
+                                 f"{role} 瞬时故障重投不得改输入")
+                self.assertNotIn("MINIMIZER", read(endpoint), role)
+                self.assertNotIn("&OUTER_SCF", read(endpoint), role)
+
+            self.assertIn("类别 node", output)
+            self.assertIn("动作 resubmit_same", output)
+            self.assertIn("输入保持不变", output)
+
+    def test_recovery_loop_is_bounded_even_if_the_cluster_keeps_failing(self):
+        """病态集群（永远 NODE_FAIL）不得把守护循环拖成死循环。"""
+        with workdir("neb-recover-bounded"):
+            self._prepare()
+
+            submitted = []
+            with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
+                 patched_inputs(NEB_ANSWERS), \
+                 mock.patch.object(slurm, "submit", side_effect=_unique_submit(submitted)), \
+                 mock.patch.object(slurm, "job_state", return_value="NODE_FAIL"), \
+                 mock.patch.object(slurm, "job_report",
+                                   side_effect=lambda jid: f"Job {jid}: NODE_FAIL"), \
+                 mock.patch.object(neb, "check_opt_convergence", return_value=True):
+                output = run_silently(neb.run_neb_workflow, "neb", recover_attempts=99)[1]
+
+            names = [os.path.basename(d) for d in submitted]
+            self.assertEqual(names.count("IS"), 1 + neb.MAX_RECOVER_ROUNDS,
+                             "硬上限必须生效：额度再大也不能无限重投")
+            self.assertEqual(names.count("FS"), 1 + neb.MAX_RECOVER_ROUNDS)
+            self.assertIn("停止自动恢复", output)
+            self.assertIn(f"单目录上限 {neb.MAX_RECOVER_ROUNDS} 轮", output)
+
+    def test_final_neb_job_is_submitted_through_ui_submit_task(self):
+        """A1：最终 NEB 单作业提交必须走 ui.submit_task（唯一提交出口）。"""
+        with workdir("neb-submit-routing"):
+            self._prepare()
+
+            with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
+                 patched_inputs(NEB_ANSWERS), \
+                 mock.patch.object(ui, "submit_task", return_value="9999") as submit_task, \
+                 mock.patch.object(slurm, "submit", side_effect=_unique_submit([])) as raw_submit, \
+                 mock.patch.object(slurm, "job_state", return_value="COMPLETED"), \
+                 mock.patch.object(neb, "check_opt_convergence", return_value=True):
+                run_silently(neb.run_neb_workflow, "neb")
+
+            submit_task.assert_called_once_with(os.path.join("neb", "path"),
+                                                dry_run=False, submit=True)
+            self.assertEqual([call.args[0] for call in raw_submit.call_args_list],
+                             [os.path.join("neb", "IS"), os.path.join("neb", "FS")],
+                             "端点仍是成对提交（多作业流程），不并入单作业出口")
+
+    def test_failed_final_submission_only_advises(self):
+        """路径作业投递失败：只诊断（[恢复] 行），绝不改输入、不自动重投。"""
+        with workdir("neb-path-submit-failed"):
+            self._prepare()
+
+            submitted = []
+            with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
+                 patched_inputs(NEB_ANSWERS), \
+                 mock.patch.object(ui, "submit_task", return_value=None), \
+                 mock.patch.object(slurm, "submit", side_effect=_unique_submit(submitted)), \
+                 mock.patch.object(slurm, "job_state", return_value="COMPLETED"), \
+                 mock.patch.object(neb, "check_opt_convergence", return_value=True):
+                output = run_silently(neb.run_neb_workflow, "neb", recover_attempts=2)[1]
+
+            path_inp = os.path.join("neb", "path", "neb.inp")
+            self.assertIn("&SCF", read(path_inp))
+            self.assertNotIn("MINIMIZER", read(path_inp), "投递失败不得升级 neb.inp")
+            self.assertEqual([os.path.basename(d) for d in submitted], ["IS", "FS"],
+                             "路径作业不得被自动重投")
+            self.assertIn("[恢复]", output)
+            self.assertIn("类别 unknown", output)
+            self.assertIn("动作 manual", output)
 
     def test_dry_run_generates_inputs_without_submitting(self):
         with workdir("neb-dry"):

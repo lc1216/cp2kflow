@@ -3,8 +3,10 @@ import sys
 import glob
 import re
 import numpy as np
+import ui
 from core import config
 from core import cp2kinp
+from core import recovery
 from core import slurm
 from core import slurmgen
 from ..common import (ase_read, ase_write, find_mic, NEB, parse_cell_from_inp,
@@ -14,6 +16,19 @@ from ..common import (ase_read, ase_write, find_mic, NEB, parse_cell_from_inp,
 
 #: 端点守护轮询间隔（秒）；排队拥堵时长时间等待属正常现象
 WATCH_POLL_SECONDS = 30
+
+#: 单个目录自动恢复的轮数硬上限：即便集群持续 NODE_FAIL，
+#: 守护循环也必须在有限轮内停下，绝不能把工作流拖成死循环。
+MAX_RECOVER_ROUNDS = 5
+
+
+def _recovery_line(directory, attempt, result):
+    """把 core.recovery 的判定渲染成一行 [恢复] 日志。
+
+    打印只留在工作流这一层：core.recovery 保持安静，便于被别的入口复用。
+    """
+    return (f"  [恢复] 第 {attempt} 次尝试 [{os.path.basename(os.path.normpath(directory))}] "
+            f"类别 {result['category']} / 动作 {result['action']}：{result['message']}")
 
 
 def check_opt_convergence(work_dir, out_file="geo_opt.out"):
@@ -39,7 +54,7 @@ def load_structure_from_dir(folder, explicit_cell):
 
 def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
                      dry_run=False, no_wait=False, skip_endpoints=False, profile="cpu",
-                     ci_neb=None, ci_steps=None):
+                     ci_neb=None, ci_steps=None, recover_attempts=0):
     print("\n" + "=" * 70)
     print(f"    🌟 NEB 一体化全自动工作流: 端点建档优化 ➔ 守护监听 ➔ 路径自动插值提交")
     print(f"    工作区根目录: [{base_dir}]")
@@ -250,7 +265,7 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
             return
 
         # ---------------------------------------------------------
-        # [4/4] 守护监听 ➔ 收敛后全自动插值建档并提交 NEB
+        # [4/4] 守护监听 ➔ （可选）失败自动恢复 ➔ 收敛后全自动插值建档并提交 NEB
         # ---------------------------------------------------------
         print(f"\n🔍 [Stage 2/3] 等待端点作业离开队列"
               f"（每 {WATCH_POLL_SECONDS} 秒轮询一次状态）...")
@@ -260,18 +275,64 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
             detail = " | ".join(f"{jid}:{st}" for jid, st in states.items())
             print(f"  -> [{stamp}] {detail}", end="\r")
 
-        result = slurm.wait_for([job_is, job_fs], poll_seconds=WATCH_POLL_SECONDS, on_tick=_tick)
-        print()
+        # 端点失败后的处置全部交给 core.recovery 裁决：
+        #   只有 SCF 未收敛才升级 &SCF 后重投；瞬时节点故障原样重投；
+        #   超时/内存/磁盘/未知一律不自动重投，只打印该改什么。
+        tracked = {is_dir: job_is, fs_dir: job_fs}
+        attempts_left = {is_dir: recover_attempts, fs_dir: recover_attempts}
+        rounds_used = {is_dir: 0, fs_dir: 0}
+        endpoint_states = {}
 
-        if result.failed:
-            print("\n  ❌ 端点作业异常结束：")
-            for jid in result.failed:
-                print(f"     {slurm.job_report(jid)}")
-        else:
-            print("\n  💡 IS 与 FS 计算均已退出队列，正在校验收敛完整性...")
+        while True:
+            result = slurm.wait_for(list(tracked.values()),
+                                    poll_seconds=WATCH_POLL_SECONDS, on_tick=_tick)
+            print()
 
-        is_done = check_opt_convergence(is_dir)
-        fs_done = check_opt_convergence(fs_dir)
+            for directory, jid in tracked.items():
+                endpoint_states[directory] = result.states.get(jid, slurm.UNKNOWN_STATE)
+            failed_ids = set(result.failed)
+
+            if result.failed:
+                print("\n  ❌ 端点作业异常结束：")
+                for jid in result.failed:
+                    print(f"     {slurm.job_report(jid)}")
+            else:
+                print("\n  💡 IS 与 FS 计算均已退出队列，正在校验收敛完整性...")
+
+            is_done = check_opt_convergence(is_dir)
+            fs_done = check_opt_convergence(fs_dir)
+            converged = {is_dir: is_done, fs_dir: fs_done}
+
+            if recover_attempts <= 0:
+                break  # 未开启自动恢复：完全保持原有行为
+
+            resubmitted = False
+            for directory in (is_dir, fs_dir):
+                if tracked.get(directory) not in failed_ids and converged[directory]:
+                    continue
+                if attempts_left[directory] <= 0 or rounds_used[directory] >= MAX_RECOVER_ROUNDS:
+                    print(f"  [恢复] [{os.path.basename(os.path.normpath(directory))}] 停止自动恢复："
+                          f"剩余次数 {attempts_left[directory]}，已尝试 {rounds_used[directory]} 轮"
+                          f"（单目录上限 {MAX_RECOVER_ROUNDS} 轮），不再自动重投")
+                    continue
+
+                rounds_used[directory] += 1
+                outcome = recovery.recover_directory(
+                    directory, state=endpoint_states.get(directory),
+                    attempts_left=attempts_left[directory], submit=not dry_run)
+                print(_recovery_line(directory, rounds_used[directory], outcome))
+
+                if (outcome["action"] in ("escalate_resubmit", "resubmit_same")
+                        and outcome.get("job_id")):
+                    attempts_left[directory] -= 1
+                    tracked[directory] = outcome["job_id"]
+                    resubmitted = True
+
+            if not resubmitted:
+                break  # 无可重投的恢复动作：交回原有失败处理
+            print(f"  🔁 [恢复] 已自动重投端点作业并重回守护监听"
+                  f"（IS 剩余 {attempts_left[is_dir]} 次 / FS 剩余 {attempts_left[fs_dir]} 次）")
+
         if not (is_done and fs_done):
             print(f"  ❌ 端点优化未完全收敛或异常退出！(IS 收敛: {is_done}, FS 收敛: {fs_done})")
             print("  ⚠️ 中断自动化流，请进入对应子目录排查日志。")
@@ -421,7 +482,18 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
                            profile=profile, source_dir=".")
 
     print("\n🚀 正在提交最终 NEB 橡皮筋优化作业...")
-    job_neb = slurm.submit(path_dir, dry_run=dry_run)
+    # A1：单作业提交统一走 ui.submit_task（与 aimd_single 等同一出口；
+    # --dry-run 由 ui.plan_submission 短路，只回显不提交）
+    job_neb = ui.submit_task(path_dir, dry_run=dry_run, submit=True)
+    if not job_neb:
+        # 路径作业是"投递后即返回"——本流程不等待它跑完，因此这里唯一能判定的失败是
+        # "没能提交成功"。只做诊断、绝不自动重投（submit=False、attempts_left=0），
+        # 免得在真实故障未知时改输入或白烧机时。
+        outcome = recovery.recover_directory(path_dir, state=None, attempts_left=0,
+                                            submit=False)
+        print(_recovery_line(path_dir, 1, outcome))
+        print("     （NEB 路径作业为投递后即返回，本流程不等待其运行；以上分类仅供参考，"
+              "请按建议排查后再重投）")
     print("\n" + "=" * 70)
     print(f"🎉 【NEB 全自动流水线部署成功】")
     print(f"  -> NEB 任务工作区 : {os.path.abspath(path_dir)}")
