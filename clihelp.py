@@ -21,6 +21,7 @@ COMMANDS = {
     # 工具
     "slurm": "生成/更新提交脚本（内置 cpu/gpu profile）",
     "scf": "SCF 失败诊断与 &SCF 升级重投",
+    "recover": "失败分类与自动恢复（只有 SCF 才改输入）",
     "spec": "非交互任务规格（脚本/CI 驱动）",
     "help": "帮助菜单",
 }
@@ -93,9 +94,12 @@ def print_help_menu():
     print("   --submit / --max-parallel N                : aimd_grad 批量提交 (N 为每波并行上限，队列友好)")
     print("   --ci-neb / --no-ci-neb [--ci-steps N]      : neb 启用爬坡像 CI-NEB (&CI_NEB, 默认先做 5 步 IT-NEB)")
     print("")
-    print("【🔁 SCF 自动降级 (scf)】")
+    print("【🔁 失败恢复 (scf / recover)】")
     print("   - python cp2kflow.py scf [目录] [--level N] [--dry-run] [--submit]")
     print("     读日志诊断 SCF 不收敛 → 按阶梯升级 &SCF 策略（原输入时间戳留档）→ 打印/执行重投命令")
+    print("   - python cp2kflow.py recover [目录] [--attempts N] [--state STATE] [--submit]")
+    print("     失败分类与自动恢复：只有 SCF 未收敛才改输入并重投；超时/内存/磁盘只给建议不改输入；")
+    print("     节点瞬时故障（NODE_FAIL）原样重投。可用 --state 直接按 Slurm 状态判定")
     print("")
     print("【📋 SPEC 模块 - 非交互任务规格 (脚本/CI 可驱动)】")
     print("   - python cp2kflow.py spec <规格.json>      : 按规格文件跑完整工作流，不再逐条提问")

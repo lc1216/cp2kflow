@@ -56,6 +56,7 @@
 |---|---|
 | `slurm [目录] [--profile cpu\|gpu] [--print]` | 用内置 profile 生成/更新提交脚本，不再依赖外源 `.sh` 母版 |
 | `scf [目录] [--level N] [--dry-run] [--submit]` | 读日志诊断 SCF 不收敛 → 按阶梯升级 `&SCF`（原输入时间戳留档）→ 打印/执行重投 |
+| `recover [目录] [--attempts N] [--state STATE] [--submit]` | **失败分类与自动恢复**：只有 SCF 未收敛才改输入并重投；超时/内存/磁盘只给建议不改输入；`NODE_FAIL` 等瞬时故障原样重投。`--state` 可直接按 Slurm 状态判定 |
 | `spec <规格.json>` | 非交互跑完整工作流（参数用真实函数签名校验，回答不足时指出具体提问） |
 | `spec --template <workflow>` | 生成规格骨架（含全部可传参数与提问顺序） |
 | `help` / `-h` | 帮助菜单 |

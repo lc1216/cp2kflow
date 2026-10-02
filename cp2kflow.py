@@ -17,7 +17,7 @@ def _overrides(args):
 #: 需要跟一个数值/取值的开关，避免其取值被当成位置参数（目录名/帧号）
 VALUE_FLAGS = {"--charge", "--mult", "--max-parallel", "--poll",
                "--profile", "--input", "--output", "--job-name",
-               "--ci-steps", "--level"}
+               "--ci-steps", "--level", "--attempts", "--state"}
 
 
 def _positionals(args):
@@ -43,7 +43,7 @@ def _run_flags(args):
              "submit": False, "max_parallel": 0, "profile": None,
              "input_file": None, "output_file": None, "job_name": None,
              "print_only": False, "ci_neb": None, "ci_steps": None, "template": False,
-             "level": None}
+             "level": None, "attempts": None, "state": None}
     value_flags = {"--profile": "profile", "--input": "input_file",
                    "--output": "output_file", "--job-name": "job_name"}
     i = 1
@@ -72,6 +72,21 @@ def _run_flags(args):
                 flags["ci_steps"] = int(raw)
             except (TypeError, ValueError):
                 raise ValueError(f"--ci-steps 需要一个整数，收到 {raw!r}")
+            if not eq:
+                i += 1
+        elif key == "--attempts":
+            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
+            try:
+                flags["attempts"] = int(raw)
+            except (TypeError, ValueError):
+                raise ValueError(f"--attempts 需要一个整数，收到 {raw!r}")
+            if not eq:
+                i += 1
+        elif key == "--state":
+            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
+            if raw is None:
+                raise ValueError("--state 后面缺少取值（如 OUT_OF_MEMORY / TIMEOUT / NODE_FAIL）")
+            flags["state"] = raw
             if not eq:
                 i += 1
         elif key == "--level":
@@ -204,6 +219,31 @@ def _dispatch(args):
         if applied["backup"]:
             print(f"  ➔ 原输入已备份: {os.path.basename(applied['backup'])}")
         ui.submit_task(target_dir, submit=True if flags["submit"] else None)
+
+    elif cmd_arg == 'recover':
+        from core import recovery
+        from core import slurm
+        target_dir = positionals[0] if positionals else "."
+        if not os.path.isdir(target_dir):
+            print(f"[错误] 目录不存在: {target_dir}")
+            return 1
+        if recovery.scf_guard.find_log(target_dir) is None and not flags["state"]:
+            print(f"[错误] {target_dir} 里没找到日志文件（*.out / *.log）；"
+                  "若只想按 Slurm 状态恢复，请加 --state <STATE>")
+            return 1
+        attempts = flags["attempts"] if flags["attempts"] is not None else 1
+        result = recovery.recover_directory(target_dir, state=flags["state"],
+                                            attempts_left=attempts,
+                                            submit=bool(flags["submit"]) and not flags["dry_run"])
+        print(f"  ➔ 分类 : {result['category']}（{result['reason']}）")
+        if result.get("evidence"):
+            print(f"     证据: ...{result['evidence']}...")
+        print(f"  ➔ 处置 : {result['message']}")
+        if result.get("advice"):
+            print(f"     建议: {result['advice']}")
+        if result["action"] in ("escalate_resubmit", "resubmit_same") and not result["job_id"]:
+            print(f"     手动提交: cd {target_dir} && sbatch {slurm.DEFAULT_SCRIPT}")
+        return 0 if result["category"] != "unknown" else 1
 
     elif cmd_arg == 'spec':
         from core import spec as spec_module
