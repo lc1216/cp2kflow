@@ -101,11 +101,25 @@ python tests/_demo_fix_evidence.py
 | `restart.py` | 按 PROJECT 前缀分组断点文件：多项目时让用户选（避免误接力别人的计算）；同项目内优先 `-1.restart`（CP2K 语义上恒为最新）；并提示 `*RESTART.wfn` 与已含 `&EXT_RESTART` 的输入 |
 | `neb/neb.py` | 爬坡像 CI-NEB：`&CI_NEB` 段（存在即启用）+ `NSTEPS_IT`；交互提问或 `--ci-neb`/`--no-ci-neb`/`--ci-steps` 锁定 |
 | `spec.py` | 非交互任务规格：`workflow` + `options` + `answers`；参数用真实函数签名校验，回答不足时报出具体提问。CLI：`spec <file.json>` / `spec --template <workflow>`（YAML 需 PyYAML） |
+| `aimd/utils.py` | 初速度语义修正（**手册核对后才动手**）：`&VELOCITY` 属于 `FORCE_EVAL/SUBSYS`（显式速度数据、无温度关键字），母版继承来的显式初速度默认**丢弃**，改由 `&MD TEMPERATURE` 重新随机生成；需要时可显式保留。另可写 `&GLOBAL/SEED` 让随机初速度可复现 |
+| `aimd/utils.py` | 定压系综判定修正：`NPT_I/NPT_F/NPT_IA/NPE_F/NPE_I` 都给 `&BAROSTAT`；`NPE_*`（恒压不控温）不再被塞进 `&THERMOSTAT`。`&BAROSTAT` 不写 `TYPE`（该段没有此关键字） |
 
-新增测试：`test_phase6_features.py`、`test_restart_projects.py`、`test_spec.py`。
+新增测试：`test_phase6_features.py`、`test_restart_projects.py`、`test_spec.py`、
+`test_aimd_velocity.py`。
 
-尚未做的 Phase 6 候选：AIMD `&VELOCITY` 初速度/NPT 自由度限制、`dos` 的 GW 参数面板、
+尚未做的 Phase 6 候选：`dos` 的 GW 参数面板、
 SCF 失败自动降级（需提交脚本层面的重试包装）。
+
+**CP2K 关键字事实备忘（核对过手册，改动前先看这里）**：
+- `&VELOCITY` 在 `FORCE_EVAL > SUBSYS` 下，是显式速度数据（vx vy vz），**没有温度关键字**；
+  `&MOTION` 下没有 `VELOCITY`。按温度赋初速度靠 `&MD/TEMPERATURE`；可复现靠 `&GLOBAL/SEED`。
+- `&MD/ENSEMBLE` 合法值：NVE / NVT / NPT_I / NPT_F / NPT_IA / NPE_F / NPE_I / MSST /
+  MSST_DAMPED / HYDROSTATICSHOCK / ISOKIN / REFTRAJ / LANGEVIN / NVT_ADIABATIC。
+- `&MD/BAROSTAT` 关键字只有 PRESSURE / TEMPERATURE / TEMP_TOL / TIMECON / VIRIAL，**无 TYPE**；
+  它自己带一个 `&BAROSTAT/THERMOSTAT`（TYPE 默认 SAME_AS_PARTICLE）。
+- `&MD/THERMOSTAT`：TYPE ∈ {NOSE, CSVR, GLE, AD_LANGEVIN}，REGION 默认 GLOBAL；
+  CSVR 的时间常数是 `&THERMOSTAT/CSVR/TIMECON`（默认 1000 fs）。
+- `&MOTION/&BAND/&CI_NEB`：只有 `NSTEPS_IT`（默认 5），**段存在即启用**爬坡像。
 
 ## 输入文件结构化（Phase 5）
 

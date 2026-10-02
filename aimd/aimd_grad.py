@@ -10,7 +10,8 @@ from common import (ase_read, parse_last_frame, find_structure_file, load_inheri
 from aimd.utils import rebuild_inp_for_aimd
 
 def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mult=None,
-                           submit=False, max_parallel=0, dry_run=False, profile="cpu"):
+                           submit=False, max_parallel=0, dry_run=False, profile="cpu",
+                           velocity_seed=None, keep_inherited_velocity=False):
     print("\n" + "=" * 68)
     print(f"    工作流 (aimd_grad): 梯度累计扣取原子 AIMD 全自动建档 -> [{target_dir}]")
     print("=" * 68)
@@ -112,6 +113,14 @@ def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mul
         
     temp = float(input("  -> 模拟温度 TEMPERATURE (K) [默认 300.0]: ").strip() or "300.0")
     ensemble = input("  -> 系综选择 (NVT / NPT / NVE) [默认 NVT]: ").strip().upper() or "NVT"
+
+    # 初速度：默认丢弃母版里显式指定的 &SUBSYS/&VELOCITY，由 CP2K 按 TEMPERATURE 重新生成
+    if input("  -> 是否沿用母版 &SUBSYS/&VELOCITY 里显式指定的初速度? "
+             "[y/n, 默认n = 按 TEMPERATURE 重新随机生成]: ").strip().lower() == 'y':
+        keep_inherited_velocity = True
+    if velocity_seed is None:
+        seed_input = input("  -> 初速度随机种子 &GLOBAL/SEED [整数, 直接回车用 CP2K 默认 2000]: ").strip()
+        velocity_seed = int(seed_input) if seed_input else None
     
     csvr_timecon = "50.0"
     if ensemble in ["NVT", "NPT"]:
@@ -234,6 +243,8 @@ def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mul
             eps_scf_val=eps_scf_val,
             baro_press=baro_press,
             baro_timecon=baro_timecon,
+            velocity_seed=velocity_seed,
+            keep_inherited_velocity=keep_inherited_velocity,
             source=os.path.abspath(geo_template)
         )
 

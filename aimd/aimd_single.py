@@ -11,7 +11,8 @@ from common import (ase_read, ase_write, parse_last_frame, find_structure_file,
 from aimd.utils import rebuild_inp_for_aimd
 
 def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
-                             dry_run=False, profile="cpu"):
+                             dry_run=False, profile="cpu",
+                             velocity_seed=None, keep_inherited_velocity=False):
     print("\n==================================================")
     print(f"    工作流 (aimd_single): 单点特异性高级 AIMD 反应区构建 -> [主目录: {target_dir}]    ")
     print("==================================================")
@@ -91,6 +92,14 @@ def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
     timestep = float(input("  -> TIMESTEP (fs) [默认 1.0]: ").strip() or "1.0")
     temp = float(input("  -> TEMPERATURE(K)[默认 300]: ").strip() or "300")
     ensemble = input("  -> ENSEMBLE      [默认 NVT]: ").strip().upper() or "NVT"
+
+    # 初速度：默认丢弃母版里显式指定的 &SUBSYS/&VELOCITY，由 CP2K 按 TEMPERATURE 重新生成
+    if input("  -> 是否沿用母版 &SUBSYS/&VELOCITY 里显式指定的初速度? "
+             "[y/n, 默认n = 按 TEMPERATURE 重新随机生成]: ").strip().lower() == 'y':
+        keep_inherited_velocity = True
+    if velocity_seed is None:
+        seed_input = input("  -> 初速度随机种子 &GLOBAL/SEED [整数, 直接回车用 CP2K 默认 2000]: ").strip()
+        velocity_seed = int(seed_input) if seed_input else None
     
     print_freq = input("  -> 轨迹/力学输出频率 [默认 10]: ").strip() or "10"
     restart_freq = input("  -> 断点重启生成频率 [默认 1000]: ").strip() or "1000"
@@ -112,6 +121,8 @@ def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
     aimd_inp_content = rebuild_inp_for_aimd(geo_inp_lines, optimized_atoms, steps, timestep, temp, ensemble, scf_choice, 
                                             decision.charge, decision.multiplicity, decision.uks, print_forces,
                                             print_freq, restart_freq, backup_copies, csvr_timecon, eps_scf_val, baro_press, baro_timecon,
+                                            velocity_seed=velocity_seed,
+                                            keep_inherited_velocity=keep_inherited_velocity,
                                             source=os.path.abspath(geo_template))
     os.makedirs(target_dir, exist_ok=True)
     with open(os.path.join(target_dir, "aimd.inp"), 'w', encoding='utf-8') as f: f.writelines(aimd_inp_content)

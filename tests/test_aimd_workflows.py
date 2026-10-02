@@ -96,8 +96,9 @@ def _prepare_session():
     write_cp2k_trajectory("cp2k", cells=[(1, 0.0, (6.0, 0, 0, 0, 6.0, 0, 0, 0, 6.0))], frames=[FRAME])
 
 
-#: aimd_single 交互答案：删 1 个 Fe（指定序号 1），其余全默认
-AIMD_SINGLE_ANSWERS = ["y", "Fe", "1", "2", "1", "1", "", "", "", "", "", "", "", "", "", "", "", "n", ""]
+#: aimd_single 交互答案：删 1 个 Fe（指定序号 1），其余全默认。
+#: 提问顺序见 spec.PROMPT_ORDERS["aimd_single"]（第 11/12 条是初速度提问）
+AIMD_SINGLE_ANSWERS = ["y", "Fe", "1", "2", "1", "1"] + [""] * 13 + ["n", ""]
 
 
 class AimdSingleSpinTests(unittest.TestCase):
@@ -139,7 +140,8 @@ class AimdSingleSpinTests(unittest.TestCase):
 
 
 #: aimd_grad 交互答案：Fe 每次扣 1 => 阶段 0/1/2，然后全默认
-AIMD_GRAD_ANSWERS = ["Fe", "1", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "n", ""]
+#: 提问顺序见 spec.PROMPT_ORDERS["aimd_grad"]（第 11/12 条是初速度提问）
+AIMD_GRAD_ANSWERS = ["Fe", "1"] + [""] * 16 + ["n", ""]
 
 
 class AimdGradSpinTests(unittest.TestCase):

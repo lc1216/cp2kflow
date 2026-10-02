@@ -58,11 +58,19 @@ def _scf_body_ot_diis(eps_scf_val):
 def rebuild_inp_for_aimd(orig_lines, current_atoms, steps, timestep, temp, ensemble, scf_choice, 
                         final_charge, final_mult, inherited_uks, print_forces,
                         print_freq, restart_freq, backup_copies, csvr_timecon, eps_scf_val,
-                        baro_press="1.0", baro_timecon="100.0", source="geo_opt.inp"):
+                        baro_press="1.0", baro_timecon="100.0",
+                        velocity_seed=None, keep_inherited_velocity=False,
+                        source="geo_opt.inp"):
     """🧠 高精动力学状态机流式文本编译器：深度支持 NVT / NVE / NPT 全系综与手动 I/O 控制线
 
     模板结构不合法或缺少必需段时抛 ValueError（而不是 IndexError / 静默截断），
     source 仅用于在错误信息里指明模板来源。返回行列表，供 writelines 使用。
+
+    初速度处理（依据 CP2K 手册：&VELOCITY 是 FORCE_EVAL>SUBSYS 下的**显式速度数据**段，
+    本身没有温度关键字；按温度生成初速度由 &MD 的 TEMPERATURE 控制）：
+    - 默认**丢弃**母版里继承来的 &SUBSYS/&VELOCITY，改由 CP2K 按 &MD TEMPERATURE
+      重新随机生成初速度（keep_inherited_velocity=True 时才保留母版的显式速度）；
+    - velocity_seed 给定时写 &GLOBAL/SEED，让这次随机初速度可复现。
     """
     try:
         doc = cp2kinp.parse(orig_lines)
@@ -119,29 +127,48 @@ def rebuild_inp_for_aimd(orig_lines, current_atoms, steps, timestep, temp, ensem
             scf.body = [item for item in scf.body
                         if not (isinstance(item, cp2kinp.Section) and item.name == "PRINT")]
 
-    # 6. &MOTION：丢掉旧的运动控制段，重建 &MD 与 &PRINT
+    # 6. &MOTION：丢掉旧的运动控制段，重建 &MD / &PRINT
     #    ⚠️ &CONSTRAINT（冻结原子/固定底部层）必须保留：静默丢掉会改变物理条件
     motion.drop_children(keep=("CONSTRAINT",))
     if motion.first("CONSTRAINT") is not None:
         print("  -> [约束继承] 已保留母版 &MOTION/&CONSTRAINT 冻结原子设置")
     md_ensemble = "NPT_I" if ensemble == "NPT" else ensemble
+    # 定压系综（NPT_I / NPT_F / NPT_IA / NPE_F / NPE_I）都需要控压段；
+    # 控温段只有含温度控制的系综才需要（NPE_* 是"恒压不控温"）
+    needs_barostat = md_ensemble.startswith(("NPT", "NPE"))
+    needs_thermostat = md_ensemble.startswith(("NVT", "NPT", "LANGEVIN", "ISOKIN"))
     md = motion.append_section("MD", lines=[
         f"    ENSEMBLE {md_ensemble}\n",
         f"    STEPS {steps}\n",
         f"    TIMESTEP {timestep}\n",
         f"    TEMPERATURE {temp}\n",
     ])
-    if ensemble == "NPT":
+    if needs_barostat:
         md.append_section("BAROSTAT", lines=[
             f"      PRESSURE [bar] {baro_press}\n",
             f"      TIMECON {baro_timecon}\n",
         ])
-    if ensemble in ("NVT", "NPT"):
+    if needs_thermostat:
         thermostat = md.append_section("THERMOSTAT", lines=[
             "      REGION GLOBAL\n",
             "      TYPE CSVR\n",
         ])
         thermostat.append_section("CSVR", lines=[f"        TIMECON {csvr_timecon}\n"])
+
+    # 6b. 初速度（依据 CP2K 手册核对结果）
+    #     &VELOCITY 是 FORCE_EVAL>SUBSYS 下的**显式速度数据**段（无温度关键字），
+    #     按温度生成初速度由 &MD 的 TEMPERATURE 控制。母版里若残留显式初速度，
+    #     不清掉就会被静默沿用 —— 默认丢弃，只有显式要求时才保留。
+    if doc.find("FORCE_EVAL/SUBSYS/VELOCITY") is not None:
+        if keep_inherited_velocity:
+            print("  -> [初速度] 保留母版 &SUBSYS/&VELOCITY 中显式指定的初速度")
+        else:
+            doc.drop_path("FORCE_EVAL/SUBSYS/VELOCITY")
+            print("  -> [初速度] 已丢弃母版 &SUBSYS/&VELOCITY：改由 CP2K 按 &MD 的 TEMPERATURE "
+                  "重新随机生成初速度")
+    if velocity_seed is not None:
+        doc.ensure("GLOBAL").set("SEED", velocity_seed)
+        print(f"  -> [初速度] 已写入 &GLOBAL/SEED {velocity_seed}：本次随机初速度可复现")
 
     printer = motion.append_section("PRINT")
     printer.append_section("TRAJECTORY", lines=["      FORMAT xyz\n"]).append_section(
