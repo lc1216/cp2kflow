@@ -103,6 +103,22 @@ def backup_file(path, suffix=".bak", overwrite=False):
     return target
 
 
+#: 结构兜底优先级：CONTCAR（外部/convert 产出）> POSCAR.relaxed（geo 产出）> POSCAR（用户原始输入）
+DEFAULT_STRUCTURE_ORDER = ("CONTCAR", "POSCAR.relaxed", "POSCAR")
+
+
+def find_structure_file(candidates=DEFAULT_STRUCTURE_ORDER):
+    """按优先级返回第一个存在的结构文件路径；都不存在返回 None。
+
+    注意 POSCAR.relaxed 的位置：P0-4 之后 geo 不再覆盖 POSCAR，若不在这里优先
+    取用松弛结构，下游（dos/aimd 的兜底路径）会静默退回未松弛的原始晶胞。
+    """
+    for name in candidates:
+        if os.path.exists(name):
+            return name
+    return None
+
+
 def select_file(candidates, prompt="请选择要处理的文件", default=1):
     """候选唯一时直接返回；多个候选时列出编号让用户选择。"""
     if not candidates:

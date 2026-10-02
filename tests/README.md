@@ -40,6 +40,7 @@ python tests/_demo_fix_evidence.py
 - `test_restart.py`：`cp2k_restart.sh` 的 INPUT_FILE / OUTPUT_FILE 改写、最新断点选择、Slurm 日志不被误当主日志
 - `test_cell_opt.py`：`POTENTIAL`/`BASIS_SET` 后缀不被重复追加、`RUN_TYPE` 强制、磁性/Hubbard 注入、陈旧产物的备份与失败退出
 - `test_geo_opt.py`：原始 `POSCAR` 不被覆盖、母版缝合结果正确
+- `test_esc.py`：`dos` 的结构底相优先级（CONTCAR > POSCAR.relaxed > POSCAR）
 - `test_convert.py`：原生 `*-pos-1.xyz` 与既有 `CONTCAR` 不被覆盖、输出自动备份
 - `test_aimd_utils.py`：AIMD 输入改写正常路径 + 模板缺段时给出明确错误
 - `test_conv.py`：缺 `neb.inp` 时明确报错而非 IndexError

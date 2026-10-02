@@ -2,7 +2,7 @@ import os
 import sys
 import random
 import re
-from common import ase_read, parse_last_frame
+from common import ase_read, parse_last_frame, find_structure_file
 from aimd.utils import rebuild_inp_for_aimd
 
 def run_aimd_grad_workflow(target_dir="gradient_md"):
@@ -17,7 +17,12 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
         
     base_atoms = parse_last_frame(".")
     if base_atoms is None:
-        base_atoms = ase_read("POSCAR") if os.path.exists("POSCAR") else sys.exit(1)
+        fallback = find_structure_file(("POSCAR.relaxed", "POSCAR"))
+        if fallback is None:
+            print("❌ 未检测到任何可用结构文件（轨迹 / POSCAR.relaxed / POSCAR）！")
+            sys.exit(1)
+        base_atoms = ase_read(fallback)
+        print(f"  -> [结构兜底] 轨迹缺失，改用 {fallback}")
     with open(geo_template, 'r', encoding='utf-8') as f:
         geo_inp_lines = f.readlines()
         

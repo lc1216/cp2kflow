@@ -3,7 +3,7 @@ import sys
 import random
 import re
 import subprocess
-from common import ase_read, ase_write, parse_last_frame
+from common import ase_read, ase_write, parse_last_frame, find_structure_file
 from aimd.utils import rebuild_inp_for_aimd
 
 def run_aimd_single_workflow(target_dir="md"):
@@ -14,7 +14,13 @@ def run_aimd_single_workflow(target_dir="md"):
     if not os.path.exists(geo_template): sys.exit(1)
         
     optimized_atoms = parse_last_frame(".")
-    if optimized_atoms is None: optimized_atoms = ase_read("POSCAR") if os.path.exists("POSCAR") else sys.exit(1)
+    if optimized_atoms is None:
+        fallback = find_structure_file(("POSCAR.relaxed", "POSCAR"))
+        if fallback is None:
+            print("[错误] 未检测到任何可用结构文件（轨迹 / POSCAR.relaxed / POSCAR）！")
+            sys.exit(1)
+        optimized_atoms = ase_read(fallback)
+        print(f"  -> [结构兜底] 轨迹缺失，改用 {fallback}")
     with open(geo_template, 'r', encoding='utf-8') as f: geo_inp_lines = f.readlines()
         
     inherited_uks = False; inherited_charge = 0; inherited_multiplicity = 1; ot_is_on = False

@@ -4,7 +4,7 @@ import shutil
 import re
 import glob
 
-from common import build_with_multiwfn
+from common import build_with_multiwfn, find_structure_file
 
 def run_pdos_workflow():
     print("\n==================================================")
@@ -12,16 +12,18 @@ def run_pdos_workflow():
     print("==================================================")
     
     cwd = os.getcwd()
-    source_structure = None
-    if os.path.exists(os.path.join(cwd, "CONTCAR")):
-        source_structure = os.path.join(cwd, "CONTCAR")
-        print("  ➔ [母版对账]: 成功锁定弛豫松弛态全量结构文件 CONTCAR")
-    elif os.path.exists(os.path.join(cwd, "POSCAR")):
-        source_structure = os.path.join(cwd, "POSCAR")
-        print("  ⚠️  [母版对账]: 缺失 CONTCAR，自动退化拉取初始结构 POSCAR")
-    else:
-        print("[错误] 当前工作流启动失败！目录下未检测到必备的 CONTCAR 或 POSCAR 结构底相！")
+    source_name = find_structure_file()
+    if source_name is None:
+        print("[错误] 当前工作流启动失败！目录下未检测到可用的结构底相"
+              "（CONTCAR / POSCAR.relaxed / POSCAR 至少需要一个）。")
         sys.exit(1)
+    source_structure = os.path.join(cwd, source_name)
+    if source_name == "CONTCAR":
+        print("  ➔ [母版对账]: 成功锁定弛豫松弛态全量结构文件 CONTCAR")
+    elif source_name == "POSCAR.relaxed":
+        print("  ➔ [母版对账]: 未发现 CONTCAR，改用 geo 工作流产出的松弛结构 POSCAR.relaxed")
+    else:
+        print("  ⚠️  [母版对账]: 未发现 CONTCAR/POSCAR.relaxed，自动退化拉取初始结构 POSCAR")
         
     dos_dir = os.path.join(cwd, "dos")
     if not os.path.exists(dos_dir):

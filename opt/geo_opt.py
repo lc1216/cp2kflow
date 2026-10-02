@@ -2,7 +2,7 @@ import os
 import sys
 import glob
 import shutil
-from common import ase_read, ase_write, parse_last_frame, build_with_multiwfn  #[cite: 7]
+from common import ase_read, ase_write, parse_last_frame, build_with_multiwfn, find_structure_file  #[cite: 7]
 
 def run_geo_opt_workflow():
     print("\n==================================================")
@@ -11,16 +11,13 @@ def run_geo_opt_workflow():
     pwd = os.getcwd()  #[cite: 7]
     
     optimized_atoms = parse_last_frame(".")  #[cite: 7]
-    if optimized_atoms is None:  #[cite: 7]
-        if os.path.exists("CONTCAR"):  #[cite: 7]
-            optimized_atoms = ase_read("CONTCAR")  #[cite: 7]
-            print("  ➔ [结构锁定]: 成功读取最新的松弛态全量结构 CONTCAR")  #[cite: 7]
-        elif os.path.exists("POSCAR"):  #[cite: 7]
-            optimized_atoms = ase_read("POSCAR")  #[cite: 7]
-            print("  ⚠️  [结构锁定]: 缺失 CONTCAR，自动拉取 POSCAR 作为基底")  #[cite: 7]
-        else:
-            print("[错误] 未检测到任何弛豫完结的结构文件(轨迹/CONTCAR/POSCAR)！")  #[cite: 7]
+    if optimized_atoms is None:
+        fallback = find_structure_file(("CONTCAR", "POSCAR.relaxed", "POSCAR"))
+        if fallback is None:
+            print("[错误] 未检测到任何弛豫完结的结构文件(轨迹/CONTCAR/POSCAR.relaxed/POSCAR)！")  #[cite: 7]
             sys.exit(1)  #[cite: 7]
+        optimized_atoms = ase_read(fallback)
+        print(f"  ⚠️  [结构锁定]: 轨迹缺失，自动拉取 {fallback} 作为基底")
             
     # 🛡 数据安全：默认绝不覆盖用户的原始 POSCAR（它同时是 cell_opt 的输入底相）。
     #   需要旧行为时可加 --legacy-poscar 或设置 CP2KFLOW_LEGACY_POSCAR=1。
