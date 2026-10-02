@@ -93,6 +93,7 @@ def print_help_menu():
     print("   --skip-endpoints                          : 跳过端点建档/提交/等待，直接用既有 IS/FS 收敛轨迹插值")
     print("   --submit / --max-parallel N                : aimd_grad 批量提交 (N 为每波并行上限，队列友好)")
     print("   --ci-neb / --no-ci-neb [--ci-steps N]      : neb 启用爬坡像 CI-NEB (&CI_NEB, 默认先做 5 步 IT-NEB)")
+    print("   --scf-fallback N                          : neb 作业失败时自动分类并恢复 (只有 SCF 未收敛才改输入重投; 超时/内存只给建议)")
     print("")
     print("【🔁 失败恢复 (scf / recover)】")
     print("   - python cp2kflow.py scf [目录] [--level N] [--dry-run] [--submit]")

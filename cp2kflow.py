@@ -17,7 +17,8 @@ def _overrides(args):
 #: 需要跟一个数值/取值的开关，避免其取值被当成位置参数（目录名/帧号）
 VALUE_FLAGS = {"--charge", "--mult", "--max-parallel", "--poll",
                "--profile", "--input", "--output", "--job-name",
-               "--ci-steps", "--level", "--attempts", "--state"}
+               "--ci-steps", "--level", "--attempts", "--state",
+               "--scf-fallback"}
 
 
 def _positionals(args):
@@ -43,7 +44,8 @@ def _run_flags(args):
              "submit": False, "max_parallel": 0, "profile": None,
              "input_file": None, "output_file": None, "job_name": None,
              "print_only": False, "ci_neb": None, "ci_steps": None, "template": False,
-             "level": None, "attempts": None, "state": None}
+             "level": None, "attempts": None, "state": None,
+             "scf_fallback": 0}
     value_flags = {"--profile": "profile", "--input": "input_file",
                    "--output": "output_file", "--job-name": "job_name"}
     i = 1
@@ -72,6 +74,14 @@ def _run_flags(args):
                 flags["ci_steps"] = int(raw)
             except (TypeError, ValueError):
                 raise ValueError(f"--ci-steps 需要一个整数，收到 {raw!r}")
+            if not eq:
+                i += 1
+        elif key == "--scf-fallback":
+            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
+            try:
+                flags["scf_fallback"] = int(raw)
+            except (TypeError, ValueError):
+                raise ValueError(f"--scf-fallback 需要一个整数，收到 {raw!r}")
             if not eq:
                 i += 1
         elif key == "--attempts":
@@ -184,6 +194,7 @@ def _dispatch(args):
                          dry_run=flags["dry_run"], no_wait=flags["no_wait"],
                          skip_endpoints=flags["skip_endpoints"], profile=profile,
                          ci_neb=flags["ci_neb"], ci_steps=flags["ci_steps"],
+                         recover_attempts=flags["scf_fallback"],
                          **_overrides(args))
 
     elif cmd_arg == 'scf':
