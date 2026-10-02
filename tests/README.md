@@ -3,17 +3,20 @@
 ## 运行
 
 ```bash
-# 方式一：零依赖（本机没装 pytest 也能跑）
-python tests/run_tests.py -v
+# 方式一：pytest（推荐；ml 环境已装）
+pytest -q                     # 期望 70 passed
+pytest -q -k charge_spin      # 只跑某个专题
+pytest -q --lf                # 只重跑上次失败的
 
-# 方式二：装了 pytest
-pytest -q
+# 方式二：零依赖（没装 pytest 的机器也能跑）
+python tests/run_tests.py -v
 
 # 排查失败时保留临时工作区（默认跑完即删）
 CP2KFLOW_KEEP_TMP=1 python tests/run_tests.py -v
 ```
 
-临时工作区建在 `tests/_tmp/`（不写系统临时区，也便于人工翻看产物）。
+临时工作区建在 `tests/_tmp/`（不写系统临时区，也便于人工翻看产物），
+已在 `pyproject.toml` 的 `norecursedirs` 中排除，不会被 pytest 当测试包扫描。
 
 人工核对修复效果（打印真实的生成物，不做断言）：
 
@@ -37,6 +40,7 @@ python tests/_demo_fix_evidence.py
 ## 覆盖清单
 
 - `test_cli.py`：命令路由、全局开关解析（`--spin/--no-spin/--charge/--mult`）、异常兜底
+- `test_cli_entrypoint.py`：真实 `python cp2kflow.py <cmd>` 子进程——退出码、任意工作目录下可用、缺 POSCAR 时的干净失败
 - `test_restart.py`：`cp2k_restart.sh` 的 INPUT_FILE / OUTPUT_FILE 改写、最新断点选择、Slurm 日志不被误当主日志
 - `test_cell_opt.py`：`POTENTIAL`/`BASIS_SET` 后缀不被重复追加、`RUN_TYPE` 强制、磁性/Hubbard 注入、陈旧产物的备份与失败退出、电荷/自旋裁决与开关
 - `test_geo_opt.py`：原始 `POSCAR` 不被覆盖、母版缝合结果正确、job 参数落盘

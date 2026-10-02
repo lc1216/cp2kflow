@@ -6,3 +6,4 @@ __pycache__/
 # 测试临时工作区与缓存
 tests/_tmp/
 .pytest_cache/
+pytest-cache-files-*/

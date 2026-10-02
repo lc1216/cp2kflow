@@ -17,3 +17,12 @@ dependencies = [
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
+# 测试临时工作区（tests/_tmp）不进收集树：里面全是运行期夹具，
+# 且 CP2KFLOW_KEEP_TMP=1 时会残留，避免被当成测试包扫描。
+norecursedirs = ["tests/_tmp", ".*", "build", "dist"]
+# ASE 3.22 与 numpy 2 的内部告警与本项目代码无关，屏蔽以免淹没真实失败信息
+filterwarnings = [
+    "ignore::DeprecationWarning:ase",
+    "ignore:invalid value encountered in divide:RuntimeWarning:ase",
+    "ignore::DeprecationWarning:numpy",
+]
