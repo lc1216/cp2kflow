@@ -26,7 +26,7 @@ def pytest_sessionstart(session):
 
 def pytest_sessionfinish(session, exitstatus):
     try:
-        from helpers import cleanup_tmp_root
-        cleanup_tmp_root()
+        from helpers import cleanup_session_tmp
+        cleanup_session_tmp()          # 只清本次运行自己的目录，不碰并行运行者
     except Exception:
         pass

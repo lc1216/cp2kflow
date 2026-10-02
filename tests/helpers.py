@@ -12,9 +12,11 @@ import contextlib
 import io
 import itertools
 import os
+import re
 import shutil
 import subprocess
 import sys
+import time
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
@@ -48,10 +50,69 @@ def cleanup_tmp_root(force=False):
     CP2KFLOW_KEEP_TMP=1 时保留现场便于排查；force=True 时无视该变量。
     返回是否已清理干净（受限环境下个别目录可能删不掉）。
     """
+TMP_STALE_SECONDS = 30 * 60
+
+
+def _tmp_owner_pid(name):
+    """从工作目录名 `<标签>-<pid>-<序号>` 取属主进程号；取不到返回 None。"""
+    match = re.match(r"^.*?-(\d+)-\d+$", name)
+    return int(match.group(1)) if match else None
+
+
+def cleanup_tmp_root(force=False, stale_seconds=TMP_STALE_SECONDS):
+    """回收 tests/_tmp 里**过期**的残留工作目录。
+
+    并行/嵌套跑测试（CI 分片、多个终端、多个代理）时，任何一次 sessionfinish 都
+    不许删别人正在用的目录，因此这里只回收"属主不是自己、且超过 stale_seconds
+    没被改动"的目录；本次运行自己的目录交给 cleanup_session_tmp()。
+
+    CP2KFLOW_KEEP_TMP=1 时保留现场；force=True 时无视该变量并忽略新鲜度。
+    返回是否已清干净（受限环境下个别目录可能删不掉）。
+    """
     if os.environ.get("CP2KFLOW_KEEP_TMP") and not force:
         return False
-    shutil.rmtree(TMP_ROOT, ignore_errors=True)
+    if not os.path.isdir(TMP_ROOT):
+        return True
+    now = time.time()
+    for name in os.listdir(TMP_ROOT):
+        path = os.path.join(TMP_ROOT, name)
+        if not force and _tmp_owner_pid(name) != os.getpid():
+            try:
+                if now - os.path.getmtime(path) < stale_seconds:
+                    continue        # 可能是别的进程正在用（含 cp2k-data 等共享夹具）
+            except OSError:
+                continue
+        shutil.rmtree(path, ignore_errors=True)
+    try:
+        os.rmdir(TMP_ROOT)          # 只有真空了才会删掉根目录
+    except OSError:
+        pass
     return not os.path.exists(TMP_ROOT)
+
+
+def cleanup_session_tmp(force=False):
+    """只清**本进程**（本次运行）名下的工作目录，返回是否清干净。
+
+    并发场景下这是安全的收尾动作：别人的目录、以及 cp2k-data 这类无属主
+    共享夹具一律不碰（它们由 cleanup_tmp_root 的过期回收处理）。
+    """
+    if os.environ.get("CP2KFLOW_KEEP_TMP") and not force:
+        return False
+    if not os.path.isdir(TMP_ROOT):
+        return True
+    clean = True
+    for name in os.listdir(TMP_ROOT):
+        if _tmp_owner_pid(name) != os.getpid():
+            continue
+        path = os.path.join(TMP_ROOT, name)
+        shutil.rmtree(path, ignore_errors=True)
+        if os.path.exists(path):
+            clean = False
+    try:
+        os.rmdir(TMP_ROOT)
+    except OSError:
+        pass
+    return clean
 
 
 @contextlib.contextmanager

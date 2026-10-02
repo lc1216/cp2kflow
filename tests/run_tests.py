@@ -20,13 +20,13 @@ for _p in (_ROOT, _HERE):
 
 def main():
     import helpers
-    helpers.cleanup_tmp_root()          # 跑之前先清一次上次的残留
+    helpers.cleanup_tmp_root()          # 只回收过期残留，不碰并行运行的目录          # 跑之前先清一次上次的残留
     suite = unittest.TestLoader().discover(_HERE, pattern="test_*.py", top_level_dir=_HERE)
     verbosity = 2 if ("-v" in sys.argv or "--verbose" in sys.argv) else 1
     try:
         result = unittest.TextTestRunner(verbosity=verbosity).run(suite)
     finally:
-        if not helpers.cleanup_tmp_root():
+        if not helpers.cleanup_session_tmp():
             print("提示: tests/_tmp 未能完全清理（受限环境下属正常，已被 .gitignore 覆盖）")
     return 0 if result.wasSuccessful() else 1
 

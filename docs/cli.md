@@ -72,6 +72,7 @@
 | `--no-wait` / `--skip-endpoints` | `neb` 的分段接力 |
 | `--submit` / `--max-parallel N` | `aimd_grad` 批量提交与分波上限 |
 | `--ci-neb` / `--no-ci-neb` / `--ci-steps N` | `neb` 爬坡像 CI-NEB |
+| `--npt-virial X\|Y\|Z\|XY\|XZ\|YZ` | AIMD 只沿指定方向松弛晶胞（`&BAROSTAT/VIRIAL`，手册限 NPT_F，工具自动切换并提示） |
 
 ## 提交行为的统一约定
 

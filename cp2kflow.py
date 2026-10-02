@@ -18,7 +18,7 @@ def _overrides(args):
 VALUE_FLAGS = {"--charge", "--mult", "--max-parallel", "--poll",
                "--profile", "--input", "--output", "--job-name",
                "--ci-steps", "--level", "--attempts", "--state",
-               "--scf-fallback"}
+               "--scf-fallback", "--npt-virial"}
 
 
 def _positionals(args):
@@ -45,7 +45,7 @@ def _run_flags(args):
              "input_file": None, "output_file": None, "job_name": None,
              "print_only": False, "ci_neb": None, "ci_steps": None, "template": False,
              "level": None, "attempts": None, "state": None,
-             "scf_fallback": 0}
+             "scf_fallback": 0, "npt_virial": None}
     value_flags = {"--profile": "profile", "--input": "input_file",
                    "--output": "output_file", "--job-name": "job_name"}
     i = 1
@@ -74,6 +74,13 @@ def _run_flags(args):
                 flags["ci_steps"] = int(raw)
             except (TypeError, ValueError):
                 raise ValueError(f"--ci-steps 需要一个整数，收到 {raw!r}")
+            if not eq:
+                i += 1
+        elif key == "--npt-virial":
+            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
+            if raw is None:
+                raise ValueError("--npt-virial 后面缺少取值（XYZ / X / Y / Z / XY / XZ / YZ）")
+            flags["npt_virial"] = raw
             if not eq:
                 i += 1
         elif key == "--scf-fallback":
@@ -276,13 +283,15 @@ def _dispatch(args):
         from flows.aimd import run_aimd_single_workflow
         run_aimd_single_workflow(positionals[0] if positionals else "md",
                                  dry_run=flags["dry_run"], profile=profile,
+                                 barostat_virial=flags["npt_virial"],
                                  **_overrides(args))
 
     elif cmd_arg == 'aimd_grad':
         from flows.aimd import run_aimd_grad_workflow
         run_aimd_grad_workflow(positionals[0] if positionals else "gradient_md",
                                submit=flags["submit"], max_parallel=flags["max_parallel"],
-                               dry_run=flags["dry_run"], profile=profile, **_overrides(args))
+                               dry_run=flags["dry_run"], profile=profile,
+                               barostat_virial=flags["npt_virial"], **_overrides(args))
 
     elif cmd_arg == 'restart':
         from flows import restart

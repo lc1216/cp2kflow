@@ -51,11 +51,16 @@ class CliDispatchTests(unittest.TestCase):
                                lambda d, **kw: seen.append((d, kw))):
             cp2kflow.main(["aimd_single", "--no-spin"])
             cp2kflow.main(["aimd_single", "my_md", "--charge", "1", "--mult", "7"])
+            cp2kflow.main(["aimd_single", "my_md", "--npt-virial", "X"])
 
         self.assertEqual(seen[0], ("md", {"spin": False, "charge": None, "mult": None,
-                                          "dry_run": False, "profile": "cpu"}))
+                                          "dry_run": False, "profile": "cpu",
+                                          "barostat_virial": None}))
         self.assertEqual(seen[1], ("my_md", {"spin": None, "charge": 1, "mult": 7,
-                                             "dry_run": False, "profile": "cpu"}))
+                                             "dry_run": False, "profile": "cpu",
+                                             "barostat_virial": None}))
+        # --npt-virial 必须原样透传（大小写由工作流层归一化）
+        self.assertEqual(seen[2][1]["barostat_virial"], "X")
 
     def test_value_flags_are_not_taken_as_directory(self):
         """--max-parallel 4 的数值 4 不能被当成目录名。"""
