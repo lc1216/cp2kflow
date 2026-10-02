@@ -38,7 +38,7 @@ def demo_restart():
         write("aimd-1.restart", "# restart\n")
         write("aimd.out", "# old log\n")
         run_silently(restart.run_restart_workflow)
-        print(read("cp2k_restart.sh"))
+        print(read("cp2k_restart.sh").replace("\r\n", "\n"), end="")
 
 
 def demo_cell_opt():
