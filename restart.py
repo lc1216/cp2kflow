@@ -7,7 +7,7 @@ from datetime import datetime
 
 import slurm
 import slurmgen
-from fsutil import backup_file
+from fsutil import backup_file, select_file
 
 
 # =========================================================================
@@ -24,6 +24,53 @@ def _is_main_log_name(name):
     if lower.endswith(".bak") or lower.endswith("-restart.out"):
         return False
     return True
+
+
+def discover_restart_files():
+    """按 PROJECT 前缀分组发现断点文件。
+
+    CP2K 的命名约定是 `<PROJECT>-<n>.restart`，其中 `-1` 恒为"最新写出"的那个
+    （BACKUP_COPIES 会把更老的轮转成 -2、-3…）。返回 {project: [文件...]}。
+    """
+    groups = {}
+    for path in glob.glob("*.restart"):
+        base = os.path.basename(path)
+        if ".bak" in base.lower():
+            continue
+        match = re.match(r'^(.*?)-\d+\.restart$', base, re.I)
+        project = match.group(1) if match else os.path.splitext(base)[0]
+        groups.setdefault(project, []).append(path)
+    return groups
+
+
+def pick_latest_restart(candidates):
+    """同项目内挑最新断点：优先 `-1`（CP2K 语义上恒为最新），否则按修改时间。"""
+    def sort_key(path):
+        match = re.search(r'-(\d+)\.restart$', os.path.basename(path), re.I)
+        number = int(match.group(1)) if match else 10 ** 6
+        return (number != 1, -os.path.getmtime(path))
+
+    return sorted(candidates, key=sort_key)[0]
+
+
+def describe_auxiliary_restarts():
+    """给出波函数断点 / 已启用 EXT_RESTART 的提示（不改变主流程）。"""
+    notes = []
+    wfn_files = sorted(set(glob.glob("*RESTART.wfn") + glob.glob("*.wfn")))
+    if wfn_files:
+        notes.append("💡 检测到波函数断点 " + ", ".join(wfn_files[:3])
+                     + "（若要直接从波函数续算，请在输入文件里使用 &EXT_RESTART）")
+    ext_restart = []
+    for path in glob.glob("*.inp"):
+        try:
+            with open(path, 'r', encoding='utf-8', errors='ignore') as fh:
+                if "&EXT_RESTART" in fh.read().upper():
+                    ext_restart.append(path)
+        except OSError:
+            continue
+    if ext_restart:
+        notes.append("💡 以下输入文件已包含 &EXT_RESTART: " + ", ".join(sorted(ext_restart)[:3]))
+    return notes
 
 
 def run_restart_workflow(profile="cpu"):
@@ -43,14 +90,31 @@ def run_restart_workflow(profile="cpu"):
 
     slurm_script_target = "cp2k_restart.sh"
             
-    # 2. 刚性搜寻最新的有效断点重启文件 (*.restart)
-    restart_files = [f for f in glob.glob("*.restart") if ".bak" not in f.lower()]
-    if not restart_files:
+    # 2. 刚性搜寻最新的有效断点重启文件 (*.restart)，多 PROJECT 时让用户选
+    groups = discover_restart_files()
+    if not groups:
         print("❌ [错误] 未发掘到任何有效的 CP2K 断点重启文件 (*.restart)！")
         sys.exit(1)
-        
-    latest_restart = sorted(restart_files, key=os.path.getmtime, reverse=True)[0]
-    
+
+    newest_per_project = {name: pick_latest_restart(files) for name, files in groups.items()}
+    if len(groups) > 1:
+        print(" -> 检测到多个 PROJECT 的断点文件（避免误接力别人的计算）:")
+        for name in sorted(newest_per_project):
+            latest = newest_per_project[name]
+            print(f"    [{name}] 共 {len(groups[name])} 个断点 -> 最新 {os.path.basename(latest)}")
+        latest_restart = select_file(
+            sorted(newest_per_project.values(), key=os.path.getmtime, reverse=True),
+            prompt="请选择要接力的 PROJECT 断点文件")
+    else:
+        only_project = next(iter(groups))
+        latest_restart = newest_per_project[only_project]
+        if len(groups[only_project]) > 1:
+            print(f" -> PROJECT [{only_project}] 共 {len(groups[only_project])} 个断点，"
+                  f"按 CP2K 语义选用最新的一份")
+
+    for note in describe_auxiliary_restarts():
+        print(" -> " + note)
+
     print(f" -> 检测到最新激活的断点文件   : {latest_restart}")
     print(f" -> 探测到 Slurm 母版脚本模板  : {slurm_script_src}")
     print(f" -> 目标将衍生并修改的重启脚本 : {slurm_script_target}")

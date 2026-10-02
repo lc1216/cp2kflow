@@ -1,0 +1,211 @@
+"""📋 非交互任务规格（spec）：让整条流水线可以被脚本、CI 或批处理驱动。
+
+为什么这样设计
+--------------
+各工作流的参数是靠交互提问收集的。与其把 8 个工作流全部改造成"参数对象"式接口
+（改动面大、且会破坏现有的交互体验），这里采取**带校验的逐条应答**：
+
+1. `workflow` 指定要跑哪个工作流；
+2. `options` 直接作为关键字参数传给该工作流 —— **用真实函数签名校验**，
+   写错名字立刻报错，不会静默失效；
+3. `answers` 按顺序喂给 `input()`；回答不够时立刻抛错并**回显具体那条提问**，
+   这样提示词改动后能一眼定位要补哪一项。
+
+规格文件用 JSON（标准库，零依赖）；装了 PyYAML 时也接受 YAML。
+
+示例（cell）::
+
+    {
+      "workflow": "cell",
+      "description": "Li2FeCl4 全胞优化，强制自旋",
+      "options": {"spin": true, "profile": "cpu"},
+      "answers": ["1", "y", "", "", "", "", "1", "1", ""]
+    }
+
+生成骨架：`python cp2kflow.py spec --template neb`
+"""
+
+import builtins
+import importlib
+import inspect
+import json
+import os
+import sys
+
+TOP_LEVEL_KEYS = {"workflow", "options", "answers", "_prompt_order", "description"}
+
+#: 规范的 workflow 名 → (模块, 函数)
+WORKFLOW_TARGETS = {
+    "cell": ("opt", "run_cell_opt_workflow"),
+    "geo": ("opt", "run_geo_opt_workflow"),
+    "dos": ("esc", "run_pdos_workflow"),
+    "neb": ("neb", "run_neb_workflow"),
+    "neb3": ("neb", "run_neb3_workflow"),
+    "aimd_single": ("aimd", "run_aimd_single_workflow"),
+    "aimd_grad": ("aimd", "run_aimd_grad_workflow"),
+    "restart": ("restart", "run_restart_workflow"),
+    "convert_pdb": ("convert", "run_pdb_to_contcar_workflow"),
+    "convert_pdb_xyz": ("convert", "run_pdb_to_cell_xyz_workflow"),
+    "conv": ("conv", "run_convergence_workflow"),
+    "conv_neb_energy": ("conv", "run_neb_energy_workflow"),
+    "conv_neb_force": ("conv", "run_neb_force_workflow"),
+}
+
+#: 文档用途：各工作流的提问顺序（与代码/测试一致；answers 不足时会报出具体提问）
+PROMPT_ORDERS = {
+    "cell": ["协议集 1/2", "自旋 UKS y/n（--spin/--no-spin 可跳过）", "沿用默认 MAG/U y/n",
+             "MAX_ITER", "TRUST_RADIUS", "EPS_SCF (eV)", "MAX_SCF", "SCF 算法 1/2",
+             "OT 加速器 1/2", "收敛力阈值 (eV/Å)"],
+    "geo": ["无提问"],
+    "dos": ["无提问"],
+    "neb": ["目标元素", "起点序号", "终点序号", "自旋 y/n（--spin/--no-spin 可跳过）",
+            "NUMBER_OF_REPLICA", "NSTEPS_IT", "K_SPRING", "插值 1/2", "优化算法 1/2",
+            "（仅 DIIS）最大步数", "CI-NEB y/n（--ci-neb/--no-ci-neb 可跳过）",
+            "（仅启用 CI）NSTEPS_IT", "收敛力阈值", "Slurm 墙钟"],
+    "neb3": ["优化算法 1/2", "最大步数", "BACKUP_COPIES"],
+    "aimd_single": ["是否删原子 y/n", "（删）元素", "（删）个数", "（删）方式 1/2",
+                    "（随机）种子 或 （指定）序号", "（母版有 OT 时）SCF 策略 1/2",
+                    "STEPS", "TIMESTEP", "TEMPERATURE", "ENSEMBLE", "打印频率",
+                    "重启频率", "BACKUP_COPIES", "CSVR TIMECON", "PRESSURE",
+                    "BAROSTAT TIMECON", "EPS_SCF", "输出受力 y/n", "Slurm 墙钟"],
+    "aimd_grad": ["目标元素", "每次扣取个数", "（>1 时）模式 0/1", "累计上限",
+                  "随机种子", "（母版有 OT 时）SCF 策略 1/2", "STEPS", "TIMESTEP",
+                  "TEMPERATURE", "ENSEMBLE", "打印频率", "重启频率", "BACKUP_COPIES",
+                  "CSVR TIMECON", "PRESSURE", "BAROSTAT TIMECON", "EPS_SCF",
+                  "输出受力 y/n", "Slurm 墙钟"],
+    "restart": ["无提问（多 PROJECT 时才要求选择断点）"],
+    "convert_pdb": ["（多个 PDB 时）选择文件序号"],
+    "convert_pdb_xyz": ["（多个 PDB 时）选择文件序号"],
+    "conv": ["无提问"],
+    "conv_neb_energy": ["无提问"],
+    "conv_neb_force": ["无提问"],
+}
+
+
+class SpecError(RuntimeError):
+    """spec 内容不合法或回答不足。"""
+
+
+class ScriptedInput:
+    """把交互提问替换成预先写好的答案序列，并在答案不足时给出可定位的错误。"""
+
+    def __init__(self, answers, echo=True):
+        self.answers = [str(a) for a in answers]
+        self.index = 0
+        self.echo = echo
+        self.prompts = []
+
+    def __call__(self, prompt=""):
+        text = (prompt or "").strip().splitlines()
+        label = text[-1] if text else ""
+        if self.index >= len(self.answers):
+            raise SpecError(
+                f"spec 的 answers 不足：第 {self.index + 1} 个提问无法回答\n"
+                f"       提问内容: {label!r}\n"
+                f"       已用答案: {self.answers}"
+            )
+        value = self.answers[self.index]
+        self.index += 1
+        self.prompts.append(label)
+        if self.echo:
+            print(f"    [spec] {label} -> {value!r}")
+        return value
+
+
+def load_spec(path):
+    """读取 spec 文件；JSON 恒可用，YAML 需要环境里有 PyYAML。"""
+    if not os.path.exists(path):
+        raise SpecError(f"找不到 spec 文件: {path}")
+    with open(path, "r", encoding="utf-8") as fh:
+        text = fh.read()
+    if path.lower().endswith((".yaml", ".yml")):
+        try:
+            import yaml
+        except ImportError:
+            raise SpecError("读取 YAML 需要 PyYAML；可以把 spec 改写成 JSON（功能等价）")
+        try:
+            return yaml.safe_load(text)
+        except Exception as exc:
+            raise SpecError(f"YAML 解析失败: {exc}")
+    try:
+        return json.loads(text)
+    except ValueError as exc:
+        raise SpecError(f"JSON 解析失败: {exc}")
+
+
+def resolve_workflow(workflow):
+    """返回 (函数, 可接受的参数名集合)。"""
+    if workflow not in WORKFLOW_TARGETS:
+        raise SpecError(f"未支持的 workflow: {workflow!r}\n"
+                        f"       可用: {', '.join(sorted(WORKFLOW_TARGETS))}")
+    module_name, func_name = WORKFLOW_TARGETS[workflow]
+    try:
+        module = importlib.import_module(module_name)
+    except ImportError as exc:
+        raise SpecError(f"加载工作流 {workflow} 失败（{exc}）")
+    if not hasattr(module, func_name):
+        raise SpecError(f"模块 {module_name} 里没有 {func_name}（实现改动后请同步 spec.py）")
+    func = getattr(module, func_name)
+    accepted = set(inspect.signature(func).parameters)
+    return func, accepted
+
+
+def build_template(workflow):
+    """生成该工作流的 spec 骨架（含全部可传参数与提问顺序说明）。"""
+    func, accepted = resolve_workflow(workflow)
+    options = {}
+    for name, param in inspect.signature(func).parameters.items():
+        default = param.default
+        options[name] = default if default is not inspect.Parameter.empty else None
+    return {
+        "workflow": workflow,
+        "description": f"{workflow} 非交互任务规格；options 里不需要的键可以删掉",
+        "_prompt_order": PROMPT_ORDERS.get(workflow, ["未收录，answers 不足时会报出具体提问"]),
+        "options": options,
+        "answers": [],
+    }
+
+
+def run_spec(spec, echo=True):
+    """按 spec 执行工作流；返回 0。异常一律是 SpecError 或工作流自身抛出的异常。"""
+    if not isinstance(spec, dict):
+        raise SpecError("spec 顶层必须是 JSON 对象")
+    unknown = set(spec) - TOP_LEVEL_KEYS
+    if unknown:
+        raise SpecError(f"spec 顶层出现未知字段: {', '.join(sorted(unknown))}\n"
+                        f"       可用: {', '.join(sorted(TOP_LEVEL_KEYS))}")
+
+    workflow = spec.get("workflow")
+    options = spec.get("options") or {}
+    if not isinstance(options, dict):
+        raise SpecError("options 必须是对象")
+
+    func, accepted = resolve_workflow(workflow)
+    bad = set(options) - accepted
+    if bad:
+        raise SpecError(f"workflow [{workflow}] 不接受这些参数: {', '.join(sorted(bad))}\n"
+                        f"       可用: {', '.join(sorted(accepted))}")
+
+    answers = spec.get("answers") or []
+    if not isinstance(answers, list):
+        raise SpecError("answers 必须是列表")
+
+    print(f"\n📋 [spec] workflow = {workflow} | options = {options or '{}'} | "
+          f"answers = {len(answers)} 条")
+    scripted = ScriptedInput(answers, echo=echo)
+    original = builtins.input
+    builtins.input = scripted
+    try:
+        func(**options)
+    finally:
+        builtins.input = original
+    return 0
+
+
+def run_spec_file(path, echo=True):
+    return run_spec(load_spec(path), echo=echo)
+
+
+def print_template(workflow):
+    print(json.dumps(build_template(workflow), ensure_ascii=False, indent=2, default=str))
+    return 0

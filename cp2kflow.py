@@ -15,7 +15,8 @@ def _overrides(args):
 
 #: 需要跟一个数值/取值的开关，避免其取值被当成位置参数（目录名/帧号）
 VALUE_FLAGS = {"--charge", "--mult", "--max-parallel", "--poll",
-               "--profile", "--input", "--output", "--job-name"}
+               "--profile", "--input", "--output", "--job-name",
+               "--ci-steps"}
 
 
 def _positionals(args):
@@ -40,7 +41,7 @@ def _run_flags(args):
     flags = {"dry_run": False, "no_wait": False, "skip_endpoints": False,
              "submit": False, "max_parallel": 0, "profile": None,
              "input_file": None, "output_file": None, "job_name": None,
-             "print_only": False}
+             "print_only": False, "ci_neb": None, "ci_steps": None, "template": False}
     value_flags = {"--profile": "profile", "--input": "input_file",
                    "--output": "output_file", "--job-name": "job_name"}
     i = 1
@@ -57,6 +58,20 @@ def _run_flags(args):
             flags["submit"] = True
         elif token == "--print":
             flags["print_only"] = True
+        elif token == "--template":
+            flags["template"] = True
+        elif token == "--ci-neb":
+            flags["ci_neb"] = True
+        elif token == "--no-ci-neb":
+            flags["ci_neb"] = False
+        elif key == "--ci-steps":
+            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
+            try:
+                flags["ci_steps"] = int(raw)
+            except (TypeError, ValueError):
+                raise ValueError(f"--ci-steps 需要一个整数，收到 {raw!r}")
+            if not eq:
+                i += 1
         elif key == "--max-parallel":
             raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
             try:
@@ -143,7 +158,20 @@ def _dispatch(args):
         run_neb_workflow(positionals[0] if positionals else "neb",
                          dry_run=flags["dry_run"], no_wait=flags["no_wait"],
                          skip_endpoints=flags["skip_endpoints"], profile=profile,
+                         ci_neb=flags["ci_neb"], ci_steps=flags["ci_steps"],
                          **_overrides(args))
+
+    elif cmd_arg == 'spec':
+        import spec as spec_module
+        if flags["template"]:
+            if not positionals:
+                print("用法: python cp2kflow.py spec --template <workflow>")
+                return 1
+            return spec_module.print_template(positionals[0])
+        if not positionals:
+            print("用法: python cp2kflow.py spec <规格文件.json>   |   spec --template <workflow>")
+            return 1
+        return spec_module.run_spec_file(positionals[0])
 
     elif cmd_arg == 'neb3':
         from neb import run_neb3_workflow

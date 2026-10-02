@@ -104,8 +104,8 @@ FS_XYZ = """     5
 """
 
 #: target_elem / idx_start / idx_target / spin / n_replicas / nsteps_it / k_spring
-#: / interp / opt_type / conv / walltime
-NEB_ANSWERS = ["Fe", "1", "2", "", "3", "", "", "", "", "", ""]
+#: / interp / opt_type / ci_neb / conv / walltime
+NEB_ANSWERS = ["Fe", "1", "2", "", "3", "", "", "", "", "", "", ""]
 
 
 class NebWorkflowTests(unittest.TestCase):
@@ -120,11 +120,11 @@ class NebWorkflowTests(unittest.TestCase):
         write(os.path.join("neb", "IS", "cp2k-pos-1.xyz"), IS_XYZ)
         write(os.path.join("neb", "FS", "cp2k-pos-1.xyz"), FS_XYZ)
 
-    def _run(self, *, job_state="COMPLETED", **kwargs):
+    def _run(self, *, job_state="COMPLETED", answers=None, **kwargs):
         def writer(cmd, stream, cwd):
             write_multiwfn_output(stream, MULTIWFN_NEB_TEMPLATE)
 
-        with fake_multiwfn(writer), patched_inputs(NEB_ANSWERS), \
+        with fake_multiwfn(writer), patched_inputs(answers or NEB_ANSWERS), \
              mock.patch.object(slurm, "job_state", return_value=job_state), \
              mock.patch.object(neb, "check_opt_convergence", return_value=True):
             _, output = run_silently(neb.run_neb_workflow, "neb", **kwargs)
@@ -183,6 +183,45 @@ class NebWorkflowTests(unittest.TestCase):
             names = [os.path.basename(d) for d in submitted]
             self.assertEqual(names[:2], ["IS", "FS"])
             self.assertEqual(names[-1], "path")
+
+    def test_ci_neb_section_injected_when_requested(self):
+        with workdir("neb-cineb"):
+            self._prepare()
+            # opt_type=DIIS 路径：多一个"最大步数"提问，CI 走交互并给 7 步
+            answers = ["Fe", "1", "2", "", "3", "", "", "", "2", "500", "y", "7", "", ""]
+            self._run(answers=answers)
+
+            neb_inp = read(os.path.join("neb", "path", "neb.inp"))
+            self.assertIn("&CI_NEB", neb_inp)
+            self.assertIn("NSTEPS_IT 7", neb_inp)
+            # 段必须落在 &BAND 之内
+            band_start = neb_inp.index("&BAND")
+            band_end = neb_inp.index("&END BAND")
+            self.assertTrue(band_start < neb_inp.index("&CI_NEB") < band_end)
+
+    def test_ci_neb_absent_by_default_and_dropped_when_disabled(self):
+        with workdir("neb-nocineb"):
+            self._prepare()
+            # 母版里预置一个旧的 &CI_NEB，默认关闭时必须被清掉（幂等）
+            write("neb.inp", MULTIWFN_NEB_TEMPLATE.replace(
+                "  &END BAND\n",
+                "    &CI_NEB\n      NSTEPS_IT 99\n    &END CI_NEB\n  &END BAND\n"))
+            self._run()
+
+            neb_inp = read(os.path.join("neb", "path", "neb.inp"))
+            self.assertNotIn("&CI_NEB", neb_inp)
+            self.assertNotIn("NSTEPS_IT 99", neb_inp)
+
+    def test_ci_neb_forced_by_flag_skips_prompts(self):
+        with workdir("neb-cineb-flag"):
+            self._prepare()
+            # 两个 CI 相关提问都被开关跳过，因此答案序列回到 11 条
+            self._run(ci_neb=True, ci_steps=3,
+                      answers=["Fe", "1", "2", "", "3", "", "", "", "", "", ""])
+
+            neb_inp = read(os.path.join("neb", "path", "neb.inp"))
+            self.assertIn("&CI_NEB", neb_inp)
+            self.assertIn("NSTEPS_IT 3", neb_inp)
 
     def test_failed_endpoint_job_is_reported(self):
         with workdir("neb-failed"):

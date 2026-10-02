@@ -98,9 +98,14 @@ python tests/_demo_fix_evidence.py
 | `aimd/utils.py` | `&MOTION/&CONSTRAINT`（冻结原子）不再被静默丢弃，改为保留并提示 |
 | `slurm.read_task_count` | `NPROC_REP` 按脚本真实核数推断：优先 `--ntasks`/`-n`，其次 `--nodes × --ntasks-per-node` |
 | `restart.py` | 固定名 `.bak` 仍是缝合锚点，但上一份备份轮转为时间戳文件而不是被删掉 |
+| `restart.py` | 按 PROJECT 前缀分组断点文件：多项目时让用户选（避免误接力别人的计算）；同项目内优先 `-1.restart`（CP2K 语义上恒为最新）；并提示 `*RESTART.wfn` 与已含 `&EXT_RESTART` 的输入 |
+| `neb/neb.py` | 爬坡像 CI-NEB：`&CI_NEB` 段（存在即启用）+ `NSTEPS_IT`；交互提问或 `--ci-neb`/`--no-ci-neb`/`--ci-steps` 锁定 |
+| `spec.py` | 非交互任务规格：`workflow` + `options` + `answers`；参数用真实函数签名校验，回答不足时报出具体提问。CLI：`spec <file.json>` / `spec --template <workflow>`（YAML 需 PyYAML） |
 
-尚未做的 Phase 6 候选：CI-NEB（`&CI_NEB`）开关、`restart` 多 PROJECT 分组与 `EXT_RESTART` 识别、
-AIMD `&VELOCITY` 初速度/NPT 自由度限制、`dos` 的 GW 参数面板、CLI `spec.yaml` 非交互模式。
+新增测试：`test_phase6_features.py`、`test_restart_projects.py`、`test_spec.py`。
+
+尚未做的 Phase 6 候选：AIMD `&VELOCITY` 初速度/NPT 自由度限制、`dos` 的 GW 参数面板、
+SCF 失败自动降级（需提交脚本层面的重试包装）。
 
 ## 输入文件结构化（Phase 5）
 

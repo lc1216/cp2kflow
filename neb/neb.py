@@ -38,7 +38,8 @@ def load_structure_from_dir(folder, explicit_cell):
     return parse_last_frame_with_explicit_cell(folder, explicit_cell)
 
 def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
-                     dry_run=False, no_wait=False, skip_endpoints=False, profile="cpu"):
+                     dry_run=False, no_wait=False, skip_endpoints=False, profile="cpu",
+                     ci_neb=None, ci_steps=None):
     print("\n" + "=" * 70)
     print(f"    🌟 NEB 一体化全自动工作流: 端点建档优化 ➔ 守护监听 ➔ 路径自动插值提交")
     print(f"    工作区根目录: [{base_dir}]")
@@ -117,6 +118,16 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
     max_steps_val = 300
     if opt_type == 'diis':
         max_steps_val = int(input("  -> 请输入最大优化步数 [默认 300]: ").strip() or "300")
+
+    # 爬坡像 CI-NEB：&MOTION/&BAND/&CI_NEB（段的存在即启用 CI 算法）
+    if ci_neb is None:
+        ci_neb = input("  -> 是否启用爬坡像 CI-NEB (&CI_NEB)? [y/n, 默认n]: ").strip().lower() == 'y'
+    else:
+        print(f"  -> 是否启用爬坡像 CI-NEB (&CI_NEB)? 由命令行开关锁定为 "
+              f"{'启用' if ci_neb else '关闭'}")
+    if ci_neb and ci_steps is None:
+        ci_steps = int(input("  -> 先做多少步 IT-NEB 再切换 CI 算法 NSTEPS_IT [默认 5]: ").strip() or "5")
+    ci_steps = int(ci_steps or 5)
 
     # 收敛力学控制标准
     conv_input = input("  -> 请输入受力阈值 (单位: eV/Å) [直接回车默认 0.05]: ").strip().lower()
@@ -370,6 +381,12 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
         doc.drop_sections("CONVERGENCE_INFO")
         cinfo = band.append_section("CONVERGENCE_INFO", args="ON")
         cinfo.append_section("EACH", lines=["        BAND 1\n"])
+
+        # 爬坡像 CI-NEB：&CI_NEB 段存在即启用（NSTEPS_IT = 切到 CI 前的 IT-NEB 步数）
+        doc.drop_sections("CI_NEB", path="MOTION/BAND")
+        if ci_neb:
+            band.append_section("CI_NEB", lines=[f"      NSTEPS_IT {ci_steps}\n"])
+            print(f"  -> [CI-NEB] 已启用爬坡像：先做 {ci_steps} 步 IT-NEB 后切换到 CI 算法")
 
         # 结构来源改用 &TOPOLOGY 指向活页夹里的 xyz 序列
         subsys = doc.find("FORCE_EVAL/SUBSYS")

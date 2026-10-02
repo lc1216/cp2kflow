@@ -43,13 +43,17 @@ class RestartScriptTests(unittest.TestCase):
             self.assertIn('INPUT_FILE="aimd-1.restart"', read("cp2k_restart.sh"))
 
     def test_latest_restart_file_is_selected(self):
+        """CP2K 语义：`-1.restart` 恒为最新写出，即使 `-2` 的修改时间更晚也优先它。
+
+        （未带序号的断点才按修改时间取最新，见 test_restart_projects.py）
+        """
         with workdir("restart-latest"):
             self._fixture(restart_files=("aimd-1.restart", "aimd-2.restart"))
             os.utime("aimd-1.restart", (1_600_000_000, 1_600_000_000))
             os.utime("aimd-2.restart", (1_700_000_000, 1_700_000_000))
             run_silently(restart.run_restart_workflow)
 
-            self.assertIn('INPUT_FILE="aimd-2.restart"', read("cp2k_restart.sh"))
+            self.assertIn('INPUT_FILE="aimd-1.restart"', read("cp2k_restart.sh"))
 
     def test_slurm_stdout_log_is_never_taken_as_main_log(self):
         with workdir("restart-slurm-log"):
