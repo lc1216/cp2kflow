@@ -1,0 +1,86 @@
+"""CLI 路由回归：可测试的 main()、参数转发、异常兜底。"""
+
+import contextlib
+import unittest
+from unittest import mock
+
+from helpers import captured
+
+import cp2kflow
+
+
+class CliDispatchTests(unittest.TestCase):
+    def test_help_returns_zero(self):
+        with captured() as buf:
+            code = cp2kflow.main(["help"])
+
+        self.assertEqual(code, 0)
+        self.assertIn("OPT 模块", buf.getvalue())
+
+    def test_unknown_command_returns_one(self):
+        with captured() as buf:
+            code = cp2kflow.main(["definitely-not-a-command"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("OPT 模块", buf.getvalue())
+
+    def test_neb_directory_argument_is_forwarded(self):
+        seen = []
+        with mock.patch.object(cp2kflow, "run_neb_workflow", lambda d: seen.append(d)):
+            cp2kflow.main(["neb", "my_neb_dir"])
+            cp2kflow.main(["neb"])
+
+        self.assertEqual(seen, ["my_neb_dir", "neb"])
+
+    def test_conv_shortcuts_are_routed(self):
+        seen = []
+        with mock.patch.object(cp2kflow.conv, "run_neb_energy_workflow", lambda: seen.append("energy")), \
+             mock.patch.object(cp2kflow.conv, "run_neb_force_workflow", lambda: seen.append("force")), \
+             mock.patch.object(cp2kflow.conv, "run_convergence_workflow", lambda: seen.append("basic")):
+            cp2kflow.main(["conv", "e"])
+            cp2kflow.main(["conv", "neb_force"])
+            cp2kflow.main(["conv"])
+
+        self.assertEqual(seen, ["energy", "force", "basic"])
+
+    def test_unexpected_workflow_error_is_reported_without_traceback(self):
+        def boom():
+            raise RuntimeError("模拟 Multiwfn 崩溃")
+
+        with mock.patch.object(cp2kflow, "run_cell_opt_workflow", boom):
+            with captured() as buf:
+                code = cp2kflow.main(["cell"])
+
+        self.assertEqual(code, 1)
+        output = buf.getvalue()
+        self.assertIn("RuntimeError", output)
+        self.assertIn("模拟 Multiwfn 崩溃", output)
+        self.assertNotIn("Traceback (most recent call last)", output)
+
+    def test_debug_env_enables_traceback(self):
+        def boom():
+            raise RuntimeError("模拟 Multiwfn 崩溃")
+
+        with mock.patch.object(cp2kflow, "run_cell_opt_workflow", boom), \
+             mock.patch.dict("os.environ", {"CP2KFLOW_DEBUG": "1"}):
+            # traceback.print_exc() 走的是 stderr
+            with captured() as buf, contextlib.redirect_stderr(buf):
+                code = cp2kflow.main(["cell"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("Traceback (most recent call last)", buf.getvalue())
+
+    def test_keyboard_interrupt_is_handled(self):
+        def boom():
+            raise KeyboardInterrupt()
+
+        with mock.patch.object(cp2kflow, "run_geo_opt_workflow", boom):
+            with captured() as buf:
+                code = cp2kflow.main(["geo"])
+
+        self.assertEqual(code, 130)
+        self.assertIn("中断", buf.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()

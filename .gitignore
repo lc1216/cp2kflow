@@ -2,3 +2,7 @@ __pycache__/
 *.pyc
 .ipynb_checkpoints/
 *.log
+
+# 测试临时工作区与缓存
+tests/_tmp/
+.pytest_cache/

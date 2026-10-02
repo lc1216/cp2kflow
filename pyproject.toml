@@ -1,0 +1,19 @@
+# CP2KFLOW —— CP2K 计算流程自动化 CLI
+#
+# 说明：本文件当前只用于声明依赖与测试配置（Phase 0）。
+# 正式的包构建 / console_scripts 入口留到 Phase 7（届时补 [build-system]）。
+
+[project]
+name = "cp2kflow"
+version = "2026.6.23"
+description = "CP2K 计算流程自动化 CLI（cell / geo / dos / neb / aimd / restart / convert / conv）"
+requires-python = ">=3.8"
+dependencies = [
+    "numpy>=1.24",
+    "scipy>=1.10",
+    "ase>=3.22,<4",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+python_files = ["test_*.py"]

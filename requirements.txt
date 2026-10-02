@@ -1,0 +1,8 @@
+# CP2KFLOW 运行时依赖（目标环境：Linux + CP2K + Multiwfn + Slurm）
+# 安装：  pip install -r requirements.txt
+numpy>=1.24
+scipy>=1.10
+
+# ASE 用于结构读写/插值/几何工具；注意 ase 3.22 的 ase.neb 仍使用
+# scipy.integrate.cumtrapz，common.py 顶部已做 scipy>=1.14 的兼容补丁。
+ase>=3.22,<4

@@ -1,0 +1,51 @@
+# CP2KFLOW 测试
+
+## 运行
+
+```bash
+# 方式一：零依赖（本机没装 pytest 也能跑）
+python tests/run_tests.py -v
+
+# 方式二：装了 pytest
+pytest -q
+
+# 排查失败时保留临时工作区（默认跑完即删）
+CP2KFLOW_KEEP_TMP=1 python tests/run_tests.py -v
+```
+
+临时工作区建在 `tests/_tmp/`（不写系统临时区，也便于人工翻看产物）。
+
+人工核对修复效果（打印真实的生成物，不做断言）：
+
+```bash
+python tests/_demo_fix_evidence.py
+```
+
+## 设计要点
+
+这层测试**不需要 Linux / CP2K / Multiwfn / Slurm**：所有"生成 CP2K 输入文件"的路径都通过两个桩驱动。
+
+| 设施 | 作用 |
+|---|---|
+| `helpers.workdir()` | 建独立工作目录并 chdir，隔离文件读写 |
+| `helpers.patched_inputs()` | 把交互式 `input()` 换成注入序列，未预期的提问会直接报错 |
+| `helpers.fake_multiwfn()` | 替换 `subprocess.run`，按 Multiwfn 的命令行约定把模板写到目标 `.inp`；也可以"故意不写"来验证失败分支 |
+| `helpers.MULTIWFN_CP2K_TEMPLATE` | 复刻 Multiwfn 真实产物（`BASIS_SET ...-q16` + `POTENTIAL GTH-PBE-q16`），用于锁死解析回归 |
+| `helpers.write_cp2k_trajectory()` | 生成 CP2K 风格 `*-1.cell` / `*-pos-1.xyz` |
+| `helpers.write_pdb()` | 生成列宽严格正确的多帧 PDB 轨迹 |
+
+## 覆盖清单
+
+- `test_cli.py`：命令路由、参数转发、异常兜底（`main()` 可被直接调用）
+- `test_restart.py`：`cp2k_restart.sh` 的 INPUT_FILE / OUTPUT_FILE 改写、最新断点选择、Slurm 日志不被误当主日志
+- `test_cell_opt.py`：`POTENTIAL`/`BASIS_SET` 后缀不被重复追加、`RUN_TYPE` 强制、磁性/Hubbard 注入、陈旧产物的备份与失败退出
+- `test_geo_opt.py`：原始 `POSCAR` 不被覆盖、母版缝合结果正确
+- `test_convert.py`：原生 `*-pos-1.xyz` 与既有 `CONTCAR` 不被覆盖、输出自动备份
+- `test_aimd_utils.py`：AIMD 输入改写正常路径 + 模板缺段时给出明确错误
+- `test_conv.py`：缺 `neb.inp` 时明确报错而非 IndexError
+
+## 新增回归的做法
+
+1. 先在 `helpers.py` 里补夹具（真实格式片段优先，例如从 CP2K 日志里拷一段 `OPT|` 块）。
+2. 写测试断言**期望行为**，确认它是红的（真的能复现问题）。
+3. 再改产品代码，直到绿。

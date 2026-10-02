@@ -1,0 +1,313 @@
+"""测试公共设施。
+
+设计目标：**在没有 Linux / CP2K / Multiwfn / Slurm 的机器上也能回归全部"生成 inp"路径**。
+- workdir()       : 在仓库内建临时工作目录并 chdir（避开系统临时区的权限限制）
+- patched_inputs(): 把交互式 input() 变成可注入序列
+- fake_multiwfn() : 替换 subprocess.run，模拟 Multiwfn 写出 CP2K 输入文件
+- 夹具常量        : Multiwfn 风格模板、POSCAR、CP2K 轨迹(.cell/.xyz)、PDB 轨迹
+"""
+
+import builtins
+import contextlib
+import io
+import itertools
+import os
+import shutil
+import subprocess
+import sys
+
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+TMP_ROOT = os.path.join(REPO_ROOT, "tests", "_tmp")
+_counter = itertools.count()
+
+
+# --------------------------------------------------------------------------
+# 临时工作区
+# --------------------------------------------------------------------------
+@contextlib.contextmanager
+def workdir(name="case"):
+    os.makedirs(TMP_ROOT, exist_ok=True)
+    path = os.path.join(TMP_ROOT, "{}-{}-{}".format(name, os.getpid(), next(_counter)))
+    os.makedirs(path, exist_ok=True)
+    old_cwd = os.getcwd()
+    os.chdir(path)
+    try:
+        yield path
+    finally:
+        os.chdir(old_cwd)
+        if not os.environ.get("CP2KFLOW_KEEP_TMP"):
+            shutil.rmtree(path, ignore_errors=True)
+
+
+@contextlib.contextmanager
+def captured():
+    """捕获 print 输出，便于断言提示信息。"""
+    buf = io.StringIO()
+    with contextlib.redirect_stdout(buf):
+        yield buf
+
+
+def run_silently(func, *args, **kwargs):
+    """执行工作流并返回 (返回值, 捕获到的 stdout)。"""
+    with captured() as buf:
+        result = func(*args, **kwargs)
+    return result, buf.getvalue()
+
+
+# --------------------------------------------------------------------------
+# 交互与子进程桩
+# --------------------------------------------------------------------------
+@contextlib.contextmanager
+def patched_inputs(answers):
+    it = iter(answers)
+    original = builtins.input
+
+    def fake_input(prompt=""):
+        try:
+            return next(it)
+        except StopIteration:
+            raise AssertionError("测试未预期到的 input() 调用: {!r}".format(prompt))
+
+    builtins.input = fake_input
+    try:
+        yield
+    finally:
+        builtins.input = original
+
+
+class FakeCompletedProcess:
+    def __init__(self, returncode=0, stdout="", stderr=""):
+        self.returncode = returncode
+        self.stdout = stdout
+        self.stderr = stderr
+
+
+def fake_multiwfn(writer, returncode=0):
+    """替换 subprocess.run：把喂给 Multiwfn 的 stdin 交给 writer(cmd, stream, cwd)。
+
+    writer 负责（或故意不）写出目标 .inp 文件。
+    返回上下文管理器，yield 出调用记录列表 [(cmd, stream, cwd), ...]。
+    """
+
+    @contextlib.contextmanager
+    def _cm():
+        original = subprocess.run
+        calls = []
+
+        def fake_run(cmd, **kwargs):
+            stream = kwargs.get("input", "") or ""
+            cwd = kwargs.get("cwd")
+            calls.append((cmd, stream, cwd))
+            writer(cmd, stream, cwd)
+            return FakeCompletedProcess(returncode=returncode)
+
+        subprocess.run = fake_run
+        try:
+            yield calls
+        finally:
+            subprocess.run = original
+
+    return _cm()
+
+
+def stream_target_path(stream):
+    """Multiwfn 命令行约定：第 1 行结构文件、第 2 行 cp2k、第 3 行目标 .inp 路径。"""
+    lines = [l for l in stream.splitlines() if l.strip()]
+    return lines[2], lines[0]
+
+
+def write_multiwfn_output(stream, content):
+    """把 content 写到 Multiwfn 约定的目标路径上。"""
+    target, _ = stream_target_path(stream)
+    target = os.path.abspath(target)
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "w", encoding="utf-8") as fh:
+        fh.write(content)
+    return target
+
+
+# --------------------------------------------------------------------------
+# 文件小工具
+# --------------------------------------------------------------------------
+def write(path, content):
+    path = os.path.abspath(path)
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="") as fh:
+        fh.write(content)
+    return path
+
+
+def read(path):
+    with open(path, "r", encoding="utf-8", newline="") as fh:
+        return fh.read()
+
+
+# --------------------------------------------------------------------------
+# 夹具
+# --------------------------------------------------------------------------
+SLURM_TEMPLATE = """#!/bin/bash
+#SBATCH -J cp2k_md
+#SBATCH -t 48:00:00
+#SBATCH --nodes=1
+#SBATCH --ntasks-per-node=64
+INPUT_FILE="aimd.inp"
+OUTPUT_FILE="aimd.out"
+srun cp2k.psmp -i $INPUT_FILE > $OUTPUT_FILE
+"""
+
+SLURM_TEMPLATE_NO_INPUT = """#!/bin/bash
+#SBATCH -J cp2k_md
+#SBATCH -t 48:00:00
+OUTPUT_FILE="aimd.out"
+srun cp2k.psmp -i $INPUT_FILE > $OUTPUT_FILE
+"""
+
+SLURM_TEMPLATE_NO_OUTPUT = """#!/bin/bash
+#SBATCH -J cp2k_md
+#SBATCH -t 48:00:00
+srun cp2k.psmp -i $INPUT_FILE > run.log
+"""
+
+
+#: Multiwfn 生成的 CP2K 输入（FeCl 玩具体系）。刻意保留 GTH 标准命名：
+#: BASIS_SET 带 -qN 后缀、POTENTIAL 也带 -qN 后缀（真实 Multiwfn 行为）。
+MULTIWFN_CP2K_TEMPLATE = """&GLOBAL
+  PROJECT cp2k
+  RUN_TYPE CELL_OPT
+&END GLOBAL
+&FORCE_EVAL
+  METHOD Quickstep
+  &DFT
+    BASIS_SET_FILE_NAME  BASIS_MOLOPT
+    POTENTIAL_FILE_NAME  POTENTIAL
+    CHARGE 0
+    MULTIPLICITY 1
+    UKS F
+    &MGRID
+      CUTOFF 400
+      REL_CUTOFF 40
+    &END MGRID
+    &SCF
+      SCF_GUESS ATOMIC
+      EPS_SCF 1.0E-5
+      MAX_SCF 100
+      &OT ON
+      &END OT
+      &OUTER_SCF
+        MAX_SCF 10
+        EPS_SCF 1.0E-5
+      &END OUTER_SCF
+    &END SCF
+    &XC
+      &XC_FUNCTIONAL PBE
+      &END XC_FUNCTIONAL
+    &END XC
+  &END DFT
+  &SUBSYS
+    &CELL
+      A 5.00000000 0.00000000 0.00000000
+      B 0.00000000 5.00000000 0.00000000
+      C 0.00000000 0.00000000 5.00000000
+    &END CELL
+    &COORD
+      Fe       0.00000000       0.00000000       0.00000000
+      Cl       1.00000000       0.00000000       0.00000000
+    &END COORD
+    &KIND Fe
+      BASIS_SET DZVP-MOLOPT-SR-GTH-q16
+      POTENTIAL GTH-PBE-q16
+    &END KIND
+    &KIND Cl
+      BASIS_SET DZVP-MOLOPT-SR-GTH-q7
+      POTENTIAL GTH-PBE-q7
+    &END KIND
+  &END SUBSYS
+&END FORCE_EVAL
+&MOTION
+  &CELL_OPT
+    MAX_ITER 200
+    OPTIMIZER BFGS
+    MAX_DR 3.0E-03
+    RMS_DR 1.5E-03
+    MAX_FORCE 4.5E-04
+    RMS_FORCE 3.0E-04
+    &BFGS
+      TRUST_RADIUS 0.1
+    &END BFGS
+  &END CELL_OPT
+&END MOTION
+"""
+
+#: 只有 &GLOBAL/&FORCE_EVAL（无 &MOTION），用来测"缺段时报清晰错误"。
+MULTIWFN_TEMPLATE_NO_MOTION = MULTIWFN_CP2K_TEMPLATE.split("&MOTION")[0]
+
+
+def multiwfn_cp2k_template(run_type="CELL_OPT"):
+    """Multiwfn 风格模板的变体：可覆盖 RUN_TYPE，用于验证"任务锁定"是否生效。"""
+    return MULTIWFN_CP2K_TEMPLATE.replace("RUN_TYPE CELL_OPT", "RUN_TYPE " + run_type)
+
+
+CELL_OPT_ANSWERS_UZH = ["1", "y", "y", "", "", "", "", "1", "1", ""]
+CELL_OPT_ANSWERS_GTH = ["2", "y", "y", "", "", "", "", "1", "1", ""]
+
+
+def write_poscar(path="POSCAR", symbols=("Fe", "Cl"), positions=((0.0, 0.0, 0.0), (1.0, 0.0, 0.0)), cell=5.0):
+    """用 ASE 生成一份保证可读的 POSCAR。"""
+    import numpy as np
+    from ase import Atoms
+    from ase.io import write as ase_write
+
+    atoms = Atoms(list(symbols), positions=positions, cell=cell * np.eye(3), pbc=True)
+    ase_write(path, atoms, format="vasp", direct=True)
+    return path
+
+
+def write_cp2k_trajectory(prefix, cells, frames):
+    """写出 CP2K 风格的 <prefix>-1.cell 与 <prefix>-pos-1.xyz。
+
+    cells : [(step, time, 9 个数)]   frames: [[(symbol, x, y, z), ...], ...]
+    """
+    cell_lines = ["#   Step   Time [fs]       Ax [Angstrom]       Ay [Angstrom]       Az [Angstrom]"
+                  "       Bx [Angstrom]       By [Angstrom]       Bz [Angstrom]"
+                  "       Cx [Angstrom]       Cy [Angstrom]       Cz [Angstrom]       Volume [Angstrom^3]\n"]
+    for step, time, vec in cells:
+        ax, ay, az, bx, by, bz, cx, cy, cz = vec
+        volume = (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx))
+        cell_lines.append(
+            "{:>8d} {:>12.3f} {:>20.10f} {:>20.10f} {:>20.10f} {:>20.10f} {:>20.10f} {:>20.10f}"
+            " {:>20.10f} {:>20.10f} {:>20.10f} {:>25.10f}\n".format(
+                step, time, ax, ay, az, bx, by, bz, cx, cy, cz, abs(volume))
+        )
+    write(prefix + "-1.cell", "".join(cell_lines))
+
+    xyz_lines = []
+    for idx, atoms in enumerate(frames):
+        xyz_lines.append("{:>8d}\n".format(len(atoms)))
+        xyz_lines.append(" i = {:>8d}, time = {:>12.3f}, E = {:>20.10f}\n".format(idx + 1, float(idx), -1.0 - idx))
+        for sym, x, y, z in atoms:
+            xyz_lines.append(" {:<2s}        {:>14.10f}        {:>14.10f}        {:>14.10f}\n".format(sym, x, y, z))
+    write(prefix + "-pos-1.xyz", "".join(xyz_lines))
+
+
+def pdb_atom_line(serial, name, element, x, y, z):
+    """严格按 PDB 列宽生成 ATOM 行（元素在第 77-78 列）。"""
+    return (
+        "ATOM  {:>5d} {:<4s} MOL A{:>4d}    {:>8.3f}{:>8.3f}{:>8.3f}  1.00  0.00          {:>2s}\n".format(
+            serial, name, 1, x, y, z, element)
+    )
+
+
+def write_pdb(prefix, frames, cell=(10.0, 10.0, 10.0, 90.0, 90.0, 90.0)):
+    """frames: [[(element, x, y, z), ...], ...] → 多帧 PDB 轨迹。"""
+    lines = []
+    for idx, atoms in enumerate(frames):
+        lines.append("TITLE     Step {} Time = {:.3f} E = {:.6f}\n".format(idx + 1, float(idx), -1.0 - idx))
+        lines.append("REMARK   1  Step {}  Time = {:.3f}  E = {:.6f}\n".format(idx + 1, float(idx), -1.0 - idx))
+        lines.append("CRYST1 {:>9.3f} {:>9.3f} {:>9.3f} {:>7.2f} {:>7.2f} {:>7.2f} P 1\n".format(*cell))
+        for serial, (el, x, y, z) in enumerate(atoms, start=1):
+            lines.append(pdb_atom_line(serial, el, el, x, y, z))
+        lines.append("END\n")
+    return write(prefix + ".pdb", "".join(lines))
