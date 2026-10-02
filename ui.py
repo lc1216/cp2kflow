@@ -35,10 +35,19 @@ def banner(title, width=68):
     print("=" * width)
 
 
+def _read(prompt):
+    """读一行；stdin 提前关闭（管道/CI）时按"回车"处理，绝不中断整个工作流。"""
+    try:
+        return input(prompt)
+    except EOFError:
+        print()
+        return ""
+
+
 def ask(prompt, default=None, echo=True):
     """通用提问：回车取默认值。default 为 None 时回车返回空串。"""
     suffix = f" [默认 {default}]" if default not in (None, "") else ""
-    value = input(f"{prompt}{suffix}: ").strip()
+    value = _read(f"{prompt}{suffix}: ").strip()
     result = value or (default if default is not None else "")
     if echo and value:
         print(f"     -> {result}")
@@ -98,7 +107,7 @@ def ask_choice(prompt, options, default):
 
 def ask_yes_no(prompt, default=False):
     hint = "y/N" if not default else "Y/n"
-    raw = input(f"{prompt} [{hint}]: ").strip().lower()
+    raw = _read(f"{prompt} [{hint}]: ").strip().lower()
     if not raw:
         return default
     return raw in ("y", "yes", "是", "t", "true", "1")

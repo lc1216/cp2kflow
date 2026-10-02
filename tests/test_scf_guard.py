@@ -2,10 +2,12 @@
 
 import os
 import unittest
+from unittest import mock
 
 from helpers import captured, read, run_silently, workdir, write
 
 import cp2kflow
+import ui
 from core import cp2kinp
 from core import scf_guard
 
@@ -198,7 +200,9 @@ class CliTests(unittest.TestCase):
     def test_escalates_and_prints_resubmit_command(self):
         with workdir("scf-cli-apply"):
             self._fixture()
-            _, output = run_silently(cp2kflow.main, ["scf", "."])
+            # 固定为"非交互"，否则在真有 tty 的环境（unittest runner）会去提问
+            with mock.patch.object(ui, "interactive", return_value=False):
+                _, output = run_silently(cp2kflow.main, ["scf", "."])
 
             self.assertIn("已升级", output)
             self.assertIn("sbatch", output)
@@ -211,7 +215,8 @@ class CliTests(unittest.TestCase):
     def test_explicit_level_is_honoured(self):
         with workdir("scf-cli-level"):
             self._fixture()
-            run_silently(cp2kflow.main, ["scf", ".", "--level", "3"])
+            with mock.patch.object(ui, "interactive", return_value=False):
+                run_silently(cp2kflow.main, ["scf", ".", "--level", "3"])
             scf = cp2kinp.parse(read("cp2k.inp")).find_deep("SCF")
 
             self.assertEqual(scf.first("OT").arg.upper(), "OFF")
