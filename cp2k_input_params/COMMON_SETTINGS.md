@@ -5,6 +5,7 @@
 本文件由 [`tools/make_cheatsheet.py`](../tools/make_cheatsheet.py) 生成；**参数的类型与默认值自动取自** [`CP2K_INPUT_REFERENCE.json`](CP2K_INPUT_REFERENCE.json)（源自 CP2K 官方手册），说明文字在生成脚本里维护。
 
 > 全量层级树见 [`CP2K_INPUT_REFERENCE.txt`](CP2K_INPUT_REFERENCE.txt)；本文件只挑日常最常改的部分，方便照着写输入。
+> 想知道「某个段里到底该关心哪几个参数」，看 [`USER_PARAMETERS.md`](USER_PARAMETERS.md)（手册标 ⭐ 的参数清单）。
 > 表格里 `&XXX` 是**子段**，不带 `&` 的才是参数。
 
 ## 目录

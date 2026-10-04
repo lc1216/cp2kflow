@@ -14,9 +14,13 @@ CP2K 官方 Input Reference（<https://manual.cp2k.org/trunk/CP2K_INPUT.html>）
 | [`CP2K_INPUT_CODE_BLOCK.txt`](CP2K_INPUT_CODE_BLOCK.txt) | 缩进式 `&SECTION … &END` 输入骨架（1.2 MB） | 想直接抄一份"全参数模板" |
 | [`CP2K_INPUT_REFERENCE.json`](CP2K_INPUT_REFERENCE.json) | 同一棵树的机器可读版（15 MB） | 写工具、生成表单/schema/校验器 |
 
-> 只是要写输入文件的话，看 [`COMMON_SETTINGS.md`](COMMON_SETTINGS.md) 更省事：它把
-> 10 类常用参数（单点能 / SCF 详细控制 / 基础设置 / 离子与单胞弛豫 / AIMD / NEB /
-> 输出控制 / 自旋磁矩 / Hubbard / 多重态）连同默认值和最小可跑示例挑了出来。
+> 只是要写输入文件的话，另有两份更省事：
+> [`USER_PARAMETERS.md`](USER_PARAMETERS.md)（及中文版
+> [`USER_PARAMETERS_CHINESE.md`](USER_PARAMETERS_CHINESE.md)）是**决策面清单** ——
+> 手册标 ⭐ 的 324 个参数按段列出，用来判断"这个段里该关心哪几个"；
+> [`COMMON_SETTINGS.md`](COMMON_SETTINGS.md) 是**教程式速查**（10 类任务，
+> 单点能 / SCF 详细控制 / 基础设置 / 离子与单胞弛豫 / AIMD / NEB / 输出控制 /
+> 自旋磁矩 / Hubbard / 多重态），带默认值和最小可跑示例。
 
 ## 规模
 
@@ -69,11 +73,15 @@ python tools/cp2k_ref_hierarchy.py --outdir /tmp/cp2k-ref
 python tools/verify_cp2k_reference.py
 ```
 
-常用参数速查 [`COMMON_SETTINGS.md`](COMMON_SETTINGS.md) 的默认值也是从同一棵树上取的，
-可以单独校验它是否最新：
+常用参数速查 [`COMMON_SETTINGS.md`](COMMON_SETTINGS.md) 与决策面清单
+[`USER_PARAMETERS.md`](USER_PARAMETERS.md)（中文版
+[`USER_PARAMETERS_CHINESE.md`](USER_PARAMETERS_CHINESE.md)）的默认值都取自同一棵树，
+可以单独校验它们是否最新：
 
 ```bash
 python tools/make_cheatsheet.py --check
+python tools/make_user_params.py --check
+python tools/make_user_params_zh.py --check
 ```
 
 校验是独立于抓取过程实现的，会检查：

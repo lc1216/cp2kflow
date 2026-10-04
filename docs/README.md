@@ -7,6 +7,8 @@
 | [`cli-help.txt`](cli-help.txt) | 帮助菜单的**原始输出快照**（由 `python cp2kflow.py help` 生成） | 想在编辑器里搜命令 |
 | [`testing.md`](testing.md) | 测试怎么跑、每个测试文件覆盖什么、**CP2K 关键字事实备忘** | 改 CP2K 输入生成逻辑前**必看** |
 | [`../cp2k_input_params/cp2k-input-reference.md`](../cp2k_input_params/cp2k-input-reference.md) | **CP2K 全部输入参数的层级结构**（2952 个 section / 27425 个 keyword）及其生成与校验方式 | 查某个参数属于哪个段、默认值是什么 |
+| [`../cp2k_input_params/USER_PARAMETERS.md`](../cp2k_input_params/USER_PARAMETERS.md) | **用户决策面清单**：全树 2.7 万参数里，手册只用粗体标出 **386 处 / 324 个名字**（1.4%），本文件按段列出这份清单 + 关键入口子段（说明为手册英文原文） | 判断"这个段里我该关心哪几个" |
+| [`../cp2k_input_params/USER_PARAMETERS_CHINESE.md`](../cp2k_input_params/USER_PARAMETERS_CHINESE.md) | 上面那份的**中文版**，条目完全相同、说明换成中文 | 同上，但想读中文 |
 | [`../cp2k_input_params/COMMON_SETTINGS.md`](../cp2k_input_params/COMMON_SETTINGS.md) | **常用参数速查**（10 个主题）：单点能 · SCF 详细控制 · 基础设置 · 离子/单胞弛豫 · AIMD · NEB · 输出控制 · 自旋磁矩 · Hubbard · 多重态，含默认值与最小可跑示例 | 动手写输入文件时 |
 | [`../cp2k_input_params/CP2K_INPUT_OUTLINE.txt`](../cp2k_input_params/CP2K_INPUT_OUTLINE.txt) | 上面那份的**骨架大纲**：只有 section 的包含关系 | 想一眼看清层级 |
 | [`../cp2k_input_params/CP2K_INPUT_REFERENCE.txt`](../cp2k_input_params/CP2K_INPUT_REFERENCE.txt) | 完整层级树（含每个参数的类型/默认值/用法/说明） | 查参数细节 |

@@ -977,6 +977,8 @@ def render(notes: dict, index: dict[str, dict]) -> str:
     out.append("")
     out.append("> 全量层级树见 [`CP2K_INPUT_REFERENCE.txt`](CP2K_INPUT_REFERENCE.txt)；"
                "本文件只挑日常最常改的部分，方便照着写输入。")
+    out.append("> 想知道「某个段里到底该关心哪几个参数」，看 "
+               "[`USER_PARAMETERS.md`](USER_PARAMETERS.md)（手册标 ⭐ 的参数清单）。")
     out.append("> 表格里 `&XXX` 是**子段**，不带 `&` 的才是参数。")
     out.append("")
     out.append("## 目录")

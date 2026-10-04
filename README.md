@@ -207,6 +207,7 @@ cmake --build build -j 16
 - 测试与 CP2K 关键字事实备忘：[docs/testing.md](docs/testing.md)
 - **CP2K 全部输入参数的层级结构**：[cp2k_input_params/cp2k-input-reference.md](cp2k_input_params/cp2k-input-reference.md)
   ｜ 产物目录：[cp2k_input_params/](cp2k_input_params/)
+  ｜ 用户决策面清单（手册标 ⭐ 的 324 个参数）：[USER_PARAMETERS.md](cp2k_input_params/USER_PARAMETERS.md) ／ 中文版 [USER_PARAMETERS_CHINESE.md](cp2k_input_params/USER_PARAMETERS_CHINESE.md)
   ｜ 常用参数速查（单点能/SCF/基组/弛豫/AIMD/NEB/输出/自旋/Hubbard/多重态）：[COMMON_SETTINGS.md](cp2k_input_params/COMMON_SETTINGS.md)
   ｜ 骨架大纲：[CP2K_INPUT_OUTLINE.txt](cp2k_input_params/CP2K_INPUT_OUTLINE.txt)
   ｜ 完整层级树：[CP2K_INPUT_REFERENCE.txt](cp2k_input_params/CP2K_INPUT_REFERENCE.txt)

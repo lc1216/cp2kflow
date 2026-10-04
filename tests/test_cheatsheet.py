@@ -26,6 +26,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 
 import cp2k_ref_hierarchy as H  # noqa: E402
 import make_cheatsheet as M  # noqa: E402
+import make_user_params as U  # noqa: E402
+import make_user_params_zh as UZ  # noqa: E402
 
 SHEET = ROOT / H.OUTDIR / M.OUTFILE
 TREE_JSON = ROOT / H.OUTDIR / "CP2K_INPUT_REFERENCE.json"
@@ -159,6 +161,226 @@ class CheatsheetTests(unittest.TestCase):
     def test_cli_check_mode_reports_fresh(self):
         result = subprocess.run(
             [sys.executable, str(ROOT / "tools" / "make_cheatsheet.py"), "--check"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class UserParametersTests(unittest.TestCase):
+    """``cp2k_input_params/USER_PARAMETERS.md``（用户决策面清单）。
+
+    这份文件的口径是"手册标 ⭐ 的参数 + 关键入口子段"，所以测试要盯住：
+    * 列出的每个参数/子段都真实存在，且**确实是 ⭐**（别把普通参数混进来充数）；
+    * 内部记账键（``__CONTROL_VAL`` 等）不能出现；
+    * 产物与生成器当前输出一致。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        if not TREE_JSON.is_file():
+            raise unittest.SkipTest(f"缺少 {TREE_JSON.name}")
+        cls.index = load_index()
+        cls.path = ROOT / H.OUTDIR / U.OUTFILE
+        cls.text = cls.path.read_text(encoding="utf-8")
+
+    def _entries(self):
+        """产出 (完整段路径, 参数名)。
+
+        清单是缩进树，段名会重名（``&PRINT``/``&SCF``/``&KPOINTS`` 到处都是），
+        所以必须靠缩进栈还原**完整路径**，不能只按段名去找 ——
+        否则会匹配到同名的另一个段，得出"这个参数不是 ⭐"的错误结论。
+        """
+        stack: list[tuple[int, str]] = []
+        for line in self.text.splitlines():
+            m = re.match(r"^(\s*)- \*\*`&([A-Za-z0-9_]+)`\*\*", line)
+            if m:
+                indent, name = len(m.group(1)), m.group(2)
+                while stack and stack[-1][0] >= indent:
+                    stack.pop()
+                stack.append((indent, name))
+                continue
+            m2 = re.match(r"^\s*- `([A-Za-z0-9_]+)` — ", line)
+            if m2 and stack:
+                yield ".".join(n for _, n in stack), m2.group(1)
+
+    def test_entries_are_real_and_vital(self):
+        """每个列出的参数都必须存在，且带 ⭐ 标记。
+
+        注意：清单里的段路径是**相对于顶层模块**的（``FORCE_EVAL.DFT.SCF``），
+        但树的根节点是 CP2K_INPUT，所以要按后缀匹配。
+        """
+        problems = []
+        checked = 0
+        for sec_path, kw_name in self._entries():
+            want = "." + sec_path
+            hit = None
+            for path, node in self.index.items():
+                # 路径必须整体对齐（要么完全相等，要么以 .<sec_path> 结尾）
+                if path != sec_path and not path.endswith(want):
+                    continue
+                for k in node.get("keywords", []):
+                    if k["name"] == kw_name:
+                        hit = k
+                        break
+                if hit:
+                    break
+            checked += 1
+            if hit is None:
+                problems.append(f"&{sec_path}/{kw_name} 在树里找不到")
+            elif not hit.get("vital"):
+                problems.append(f"&{sec_path}/{kw_name} 不是 ⭐ 参数")
+        self.assertGreater(checked, 300, "解析到的参数行太少，正则可能失效")
+        self.assertEqual(problems, [], "决策面清单混入了不存在或非 ⭐ 的参数")
+
+    def test_no_internal_keys(self):
+        for bad in U.INTERNAL:
+            self.assertNotIn(f"`{bad}` — ", self.text, f"不该包含内部键 {bad}")
+
+    def test_declares_the_filter_ratio(self):
+        """开头应说明口径与占比，让人知道这不是全量。"""
+        self.assertIn("手册用粗体标为", self.text)
+        self.assertIn("个不同名字", self.text)
+        self.assertIn("1.4%", self.text)
+
+    def test_no_unresolved_placeholders(self):
+        self.assertNotIn("⚠️", self.text)
+        self.assertNotIn("未找到", self.text)
+
+    def test_appendix_covers_all_names(self):
+        """附录索引要覆盖清单里出现的每个参数名。"""
+        listed = {kw for _, kw in self._entries()}
+        appendix = set(re.findall(r"^\| `([A-Za-z0-9_]+)` \| \d+ \|", self.text, re.M))
+        self.assertTrue(appendix)
+        self.assertEqual(listed - appendix, set(), "附录漏了这些参数名")
+
+    def test_is_up_to_date(self):
+        expected = U.render(json.loads(TREE_JSON.read_text(encoding="utf-8")))
+        self.assertEqual(
+            self.text,
+            expected,
+            "USER_PARAMETERS.md 已过期，请跑 python tools/make_user_params.py",
+        )
+
+    def test_cli_check_mode_reports_fresh(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "make_user_params.py"), "--check"],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+
+class UserParametersChineseTests(unittest.TestCase):
+    """``cp2k_input_params/USER_PARAMETERS_CHINESE.md``（决策面清单中文版）。
+
+    这份文件与英文版**条目必须完全一致**，只有说明文字换成中文。
+    所以测试一是查结构对齐，二是查翻译有没有缺口。
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        if not TREE_JSON.is_file():
+            raise unittest.SkipTest(f"缺少 {TREE_JSON.name}")
+        cls.tree = json.loads(TREE_JSON.read_text(encoding="utf-8"))
+        cls.zh_path = ROOT / H.OUTDIR / UZ.OUTFILE
+        cls.en_path = ROOT / H.OUTDIR / U.OUTFILE
+        cls.zh = cls.zh_path.read_text(encoding="utf-8")
+        cls.en = cls.en_path.read_text(encoding="utf-8")
+
+    @staticmethod
+    def _entries(text: str) -> list[tuple[str, str]]:
+        """按缩进栈还原 (完整路径, 参数名)；段行记为 (路径, "")。"""
+        out: list[tuple[str, str]] = []
+        stack: list[tuple[int, str]] = []
+        for line in text.splitlines():
+            m = re.match(r"^(\s*)- \*\*`&([A-Za-z0-9_]+)`\*\*", line)
+            if m:
+                indent, name = len(m.group(1)), m.group(2)
+                while stack and stack[-1][0] >= indent:
+                    stack.pop()
+                stack.append((indent, name))
+                out.append((".".join(n for _, n in stack), ""))
+                continue
+            m2 = re.match(r"^\s*- `([A-Za-z0-9_]+)` — ", line)
+            if m2 and stack:
+                out.append((".".join(n for _, n in stack), m2.group(1)))
+        return out
+
+    def test_structure_matches_english_version(self):
+        """中文版与英文版的段/参数序列必须逐条一致（只是文字不同）。"""
+        self.assertEqual(
+            self._entries(self.zh),
+            self._entries(self.en),
+            "中文版与英文版的条目结构不一致",
+        )
+        self.assertGreater(len(self._entries(self.zh)), 500)
+
+    def test_appendix_matches(self):
+        pat = r"^\| `([A-Za-z0-9_]+)` \| \d+ \|"
+        self.assertEqual(
+            set(re.findall(pat, self.zh)),
+            set(re.findall(pat, self.en)),
+            "附录索引与英文版不一致",
+        )
+
+    def test_no_missing_translations(self):
+        """生成器在缺翻译时会报错；这里直接查翻译表覆盖。"""
+        self.assertEqual(UZ.missing_translations(self.tree), [])
+
+    def test_no_english_prose_left(self):
+        """说明行不应还是手册英文原文。"""
+        leaks = re.findall(
+            r"^\s*- `[A-Za-z0-9_]+` — .*? — "
+            r"(The |Whether |Number |Specifies |Defines |Print |Use |Sets |Selects )",
+            self.zh,
+            re.M,
+        )
+        self.assertEqual(leaks, [], f"这些条目似乎没翻译：{leaks[:5]}")
+
+    def test_every_description_is_chinese(self):
+        """每条参数说明里至少要有一个中日韩字符。"""
+        bad = []
+        for line in self.zh.splitlines():
+            m = re.match(r"^\s*- `([A-Za-z0-9_]+)` — .*? — (.+)$", line)
+            if not m:
+                continue
+            desc = m.group(2)
+            if not re.search(r"[\u4e00-\u9fff]", desc):
+                bad.append(f"{m.group(1)}: {desc[:60]}")
+        self.assertEqual(bad, [], f"这些说明不含中文：{bad[:5]}")
+
+    def test_section_notes_are_chinese(self):
+        bad = []
+        for line in self.zh.splitlines():
+            m = re.match(r"^\s*- \*\*`&[A-Za-z0-9_]+`\*\* ◆ — (.+)$", line)
+            if m and not re.search(r"[\u4e00-\u9fff]", m.group(1)):
+                bad.append(m.group(1)[:60])
+        self.assertEqual(bad, [], f"这些子段说明不含中文：{bad[:5]}")
+
+    def test_context_specific_translations_differ(self):
+        """同名但含义不同的参数，中文说明必须按段区分开。"""
+        # EPS_FILTER 在 &RI（张量收缩）与 &LS_SCF（稀疏矩阵）下含义不同
+        self.assertIn("DBT 张量收缩的过滤阈值", self.zh)
+        self.assertIn("稀疏矩阵运算的过滤阈值", self.zh)
+        # ALGORITHM 在 &OT 与 &DIAGONALIZATION 下是两个东西
+        self.assertIn("OT 所用的算法", self.zh)
+        self.assertIn("对角化所用的算法", self.zh)
+
+    def test_is_up_to_date(self):
+        self.assertEqual(
+            self.zh,
+            UZ.render(self.tree),
+            "USER_PARAMETERS_CHINESE.md 已过期，请跑 tools/make_user_params_zh.py",
+        )
+
+    def test_cli_check_mode_reports_fresh(self):
+        result = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "make_user_params_zh.py"), "--check"],
             capture_output=True,
             text=True,
             encoding="utf-8",
