@@ -205,4 +205,10 @@ cmake --build build -j 16
 - 目录结构与模块职责：[docs/architecture.md](docs/architecture.md)
 - 命令总览：[docs/cli.md](docs/cli.md) ｜ 帮助快照：[docs/cli-help.txt](docs/cli-help.txt)
 - 测试与 CP2K 关键字事实备忘：[docs/testing.md](docs/testing.md)
+- **CP2K 全部输入参数的层级结构**：[cp2k_input_params/cp2k-input-reference.md](cp2k_input_params/cp2k-input-reference.md)
+  ｜ 产物目录：[cp2k_input_params/](cp2k_input_params/)
+  ｜ 常用参数速查（单点能/SCF/基组/弛豫/AIMD/NEB/输出/自旋/Hubbard/多重态）：[COMMON_SETTINGS.md](cp2k_input_params/COMMON_SETTINGS.md)
+  ｜ 骨架大纲：[CP2K_INPUT_OUTLINE.txt](cp2k_input_params/CP2K_INPUT_OUTLINE.txt)
+  ｜ 完整层级树：[CP2K_INPUT_REFERENCE.txt](cp2k_input_params/CP2K_INPUT_REFERENCE.txt)
+  （2952 个 section / 27425 个 keyword）
 

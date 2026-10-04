@@ -3,6 +3,9 @@ __pycache__/
 .ipynb_checkpoints/
 *.log
 
+# CP2K 手册 HTML 镜像缓存（tools/cp2k_ref_hierarchy.py 生成，可再生，不入库）
+_cp2k_mirror/
+
 # 测试临时工作区与缓存
 tests/_tmp/
 .pytest_cache/

@@ -6,6 +6,11 @@
 | [`cli.md`](cli.md) | 命令总览与常用开关 | 想知道某个命令能干什么 |
 | [`cli-help.txt`](cli-help.txt) | 帮助菜单的**原始输出快照**（由 `python cp2kflow.py help` 生成） | 想在编辑器里搜命令 |
 | [`testing.md`](testing.md) | 测试怎么跑、每个测试文件覆盖什么、**CP2K 关键字事实备忘** | 改 CP2K 输入生成逻辑前**必看** |
+| [`../cp2k_input_params/cp2k-input-reference.md`](../cp2k_input_params/cp2k-input-reference.md) | **CP2K 全部输入参数的层级结构**（2952 个 section / 27425 个 keyword）及其生成与校验方式 | 查某个参数属于哪个段、默认值是什么 |
+| [`../cp2k_input_params/COMMON_SETTINGS.md`](../cp2k_input_params/COMMON_SETTINGS.md) | **常用参数速查**（10 个主题）：单点能 · SCF 详细控制 · 基础设置 · 离子/单胞弛豫 · AIMD · NEB · 输出控制 · 自旋磁矩 · Hubbard · 多重态，含默认值与最小可跑示例 | 动手写输入文件时 |
+| [`../cp2k_input_params/CP2K_INPUT_OUTLINE.txt`](../cp2k_input_params/CP2K_INPUT_OUTLINE.txt) | 上面那份的**骨架大纲**：只有 section 的包含关系 | 想一眼看清层级 |
+| [`../cp2k_input_params/CP2K_INPUT_REFERENCE.txt`](../cp2k_input_params/CP2K_INPUT_REFERENCE.txt) | 完整层级树（含每个参数的类型/默认值/用法/说明） | 查参数细节 |
+| [`../cp2k_input_params/CP2K_INPUT_REFERENCE.json`](../cp2k_input_params/CP2K_INPUT_REFERENCE.json) | 同一棵树的机器可读版 | 写工具/schema |
 
 ## 关于"CP2K 关键字事实备忘"
 
@@ -14,3 +19,7 @@
 `&CI_NEB` 段存在即启用、`&PRINT/&PDOS` 的版本差异……）。
 本仓库的原则是：**改 CP2K 输入生成逻辑前先查证据，不凭印象加关键字**——
 这些结论就是为此积累的，避免重复踩坑。
+
+要查"某个关键字到底属于哪个 section、默认值是多少"这类问题时，
+先看 [`cp2k_input_params/cp2k-input-reference.md`](../cp2k_input_params/cp2k-input-reference.md)
+整理的全量层级（由手册自动抓取并校验，比凭记忆可靠）。

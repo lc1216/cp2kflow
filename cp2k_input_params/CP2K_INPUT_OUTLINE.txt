@@ -1,0 +1,2959 @@
+==============================================================================
+CP2K INPUT 大纲（只看 section 的包含关系，不含具体参数）
+来源: https://manual.cp2k.org/trunk/CP2K_INPUT.html
+完整版（含每个参数的 type/default/说明）见 CP2K_INPUT_REFERENCE.txt
+==============================================================================
+
+CP2K_INPUT/
+&ATOM  (11 个参数)  → 8 个子段
+  &AE_BASIS  (19 个参数)  → 1 个子段
+    &BASIS  (1 个参数)
+  &METHOD  (2 个参数)  → 3 个子段
+    &EXTERNAL_VXC  (2 个参数)
+    &XC  (9 个参数)  → 10 个子段
+      &ADIABATIC_RESCALING  (4 个参数)
+      &GCP_POTENTIAL  (4 个参数)
+      &HF  (5 个参数)  → 8 个子段
+        &ACE  (2 个参数)
+        &HF_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &INTERACTION_POTENTIAL  (7 个参数)
+        &LOAD_BALANCE  (3 个参数)  → 1 个子段
+          &PRINT  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &MEMORY  (5 个参数)
+        &PERIODIC  (1 个参数)
+        &RI  (27 个参数)  → 1 个子段
+          &PRINT  (2 个参数)  → 3 个子段
+            &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &RI_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+        &SCREENING  (5 个参数)
+      &HFX_KERNEL  (2 个参数)  → 2 个子段
+        &HF  (5 个参数)  → 8 个子段
+          &ACE  (2 个参数)
+          &HF_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &INTERACTION_POTENTIAL  (7 个参数)
+          &LOAD_BALANCE  (3 个参数)  → 1 个子段
+            &PRINT  (7 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+          &MEMORY  (5 个参数)
+          &PERIODIC  (1 个参数)
+          &RI  (27 个参数)  → 1 个子段
+            &PRINT  (2 个参数)  → 3 个子段
+              &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &RI_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+          &SCREENING  (5 个参数)
+        &HFXLR  (2 个参数)
+      &VDW_POTENTIAL  (1 个参数)  → 2 个子段
+        &NON_LOCAL  (6 个参数)
+        &PAIR_POTENTIAL  (31 个参数)  → 2 个子段
+          &EEQ  (8 个参数)
+          &PRINT_DFTD  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+      &WF_CORRELATION  (6 个参数)  → 9 个子段
+        &CANONICAL_GRADIENTS  (4 个参数)  → 1 个子段
+          &CPHF  (8 个参数)
+        &INTEGRALS  (2 个参数)  → 3 个子段
+          &ERI_MME  (9 个参数)  → 2 个子段
+            &CUTOFF_CALIB  (4 个参数)
+            &ERI_MME_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+          &INTERACTION_POTENTIAL  (6 个参数)
+          &WFC_GPW  (6 个参数)
+        &LOW_SCALING  (22 个参数)  → 1 个子段
+          &CPHF  (4 个参数)
+        &MP2  (3 个参数)
+        &PRINT  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &RI  (6 个参数)  → 2 个子段
+          &OPT_RI_BASIS  (7 个参数)
+          &RI_METRIC  (5 个参数)
+        &RI_MP2  (4 个参数)
+        &RI_RPA  (10 个参数)  → 3 个子段
+          &EXCHANGE_CORRECTION  (3 个参数)
+          &GW  (30 个参数)  → 5 个子段
+            &BSE  (14 个参数)  → 4 个子段
+              &BSE_ITERAT  (12 个参数)
+              &BSE_SPECTRUM  (5 个参数)
+              &NTO_ANALYSIS  (13 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &SCREENING_IN_W  (2 个参数)
+            &IC  (2 个参数)
+            &KPOINT_SET  (3 个参数)
+            &PERIODIC_CORRECTION  (10 个参数)
+            &PRINT  → 2 个子段
+              &GW_DOS  (8 个参数)
+              &LOCAL_BANDGAP  (10 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+          &HF  (5 个参数)  → 8 个子段
+            &ACE  (2 个参数)
+            &HF_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &INTERACTION_POTENTIAL  (7 个参数)
+            &LOAD_BALANCE  (3 个参数)  → 1 个子段
+              &PRINT  (7 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+            &MEMORY  (5 个参数)
+            &PERIODIC  (1 个参数)
+            &RI  (27 个参数)  → 1 个子段
+              &PRINT  (2 个参数)  → 3 个子段
+                &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI_INFO  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+            &SCREENING  (5 个参数)
+        &RI_SOS_MP2  (3 个参数)
+      &XC_FUNCTIONAL  (1 个参数)
+      &XC_GRID  (4 个参数)
+      &XC_KERNEL  (8 个参数)
+      &XC_POTENTIAL  (1 个参数)  → 1 个子段
+        &SAOP  (3 个参数)
+    &ZMP  (4 个参数)  → 1 个子段
+      &RESTART  (1 个参数)
+  &OPTIMIZATION  (5 个参数)
+  &POTENTIAL  (5 个参数)  → 2 个子段
+    &ECP  (1 个参数)
+    &GTH_POTENTIAL  (1 个参数)
+  &POWELL  (22 个参数)
+  &PP_BASIS  (19 个参数)  → 1 个子段
+    &BASIS  (1 个参数)
+  &PRINT  → 16 个子段
+    &ADMM  (6 个参数)  → 2 个子段
+      &ADMM_BASIS  (19 个参数)  → 1 个子段
+        &BASIS  (1 个参数)
+      &EACH  (19 个参数)
+    &ANALYZE_BASIS  (8 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &BASIS_SET  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &FIT_BASIS  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &FIT_DENSITY  (7 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &FIT_KGPOT  (8 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &FIT_PSEUDO  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &GEOMETRICAL_RESPONSE_BASIS  (18 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &METHOD_INFO  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &ORBITALS  (7 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &POTENTIAL  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &PROGRAM_BANNER  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &RESPONSE_BASIS  (8 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &SCF_INFO  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &SEPARABLE_GAUSSIAN_PSEUDO  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &UPF_FILE  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+  &REFERENCE  (2 个参数)  → 1 个子段
+    &POTENTIAL  (5 个参数)  → 2 个子段
+      &ECP  (1 个参数)
+      &GTH_POTENTIAL  (1 个参数)
+&DEBUG  (11 个参数)  → 1 个子段
+  &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+    &EACH  (19 个参数)
+&EXT_RESTART  (38 个参数)
+&FARMING  (10 个参数)  → 3 个子段
+  &JOB  (5 个参数)
+  &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+    &EACH  (19 个参数)
+  &RESTART  (6 个参数)  → 1 个子段
+    &EACH  (19 个参数)
+&FORCE_EVAL  (2 个参数)  → 14 个子段
+  &BSSE  → 4 个子段
+    &CONFIGURATION  (4 个参数)
+    &FRAGMENT  (1 个参数)
+    &FRAGMENT_ENERGIES  (1 个参数)
+    &PRINT  → 2 个子段
+      &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &RESTART  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+  &DFT  (20 个参数)  → 37 个子段
+    &ACTIVE_SPACE  (13 个参数)  → 8 个子段
+      &ERI  (6 个参数)
+      &ERI_GPW  (7 个参数)
+      &FCIDUMP  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &LOCALIZE  (27 个参数)  → 1 个子段
+        &PRINT  → 11 个子段
+          &LOCALIZED_MOMENTS  (10 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &LOC_RESTART  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &MOLECULAR_DIPOLES  (9 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &MOLECULAR_MOMENTS  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &MOLECULAR_STATES  (8 个参数)  → 2 个子段
+            &CUBES  (7 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &EACH  (19 个参数)
+          &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &TOTAL_DIPOLE  (9 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &WANNIER_CENTERS  (13 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &WANNIER_CUBES  (11 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &WANNIER_SPREADS  (8 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &WANNIER_STATES  (9 个参数)  → 2 个子段
+            &CUBES  (7 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &EACH  (19 个参数)
+      &MIXING  (23 个参数)
+      &PRINT_ORBITAL_CUBES  (5 个参数)
+      &SOCKET  (3 个参数)
+      &XC  (9 个参数)  → 10 个子段
+        &ADIABATIC_RESCALING  (4 个参数)
+        &GCP_POTENTIAL  (4 个参数)
+        &HF  (5 个参数)  → 8 个子段
+          &ACE  (2 个参数)
+          &HF_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &INTERACTION_POTENTIAL  (7 个参数)
+          &LOAD_BALANCE  (3 个参数)  → 1 个子段
+            &PRINT  (7 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+          &MEMORY  (5 个参数)
+          &PERIODIC  (1 个参数)
+          &RI  (27 个参数)  → 1 个子段
+            &PRINT  (2 个参数)  → 3 个子段
+              &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &RI_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+          &SCREENING  (5 个参数)
+        &HFX_KERNEL  (2 个参数)  → 2 个子段
+          &HF  (5 个参数)  → 8 个子段
+            &ACE  (2 个参数)
+            &HF_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &INTERACTION_POTENTIAL  (7 个参数)
+            &LOAD_BALANCE  (3 个参数)  → 1 个子段
+              &PRINT  (7 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+            &MEMORY  (5 个参数)
+            &PERIODIC  (1 个参数)
+            &RI  (27 个参数)  → 1 个子段
+              &PRINT  (2 个参数)  → 3 个子段
+                &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI_INFO  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+            &SCREENING  (5 个参数)
+          &HFXLR  (2 个参数)
+        &VDW_POTENTIAL  (1 个参数)  → 2 个子段
+          &NON_LOCAL  (6 个参数)
+          &PAIR_POTENTIAL  (31 个参数)  → 2 个子段
+            &EEQ  (8 个参数)
+            &PRINT_DFTD  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+        &WF_CORRELATION  (6 个参数)  → 9 个子段
+          &CANONICAL_GRADIENTS  (4 个参数)  → 1 个子段
+            &CPHF  (8 个参数)
+          &INTEGRALS  (2 个参数)  → 3 个子段
+            &ERI_MME  (9 个参数)  → 2 个子段
+              &CUTOFF_CALIB  (4 个参数)
+              &ERI_MME_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+            &INTERACTION_POTENTIAL  (6 个参数)
+            &WFC_GPW  (6 个参数)
+          &LOW_SCALING  (22 个参数)  → 1 个子段
+            &CPHF  (4 个参数)
+          &MP2  (3 个参数)
+          &PRINT  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &RI  (6 个参数)  → 2 个子段
+            &OPT_RI_BASIS  (7 个参数)
+            &RI_METRIC  (5 个参数)
+          &RI_MP2  (4 个参数)
+          &RI_RPA  (10 个参数)  → 3 个子段
+            &EXCHANGE_CORRECTION  (3 个参数)
+            &GW  (30 个参数)  → 5 个子段
+              &BSE  (14 个参数)  → 4 个子段
+                &BSE_ITERAT  (12 个参数)
+                &BSE_SPECTRUM  (5 个参数)
+                &NTO_ANALYSIS  (13 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &SCREENING_IN_W  (2 个参数)
+              &IC  (2 个参数)
+              &KPOINT_SET  (3 个参数)
+              &PERIODIC_CORRECTION  (10 个参数)
+              &PRINT  → 2 个子段
+                &GW_DOS  (8 个参数)
+                &LOCAL_BANDGAP  (10 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+            &HF  (5 个参数)  → 8 个子段
+              &ACE  (2 个参数)
+              &HF_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &INTERACTION_POTENTIAL  (7 个参数)
+              &LOAD_BALANCE  (3 个参数)  → 1 个子段
+                &PRINT  (7 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+              &MEMORY  (5 个参数)
+              &PERIODIC  (1 个参数)
+              &RI  (27 个参数)  → 1 个子段
+                &PRINT  (2 个参数)  → 3 个子段
+                  &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+                  &RI_INFO  (6 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+                  &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+              &SCREENING  (5 个参数)
+          &RI_SOS_MP2  (3 个参数)
+        &XC_FUNCTIONAL  (1 个参数)
+        &XC_GRID  (4 个参数)
+        &XC_KERNEL  (8 个参数)
+        &XC_POTENTIAL  (1 个参数)  → 1 个子段
+          &SAOP  (3 个参数)
+    &ALMO_SCF  (12 个参数)  → 9 个子段
+      &ALMO_OPTIMIZER_DIIS  (5 个参数)
+      &ALMO_OPTIMIZER_PCG  (10 个参数)
+      &ALMO_OPTIMIZER_TRUSTR  (12 个参数)
+      &ANALYSIS  (2 个参数)  → 1 个子段
+        &PRINT  → 2 个子段
+          &ALMO_CTA  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &ALMO_EDA_CT  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+      &FRAGMENT  (2 个参数)
+      &MATRIX_ITERATE  (4 个参数)
+      &NLMO_OPTIMIZER_PCG  (10 个参数)  → 1 个子段
+        &PENALTY  (7 个参数)
+      &XALMO_OPTIMIZER_PCG  (10 个参数)  → 1 个子段
+        &XALMO_NEWTON_PCG_SOLVER  (6 个参数)
+      &XALMO_OPTIMIZER_TRUSTR  (12 个参数)
+    &AUXILIARY_DENSITY_MATRIX_METHOD  (10 个参数)
+    &DENSITY_FITTING  (5 个参数)  → 1 个子段
+      &PROGRAM_RUN_INFO  (7 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &EFIELD  (7 个参数)  → 4 个子段
+      &CONSTANT_ENV  (2 个参数)
+      &CUSTOM_ENV  (2 个参数)
+      &GAUSSIAN_ENV  (2 个参数)
+      &RAMP_ENV  (4 个参数)
+    &ENERGY_CORRECTION  (41 个参数)  → 4 个子段
+      &KPOINTS  (15 个参数)
+      &PRINT  → 4 个子段
+        &E_DENSITY_BQB  (13 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &HARRIS_OUTPUT_WFN  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &MOMENTS  (11 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &VORONOI  (21 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &RESPONSE_SOLVER  (14 个参数)
+      &XC  (9 个参数)  → 10 个子段
+        &ADIABATIC_RESCALING  (4 个参数)
+        &GCP_POTENTIAL  (4 个参数)
+        &HF  (5 个参数)  → 8 个子段
+          &ACE  (2 个参数)
+          &HF_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &INTERACTION_POTENTIAL  (7 个参数)
+          &LOAD_BALANCE  (3 个参数)  → 1 个子段
+            &PRINT  (7 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+          &MEMORY  (5 个参数)
+          &PERIODIC  (1 个参数)
+          &RI  (27 个参数)  → 1 个子段
+            &PRINT  (2 个参数)  → 3 个子段
+              &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &RI_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+          &SCREENING  (5 个参数)
+        &HFX_KERNEL  (2 个参数)  → 2 个子段
+          &HF  (5 个参数)  → 8 个子段
+            &ACE  (2 个参数)
+            &HF_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &INTERACTION_POTENTIAL  (7 个参数)
+            &LOAD_BALANCE  (3 个参数)  → 1 个子段
+              &PRINT  (7 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+            &MEMORY  (5 个参数)
+            &PERIODIC  (1 个参数)
+            &RI  (27 个参数)  → 1 个子段
+              &PRINT  (2 个参数)  → 3 个子段
+                &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI_INFO  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+            &SCREENING  (5 个参数)
+          &HFXLR  (2 个参数)
+        &VDW_POTENTIAL  (1 个参数)  → 2 个子段
+          &NON_LOCAL  (6 个参数)
+          &PAIR_POTENTIAL  (31 个参数)  → 2 个子段
+            &EEQ  (8 个参数)
+            &PRINT_DFTD  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+        &WF_CORRELATION  (6 个参数)  → 9 个子段
+          &CANONICAL_GRADIENTS  (4 个参数)  → 1 个子段
+            &CPHF  (8 个参数)
+          &INTEGRALS  (2 个参数)  → 3 个子段
+            &ERI_MME  (9 个参数)  → 2 个子段
+              &CUTOFF_CALIB  (4 个参数)
+              &ERI_MME_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+            &INTERACTION_POTENTIAL  (6 个参数)
+            &WFC_GPW  (6 个参数)
+          &LOW_SCALING  (22 个参数)  → 1 个子段
+            &CPHF  (4 个参数)
+          &MP2  (3 个参数)
+          &PRINT  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &RI  (6 个参数)  → 2 个子段
+            &OPT_RI_BASIS  (7 个参数)
+            &RI_METRIC  (5 个参数)
+          &RI_MP2  (4 个参数)
+          &RI_RPA  (10 个参数)  → 3 个子段
+            &EXCHANGE_CORRECTION  (3 个参数)
+            &GW  (30 个参数)  → 5 个子段
+              &BSE  (14 个参数)  → 4 个子段
+                &BSE_ITERAT  (12 个参数)
+                &BSE_SPECTRUM  (5 个参数)
+                &NTO_ANALYSIS  (13 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &SCREENING_IN_W  (2 个参数)
+              &IC  (2 个参数)
+              &KPOINT_SET  (3 个参数)
+              &PERIODIC_CORRECTION  (10 个参数)
+              &PRINT  → 2 个子段
+                &GW_DOS  (8 个参数)
+                &LOCAL_BANDGAP  (10 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+            &HF  (5 个参数)  → 8 个子段
+              &ACE  (2 个参数)
+              &HF_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &INTERACTION_POTENTIAL  (7 个参数)
+              &LOAD_BALANCE  (3 个参数)  → 1 个子段
+                &PRINT  (7 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+              &MEMORY  (5 个参数)
+              &PERIODIC  (1 个参数)
+              &RI  (27 个参数)  → 1 个子段
+                &PRINT  (2 个参数)  → 3 个子段
+                  &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+                  &RI_INFO  (6 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+                  &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+              &SCREENING  (5 个参数)
+          &RI_SOS_MP2  (3 个参数)
+        &XC_FUNCTIONAL  (1 个参数)
+        &XC_GRID  (4 个参数)
+        &XC_KERNEL  (8 个参数)
+        &XC_POTENTIAL  (1 个参数)  → 1 个子段
+          &SAOP  (3 个参数)
+    &EXCITED_STATES  (7 个参数)
+    &EXTERNAL_DENSITY  (4 个参数)
+    &EXTERNAL_POTENTIAL  (9 个参数)  → 1 个子段
+      &MAXWELL  (3 个参数)
+    &EXTERNAL_VXC  (1 个参数)
+    &FDE  (14 个参数)
+    &HAIRY_PROBES  (6 个参数)
+    &HARRIS_METHOD  (15 个参数)
+    &KG_METHOD  (3 个参数)  → 3 个子段
+      &LRIGPW  (12 个参数)
+      &PRINT  → 1 个子段
+        &NEIGHBOR_LISTS  (10 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &XC  (9 个参数)  → 10 个子段
+        &ADIABATIC_RESCALING  (4 个参数)
+        &GCP_POTENTIAL  (4 个参数)
+        &HF  (5 个参数)  → 8 个子段
+          &ACE  (2 个参数)
+          &HF_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &INTERACTION_POTENTIAL  (7 个参数)
+          &LOAD_BALANCE  (3 个参数)  → 1 个子段
+            &PRINT  (7 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+          &MEMORY  (5 个参数)
+          &PERIODIC  (1 个参数)
+          &RI  (27 个参数)  → 1 个子段
+            &PRINT  (2 个参数)  → 3 个子段
+              &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &RI_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+          &SCREENING  (5 个参数)
+        &HFX_KERNEL  (2 个参数)  → 2 个子段
+          &HF  (5 个参数)  → 8 个子段
+            &ACE  (2 个参数)
+            &HF_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &INTERACTION_POTENTIAL  (7 个参数)
+            &LOAD_BALANCE  (3 个参数)  → 1 个子段
+              &PRINT  (7 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+            &MEMORY  (5 个参数)
+            &PERIODIC  (1 个参数)
+            &RI  (27 个参数)  → 1 个子段
+              &PRINT  (2 个参数)  → 3 个子段
+                &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI_INFO  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+            &SCREENING  (5 个参数)
+          &HFXLR  (2 个参数)
+        &VDW_POTENTIAL  (1 个参数)  → 2 个子段
+          &NON_LOCAL  (6 个参数)
+          &PAIR_POTENTIAL  (31 个参数)  → 2 个子段
+            &EEQ  (8 个参数)
+            &PRINT_DFTD  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+        &WF_CORRELATION  (6 个参数)  → 9 个子段
+          &CANONICAL_GRADIENTS  (4 个参数)  → 1 个子段
+            &CPHF  (8 个参数)
+          &INTEGRALS  (2 个参数)  → 3 个子段
+            &ERI_MME  (9 个参数)  → 2 个子段
+              &CUTOFF_CALIB  (4 个参数)
+              &ERI_MME_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+            &INTERACTION_POTENTIAL  (6 个参数)
+            &WFC_GPW  (6 个参数)
+          &LOW_SCALING  (22 个参数)  → 1 个子段
+            &CPHF  (4 个参数)
+          &MP2  (3 个参数)
+          &PRINT  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &RI  (6 个参数)  → 2 个子段
+            &OPT_RI_BASIS  (7 个参数)
+            &RI_METRIC  (5 个参数)
+          &RI_MP2  (4 个参数)
+          &RI_RPA  (10 个参数)  → 3 个子段
+            &EXCHANGE_CORRECTION  (3 个参数)
+            &GW  (30 个参数)  → 5 个子段
+              &BSE  (14 个参数)  → 4 个子段
+                &BSE_ITERAT  (12 个参数)
+                &BSE_SPECTRUM  (5 个参数)
+                &NTO_ANALYSIS  (13 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &SCREENING_IN_W  (2 个参数)
+              &IC  (2 个参数)
+              &KPOINT_SET  (3 个参数)
+              &PERIODIC_CORRECTION  (10 个参数)
+              &PRINT  → 2 个子段
+                &GW_DOS  (8 个参数)
+                &LOCAL_BANDGAP  (10 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+            &HF  (5 个参数)  → 8 个子段
+              &ACE  (2 个参数)
+              &HF_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &INTERACTION_POTENTIAL  (7 个参数)
+              &LOAD_BALANCE  (3 个参数)  → 1 个子段
+                &PRINT  (7 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+              &MEMORY  (5 个参数)
+              &PERIODIC  (1 个参数)
+              &RI  (27 个参数)  → 1 个子段
+                &PRINT  (2 个参数)  → 3 个子段
+                  &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+                  &RI_INFO  (6 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+                  &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+              &SCREENING  (5 个参数)
+          &RI_SOS_MP2  (3 个参数)
+        &XC_FUNCTIONAL  (1 个参数)
+        &XC_GRID  (4 个参数)
+        &XC_KERNEL  (8 个参数)
+        &XC_POTENTIAL  (1 个参数)  → 1 个子段
+          &SAOP  (3 个参数)
+    &KPOINTS  (15 个参数)
+    &KPOINT_SET  (3 个参数)
+    &LOCALIZE  (27 个参数)  → 1 个子段
+      &PRINT  → 11 个子段
+        &LOCALIZED_MOMENTS  (10 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &LOC_RESTART  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &MOLECULAR_DIPOLES  (9 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &MOLECULAR_MOMENTS  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &MOLECULAR_STATES  (8 个参数)  → 2 个子段
+          &CUBES  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &EACH  (19 个参数)
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &TOTAL_DIPOLE  (9 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &WANNIER_CENTERS  (13 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &WANNIER_CUBES  (11 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &WANNIER_SPREADS  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &WANNIER_STATES  (9 个参数)  → 2 个子段
+          &CUBES  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &EACH  (19 个参数)
+    &LOW_SPIN_ROKS  (2 个参数)
+    &LS_SCF  (31 个参数)  → 5 个子段
+      &CHEBYSHEV  (1 个参数)  → 2 个子段
+        &DOS  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &PRINT_SPECIFIC_E_DENSITY_CUBE  (9 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &CURVY_STEPS  (6 个参数)
+      &PAO  (24 个参数)  → 3 个子段
+        &LINE_SEARCH  (5 个参数)  → 1 个子段
+          &PRINT  → 1 个子段
+            &RUN_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+        &MACHINE_LEARNING  (6 个参数)  → 1 个子段
+          &TRAINING_SET  (1 个参数)
+        &PRINT  → 8 个子段
+          &ATOM_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &FOCK_EIGENVALUES  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &FOCK_GAP  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &ML_TRAINING_DATA  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &ML_VARIANCE  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &OPT_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &RESTART  (8 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &RUN_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+      &PEXSI  (18 个参数)
+      &RHO_MIXING  (23 个参数)
+    &MGRID  (9 个参数)  → 2 个子段
+      &INTERPOLATOR  (7 个参数)  → 1 个子段
+        &CONV_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &RS_GRID  (6 个参数)
+    &PERIODIC_EFIELD  (8 个参数)
+    &PLANAR_AVERAGED_V_HARTREE  (2 个参数)
+    &PLANAR_COUNTER_CHARGE  (4 个参数)
+    &POISSON  (2 个参数)  → 5 个子段
+      &EWALD  (8 个参数)  → 3 个子段
+        &MULTIPOLES  (5 个参数)
+        &PRINT  → 1 个子段
+          &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &RS_GRID  (6 个参数)
+      &IMPLICIT  (6 个参数)  → 2 个子段
+        &DIELECTRIC  (6 个参数)  → 2 个子段
+          &DIELEC_AA_CUBOIDAL  (5 个参数)
+          &DIELEC_XAA_ANNULAR  (5 个参数)
+        &DIRICHLET_BC  (1 个参数)  → 4 个子段
+          &AA_CUBOIDAL  (10 个参数)
+          &AA_CYLINDRICAL  (14 个参数)
+          &AA_PLANAR  (13 个参数)
+          &PLANAR  (10 个参数)
+      &MT  (2 个参数)
+      &MULTIPOLE  (4 个参数)  → 3 个子段
+        &CHECK_SPLINE  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &INTERPOLATOR  (5 个参数)  → 1 个子段
+          &CONV_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &WAVELET  (1 个参数)
+    &PRINT  → 61 个子段
+      &ADJMAT_WRITE  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &AO_MATRICES  (27 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &BAND_STRUCTURE  (2 个参数)  → 1 个子段
+        &KPOINT_SET  (3 个参数)
+      &BASIS_MOLOPT_QUANTITIES  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &BASIS_SET_FILE  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &CASINO  (5 个参数)
+      &CHARGEMOL  (8 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &DERIVATIVES  (7 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &DFT_CONTROL_PARAMETERS  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &DOS  (12 个参数)  → 5 个子段
+        &CURVE  (2 个参数)  → 1 个子段
+          &BROADEN  (3 个参数)
+        &EACH  (19 个参数)
+        &LDOS  (2 个参数)
+        &PDOS  (1 个参数)
+        &R_LDOS  (5 个参数)
+      &EEQ_CHARGES  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &EFIELD_CUBE  (9 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &ELECTRIC_FIELD_GRADIENT  (9 个参数)  → 2 个子段
+        &EACH  (19 个参数)
+        &INTERPOLATOR  (5 个参数)  → 1 个子段
+          &CONV_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+      &ELF_CUBE  (9 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &ELF_OPENPMD  (11 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &ENERGY_DECOMPOSITION_ANALYSIS  (10 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &ENERGY_WINDOWS  (12 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &EXTERNAL_POTENTIAL_CUBE  (9 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &E_DENSITY_BQB  (13 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &E_DENSITY_CUBE  (11 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &E_DENSITY_OPENPMD  (11 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &FOD  (8 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &GAPW  → 2 个子段
+        &PROJECTORS  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &RHO0_INFORMATION  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &HCORE_CSR_WRITE  (10 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &HIRSHFELD  (11 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &HYPERFINE_COUPLING_TENSOR  (7 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &IAO_ANALYSIS  (9 个参数)  → 6 个子段
+        &BOND_ORBITALS  (9 个参数)  → 4 个子段
+          &CHARGE_CENTER  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &EACH  (19 个参数)
+          &IBO_CUBES  (9 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &IBO_MOLDEN  (12 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &EACH  (19 个参数)
+        &IAO_CUBES  (9 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &IAO_MOLDEN  (12 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &IAO_OVERLAP  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &ONE_CENTER_EXPANSION  (9 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &IMPLICIT_PSOLVER  → 3 个子段
+        &DIELECTRIC_CUBE  (9 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &DIRICHLET_BC_CUBE  (10 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &DIRICHLET_CSTR_CHARGE_CUBE  (9 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &KINETIC_ENERGY  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &KPOINTS  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &KS_CSR_WRITE  (10 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &LOCAL_ENERGY_CUBE  (9 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &LOCAL_STRESS_CUBE  (9 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &LOWDIN  (8 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &MAO_ANALYSIS  (17 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &MINBAS_ANALYSIS  (9 个参数)  → 3 个子段
+        &EACH  (19 个参数)
+        &MINBAS_CUBE  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &MINBAS_MOLDEN  (12 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &MO  (14 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &MOMENTS  (19 个参数)  → 3 个子段
+        &EACH  (19 个参数)
+        &KPOINTS  (15 个参数)
+        &KPOINT_SET  (3 个参数)
+      &MO_CUBES  (13 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &MO_KP  (9 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &MO_MOLDEN  (13 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &MO_OPENPMD  (14 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &MULLIKEN  (8 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &NEIGHBOR_LISTS  (27 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &OPTIMIZE_LRI_BASIS  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &OVERLAP_CONDITION  (9 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &PLUS_U  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &PROGRAM_BANNER  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &P_CSR_WRITE  (10 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &SCCS  (6 个参数)  → 6 个子段
+        &DENSITY_GRADIENT  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &DIELECTRIC_FUNCTION  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &EACH  (19 个参数)
+        &POLARISATION_CHARGE_DENSITY  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &POLARISATION_POTENTIAL  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &TOTAL_CHARGE_DENSITY  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &STM  (12 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &SUBCELL  (7 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &S_CSR_WRITE  (10 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &TOT_DENSITY_CUBE  (9 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &TREXIO  (4 个参数)
+      &VORONOI  (21 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &V_HARTREE_CUBE  (9 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &V_XC_CUBE  (8 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &WANNIER90  (37 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &WFN_MIX  (1 个参数)  → 1 个子段
+        &UPDATE  (11 个参数)
+      &XRAY_DIFFRACTION_SPECTRUM  (7 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &QS  (48 个参数)  → 12 个子段
+      &CDFT  (18 个参数)  → 6 个子段
+        &ATOM_GROUP  (4 个参数)
+        &BECKE_CONSTRAINT  (13 个参数)
+        &DUMMY_ATOMS  (1 个参数)
+        &HIRSHFELD_CONSTRAINT  (10 个参数)
+        &OUTER_SCF  (9 个参数)  → 1 个子段
+          &CDFT_OPT  (9 个参数)
+        &PROGRAM_RUN_INFO  (6 个参数)  → 2 个子段
+          &EACH  (19 个参数)
+          &WEIGHT_FUNCTION  (1 个参数)
+      &DDAPC_RESTRAINT  (6 个参数)  → 1 个子段
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &DFTB  (8 个参数)  → 2 个子段
+        &PARAMETER  (13 个参数)
+        &TBLITE_MIXER  (8 个参数)
+      &DISTRIBUTION  (7 个参数)
+      &LRIGPW  (12 个参数)
+      &MULLIKEN_RESTRAINT  (3 个参数)
+      &OPTIMIZE_LRI_BASIS  (7 个参数)  → 1 个子段
+        &CONSTRAIN_EXPONENTS  (2 个参数)
+      &OPT_DMFET  (8 个参数)
+      &OPT_EMBED  (20 个参数)  → 4 个子段
+        &EMBED_DENS_DIFF  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &EMBED_POT_CUBE  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &EMBED_POT_VECTOR  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &WRITE_SIMPLE_GRID  (9 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &S2_RESTRAINT  (3 个参数)
+      &SE  (12 个参数)  → 8 个子段
+        &COULOMB  (3 个参数)
+        &EXCHANGE  (3 个参数)
+        &GA  (1 个参数)
+        &LR_CORRECTION  (3 个参数)
+        &MEMORY  (3 个参数)
+        &NEIGHBOR_LISTS  (3 个参数)
+        &PRINT  → 3 个子段
+          &EWALD_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &NEIGHBOR_LISTS  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &SUBCELL  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &SCREENING  (2 个参数)
+      &XTB  (17 个参数)  → 5 个子段
+        &EEQ  (8 个参数)
+        &NONBONDED  (2 个参数)  → 1 个子段
+          &GENPOT  (9 个参数)
+        &PARAMETER  (21 个参数)
+        &TBLITE  (5 个参数)  → 1 个子段
+          &REFERENCE_CLI  (19 个参数)  → 5 个子段
+            &FIT_CLI  (5 个参数)
+            &GUESS_CLI  (9 个参数)
+            &IMPLICIT_SOLVATION  (4 个参数)
+            &PARAM_CLI  (4 个参数)
+            &TAGDIFF_CLI  (4 个参数)
+        &TBLITE_MIXER  (8 个参数)
+    &REAL_TIME_PROPAGATION  (26 个参数)  → 3 个子段
+      &FT  (2 个参数)  → 1 个子段
+        &PADE  (6 个参数)
+      &PRINT  → 13 个子段
+        &CURRENT  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &CURRENT_INT  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &DENSITY_MATRIX  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &E_CONSTITUENTS  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &FIELD  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &LIOUVILLIAN_EIG  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &MOMENTS  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &MOMENTS_FT  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &POLARIZABILITY  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &PROJECTION_MO  (9 个参数)  → 1 个子段
+          &PRINT  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &RESTART  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &RESTART_HISTORY  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &RTBSE  (14 个参数)
+    &RELATIVISTIC  (6 个参数)
+    &SCCS  (12 个参数)  → 3 个子段
+      &ANDREUSSI  (2 个参数)
+      &FATTEBERT-GYGI  (2 个参数)
+      &SAA_ANDREUSSI  (7 个参数)
+    &SCF  (21 个参数)  → 9 个子段
+      &ADIIS  (3 个参数)
+      &DIAGONALIZATION  (8 个参数)  → 5 个子段
+        &DAVIDSON  (8 个参数)
+        &DIAG_SUB_SCF  (5 个参数)  → 1 个子段
+          &MIXING  (23 个参数)
+        &FILTER_MATRIX  (4 个参数)
+        &KRYLOV  (5 个参数)
+        &OT  (45 个参数)
+      &GCE  (3 个参数)
+      &MIXING  (23 个参数)
+      &MOM  (8 个参数)
+      &OT  (45 个参数)
+      &OUTER_SCF  (9 个参数)  → 1 个子段
+        &CDFT_OPT  (9 个参数)
+      &PRINT  (1 个参数)  → 13 个子段
+        &DAVIDSON  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &DETAILED_ENERGY  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &DIAG_SUB_SCF  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &DIIS_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &FILTER_MATRIX  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &ITERATION_INFO  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &LANCZOS  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &MO_MAGNITUDE  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &MO_ORTHONORMALITY  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &RESTART  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &RESTART_HISTORY  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &TOTAL_DENSITIES  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &SMEAR  (8 个参数)
+    &SCRF  (2 个参数)  → 2 个子段
+      &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &SPHERE  (1 个参数)  → 1 个子段
+        &CENTER  (4 个参数)
+    &SIC  (4 个参数)
+    &SMEAGOL  (194 个参数)  → 1 个子段
+      &BS.SUBSYSTEMSBOUNDARIES  (1 个参数)
+    &TRANSPORT  (29 个参数)  → 4 个子段
+      &BEYN  (6 个参数)
+      &CONTACT  (5 个参数)
+      &PEXSI  (4 个参数)
+      &PRINT  → 1 个子段
+        &CURRENT  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+    &XAS  (19 个参数)  → 3 个子段
+      &LOCALIZE  (27 个参数)  → 1 个子段
+        &PRINT  → 11 个子段
+          &LOCALIZED_MOMENTS  (10 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &LOC_RESTART  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &MOLECULAR_DIPOLES  (9 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &MOLECULAR_MOMENTS  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &MOLECULAR_STATES  (8 个参数)  → 2 个子段
+            &CUBES  (7 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &EACH  (19 个参数)
+          &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &TOTAL_DIPOLE  (9 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &WANNIER_CENTERS  (13 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &WANNIER_CUBES  (11 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &WANNIER_SPREADS  (8 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &WANNIER_STATES  (9 个参数)  → 2 个子段
+            &CUBES  (7 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &EACH  (19 个参数)
+      &PRINT  → 12 个子段
+        &CLS_FUNCTION_CUBES  (10 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &FULL_RESTART  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &ITERATION_INFO  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &LOC_RESTART  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &PDOS  (12 个参数)  → 4 个子段
+          &CURVE  (2 个参数)  → 1 个子段
+            &BROADEN  (3 个参数)
+          &EACH  (19 个参数)
+          &LDOS  (2 个参数)
+          &R_LDOS  (5 个参数)
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &RESTART  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &WANNIER_CENTERS  (13 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &WANNIER_CUBES  (11 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &WANNIER_SPREADS  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &XAS_SPECTRUM  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &XES_SPECTRUM  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &SCF  (21 个参数)  → 9 个子段
+        &ADIIS  (3 个参数)
+        &DIAGONALIZATION  (8 个参数)  → 5 个子段
+          &DAVIDSON  (8 个参数)
+          &DIAG_SUB_SCF  (5 个参数)  → 1 个子段
+            &MIXING  (23 个参数)
+          &FILTER_MATRIX  (4 个参数)
+          &KRYLOV  (5 个参数)
+          &OT  (45 个参数)
+        &GCE  (3 个参数)
+        &MIXING  (23 个参数)
+        &MOM  (8 个参数)
+        &OT  (45 个参数)
+        &OUTER_SCF  (9 个参数)  → 1 个子段
+          &CDFT_OPT  (9 个参数)
+        &PRINT  (1 个参数)  → 13 个子段
+          &DAVIDSON  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &DETAILED_ENERGY  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &DIAG_SUB_SCF  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &DIIS_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &FILTER_MATRIX  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &ITERATION_INFO  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &LANCZOS  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &MO_MAGNITUDE  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &MO_ORTHONORMALITY  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &RESTART  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &RESTART_HISTORY  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &TOTAL_DENSITIES  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &SMEAR  (8 个参数)
+    &XAS_TDP  (15 个参数)  → 5 个子段
+      &DONOR_STATES  (6 个参数)
+      &GW2X  (8 个参数)
+      &KERNEL  (1 个参数)  → 2 个子段
+        &EXACT_EXCHANGE  (8 个参数)  → 1 个子段
+          &RI_METRIC  (5 个参数)
+        &XC_FUNCTIONAL  (1 个参数)
+      &OT_SOLVER  (4 个参数)
+      &PRINT  → 5 个子段
+        &CUBES  (10 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &PDOS  (12 个参数)  → 4 个子段
+          &CURVE  (2 个参数)  → 1 个子段
+            &BROADEN  (3 个参数)
+          &EACH  (19 个参数)
+          &LDOS  (2 个参数)
+          &R_LDOS  (5 个参数)
+        &RESTART  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &RESTART_WFN  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &SPECTRUM  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+    &XC  (9 个参数)  → 10 个子段
+      &ADIABATIC_RESCALING  (4 个参数)
+      &GCP_POTENTIAL  (4 个参数)
+      &HF  (5 个参数)  → 8 个子段
+        &ACE  (2 个参数)
+        &HF_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &INTERACTION_POTENTIAL  (7 个参数)
+        &LOAD_BALANCE  (3 个参数)  → 1 个子段
+          &PRINT  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &MEMORY  (5 个参数)
+        &PERIODIC  (1 个参数)
+        &RI  (27 个参数)  → 1 个子段
+          &PRINT  (2 个参数)  → 3 个子段
+            &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &RI_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+        &SCREENING  (5 个参数)
+      &HFX_KERNEL  (2 个参数)  → 2 个子段
+        &HF  (5 个参数)  → 8 个子段
+          &ACE  (2 个参数)
+          &HF_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &INTERACTION_POTENTIAL  (7 个参数)
+          &LOAD_BALANCE  (3 个参数)  → 1 个子段
+            &PRINT  (7 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+          &MEMORY  (5 个参数)
+          &PERIODIC  (1 个参数)
+          &RI  (27 个参数)  → 1 个子段
+            &PRINT  (2 个参数)  → 3 个子段
+              &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &RI_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+          &SCREENING  (5 个参数)
+        &HFXLR  (2 个参数)
+      &VDW_POTENTIAL  (1 个参数)  → 2 个子段
+        &NON_LOCAL  (6 个参数)
+        &PAIR_POTENTIAL  (31 个参数)  → 2 个子段
+          &EEQ  (8 个参数)
+          &PRINT_DFTD  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+      &WF_CORRELATION  (6 个参数)  → 9 个子段
+        &CANONICAL_GRADIENTS  (4 个参数)  → 1 个子段
+          &CPHF  (8 个参数)
+        &INTEGRALS  (2 个参数)  → 3 个子段
+          &ERI_MME  (9 个参数)  → 2 个子段
+            &CUTOFF_CALIB  (4 个参数)
+            &ERI_MME_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+          &INTERACTION_POTENTIAL  (6 个参数)
+          &WFC_GPW  (6 个参数)
+        &LOW_SCALING  (22 个参数)  → 1 个子段
+          &CPHF  (4 个参数)
+        &MP2  (3 个参数)
+        &PRINT  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &RI  (6 个参数)  → 2 个子段
+          &OPT_RI_BASIS  (7 个参数)
+          &RI_METRIC  (5 个参数)
+        &RI_MP2  (4 个参数)
+        &RI_RPA  (10 个参数)  → 3 个子段
+          &EXCHANGE_CORRECTION  (3 个参数)
+          &GW  (30 个参数)  → 5 个子段
+            &BSE  (14 个参数)  → 4 个子段
+              &BSE_ITERAT  (12 个参数)
+              &BSE_SPECTRUM  (5 个参数)
+              &NTO_ANALYSIS  (13 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &SCREENING_IN_W  (2 个参数)
+            &IC  (2 个参数)
+            &KPOINT_SET  (3 个参数)
+            &PERIODIC_CORRECTION  (10 个参数)
+            &PRINT  → 2 个子段
+              &GW_DOS  (8 个参数)
+              &LOCAL_BANDGAP  (10 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+          &HF  (5 个参数)  → 8 个子段
+            &ACE  (2 个参数)
+            &HF_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &INTERACTION_POTENTIAL  (7 个参数)
+            &LOAD_BALANCE  (3 个参数)  → 1 个子段
+              &PRINT  (7 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+            &MEMORY  (5 个参数)
+            &PERIODIC  (1 个参数)
+            &RI  (27 个参数)  → 1 个子段
+              &PRINT  (2 个参数)  → 3 个子段
+                &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI_INFO  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+            &SCREENING  (5 个参数)
+        &RI_SOS_MP2  (3 个参数)
+      &XC_FUNCTIONAL  (1 个参数)
+      &XC_GRID  (4 个参数)
+      &XC_KERNEL  (8 个参数)
+      &XC_POTENTIAL  (1 个参数)  → 1 个子段
+        &SAOP  (3 个参数)
+  &EIP  (1 个参数)  → 1 个子段
+    &PRINT  → 6 个子段
+      &COORD_AVG  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &COORD_VAR  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &COUNT  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &ENERGIES  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &ENERGIES_VAR  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &FORCES  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+  &EMBED  (3 个参数)  → 2 个子段
+    &MAPPING  → 2 个子段
+      &FORCE_EVAL  (2 个参数)  → 1 个子段
+        &FRAGMENT  (3 个参数)
+      &FORCE_EVAL_EMBED  → 1 个子段
+        &FRAGMENT  (2 个参数)
+    &PRINT  → 1 个子段
+      &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+  &EXTERNAL_POTENTIAL  (7 个参数)
+  &MIXED  (3 个参数)  → 7 个子段
+    &COUPLING  (1 个参数)
+    &GENERIC  (7 个参数)
+    &LINEAR  (1 个参数)
+    &MAPPING  → 2 个子段
+      &FORCE_EVAL  (2 个参数)  → 1 个子段
+        &FRAGMENT  (3 个参数)
+      &FORCE_EVAL_MIXED  → 1 个子段
+        &FRAGMENT  (2 个参数)
+    &MIXED_CDFT  (18 个参数)  → 2 个子段
+      &BLOCK_DIAGONALIZE  (3 个参数)
+      &PRINT  → 1 个子段
+        &PROGRAM_RUN_INFO  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+    &PRINT  → 2 个子段
+      &DIPOLE  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &RESTRAINT  (2 个参数)
+  &MM  → 5 个子段
+    &FORCEFIELD  (10 个参数)  → 13 个子段
+      &BEND  (11 个参数)  → 1 个子段
+        &UB  (4 个参数)
+      &BOND  (5 个参数)
+      &CHARGE  (2 个参数)
+      &CHARGES  (1 个参数)
+      &DIPOLE  (2 个参数)  → 1 个子段
+        &DAMPING  (5 个参数)
+      &IMPROPER  (4 个参数)
+      &NONBONDED  → 19 个子段
+        &ACE  (2 个参数)
+        &BMHFT  (9 个参数)
+        &BMHFTD  (10 个参数)
+        &BUCK4RANGES  (12 个参数)
+        &BUCKMORSE  (13 个参数)
+        &DEEPMD  (3 个参数)
+        &EAM  (2 个参数)
+        &GAL19  (15 个参数)  → 1 个子段
+          &GCN  (1 个参数)
+        &GAL21  (17 个参数)  → 1 个子段
+          &GCN  (1 个参数)
+        &GENPOT  (9 个参数)
+        &GOODWIN  (9 个参数)
+        &IPBV  (4 个参数)
+        &LENNARD-JONES  (6 个参数)
+        &MACE  (2 个参数)
+        &NEQUIP  (6 个参数)
+        &SIEPMANN  (10 个参数)
+        &TABPOT  (2 个参数)
+        &TERSOFF  (15 个参数)
+        &WILLIAMS  (7 个参数)
+      &NONBONDED14  → 4 个子段
+        &GENPOT  (9 个参数)
+        &GOODWIN  (9 个参数)
+        &LENNARD-JONES  (6 个参数)
+        &WILLIAMS  (7 个参数)
+      &OPBEND  (4 个参数)
+      &QUADRUPOLE  (2 个参数)
+      &SHELL  (8 个参数)
+      &SPLINE  (7 个参数)
+      &TORSION  (5 个参数)
+    &NEIGHBOR_LISTS  (3 个参数)
+    &PERIODIC_EFIELD  (8 个参数)
+    &POISSON  (2 个参数)  → 5 个子段
+      &EWALD  (8 个参数)  → 3 个子段
+        &MULTIPOLES  (5 个参数)
+        &PRINT  → 1 个子段
+          &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &RS_GRID  (6 个参数)
+      &IMPLICIT  (6 个参数)  → 2 个子段
+        &DIELECTRIC  (6 个参数)  → 2 个子段
+          &DIELEC_AA_CUBOIDAL  (5 个参数)
+          &DIELEC_XAA_ANNULAR  (5 个参数)
+        &DIRICHLET_BC  (1 个参数)  → 4 个子段
+          &AA_CUBOIDAL  (10 个参数)
+          &AA_CYLINDRICAL  (14 个参数)
+          &AA_PLANAR  (13 个参数)
+          &PLANAR  (10 个参数)
+      &MT  (2 个参数)
+      &MULTIPOLE  (4 个参数)  → 3 个子段
+        &CHECK_SPLINE  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &INTERPOLATOR  (5 个参数)  → 1 个子段
+          &CONV_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &WAVELET  (1 个参数)
+    &PRINT  → 10 个子段
+      &DERIVATIVES  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &DIPOLE  (9 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &EWALD_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &FF_INFO  (8 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &FF_PARAMETER_FILE  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &ITER_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &NEIGHBOR_LISTS  (7 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &PROGRAM_BANNER  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &SUBCELL  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+  &NNP  (4 个参数)  → 3 个子段
+    &BIAS  (3 个参数)  → 1 个子段
+      &PRINT  → 2 个子段
+        &BIAS_ENERGY  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &BIAS_FORCES  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+    &MODEL  (1 个参数)
+    &PRINT  → 5 个子段
+      &ENERGIES  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &EXTRAPOLATION  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &FORCES  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &FORCES_SIGMA  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &SUM_FORCE  (7 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+  &PRINT  → 10 个子段
+    &DISTRIBUTION  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &DISTRIBUTION1D  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &DISTRIBUTION2D  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &FORCES  (8 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &GRID_INFORMATION  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &GRRM  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &PROGRAM_RUN_INFO  (7 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &SCINE  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &STRESS_TENSOR  (8 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &TOTAL_NUMBERS  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+  &PROPERTIES  → 13 个子段
+    &ATOMIC  (1 个参数)
+    &BANDSTRUCTURE  (1 个参数)  → 5 个子段
+      &BANDSTRUCTURE_PATH  (3 个参数)
+      &DOS  (5 个参数)  → 1 个子段
+        &LDOS  (3 个参数)
+      &FLOQUET  (15 个参数)
+      &GW  (15 个参数)  → 4 个子段
+        &AUTO_RI  (3 个参数)
+        &EVGW0  (3 个参数)
+        &PRINT  → 1 个子段
+          &RESTART  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &RI_RS  (5 个参数)  → 1 个子段
+          &GRID_OPTIMIZATION  (3 个参数)
+      &SOC  (4 个参数)
+    &BSE  (14 个参数)  → 4 个子段
+      &BSE_ITERAT  (12 个参数)
+      &BSE_SPECTRUM  (5 个参数)
+      &NTO_ANALYSIS  (13 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &SCREENING_IN_W  (2 个参数)
+    &ET_COUPLING  (1 个参数)  → 4 个子段
+      &DDAPC_RESTRAINT_A  (6 个参数)  → 1 个子段
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &DDAPC_RESTRAINT_B  (6 个参数)  → 1 个子段
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &PROJECTION  → 3 个子段
+        &BLOCK  (2 个参数)  → 1 个子段
+          &PRINT  (2 个参数)  → 1 个子段
+            &MO_CUBES  (10 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+        &PRINT  → 1 个子段
+          &COUPLINGS  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+    &FIT_CHARGE  (7 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &KUBO_TRANSPORT  (8 个参数)
+    &LINRES  (9 个参数)  → 9 个子段
+      &CURRENT  (12 个参数)  → 2 个子段
+        &INTERPOLATOR  (7 个参数)  → 1 个子段
+          &CONV_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &PRINT  → 2 个子段
+          &CURRENT_CUBES  (8 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &RESPONSE_FUNCTION_CUBES  (10 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+      &DCDR  (10 个参数)  → 2 个子段
+        &INTERPOLATOR  (7 个参数)  → 1 个子段
+          &CONV_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &PRINT  → 1 个子段
+          &APT  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+      &EPR  (2 个参数)  → 2 个子段
+        &INTERPOLATOR  (7 个参数)  → 1 个子段
+          &CONV_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &PRINT  → 3 个子段
+          &G_TENSOR  (8 个参数)  → 2 个子段
+            &EACH  (19 个参数)
+            &XC  (9 个参数)  → 10 个子段
+              &ADIABATIC_RESCALING  (4 个参数)
+              &GCP_POTENTIAL  (4 个参数)
+              &HF  (5 个参数)  → 8 个子段
+                &ACE  (2 个参数)
+                &HF_INFO  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &INTERACTION_POTENTIAL  (7 个参数)
+                &LOAD_BALANCE  (3 个参数)  → 1 个子段
+                  &PRINT  (7 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+                &MEMORY  (5 个参数)
+                &PERIODIC  (1 个参数)
+                &RI  (27 个参数)  → 1 个子段
+                  &PRINT  (2 个参数)  → 3 个子段
+                    &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                      &EACH  (19 个参数)
+                    &RI_INFO  (6 个参数)  → 1 个子段
+                      &EACH  (19 个参数)
+                    &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                      &EACH  (19 个参数)
+                &SCREENING  (5 个参数)
+              &HFX_KERNEL  (2 个参数)  → 2 个子段
+                &HF  (5 个参数)  → 8 个子段
+                  &ACE  (2 个参数)
+                  &HF_INFO  (6 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+                  &INTERACTION_POTENTIAL  (7 个参数)
+                  &LOAD_BALANCE  (3 个参数)  → 1 个子段
+                    &PRINT  (7 个参数)  → 1 个子段
+                      &EACH  (19 个参数)
+                  &MEMORY  (5 个参数)
+                  &PERIODIC  (1 个参数)
+                  &RI  (27 个参数)  → 1 个子段
+                    &PRINT  (2 个参数)  → 3 个子段
+                      &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                        &EACH  (19 个参数)
+                      &RI_INFO  (6 个参数)  → 1 个子段
+                        &EACH  (19 个参数)
+                      &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                        &EACH  (19 个参数)
+                  &SCREENING  (5 个参数)
+                &HFXLR  (2 个参数)
+              &VDW_POTENTIAL  (1 个参数)  → 2 个子段
+                &NON_LOCAL  (6 个参数)
+                &PAIR_POTENTIAL  (31 个参数)  → 2 个子段
+                  &EEQ  (8 个参数)
+                  &PRINT_DFTD  (6 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+              &WF_CORRELATION  (6 个参数)  → 9 个子段
+                &CANONICAL_GRADIENTS  (4 个参数)  → 1 个子段
+                  &CPHF  (8 个参数)
+                &INTEGRALS  (2 个参数)  → 3 个子段
+                  &ERI_MME  (9 个参数)  → 2 个子段
+                    &CUTOFF_CALIB  (4 个参数)
+                    &ERI_MME_INFO  (6 个参数)  → 1 个子段
+                      &EACH  (19 个参数)
+                  &INTERACTION_POTENTIAL  (6 个参数)
+                  &WFC_GPW  (6 个参数)
+                &LOW_SCALING  (22 个参数)  → 1 个子段
+                  &CPHF  (4 个参数)
+                &MP2  (3 个参数)
+                &PRINT  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI  (6 个参数)  → 2 个子段
+                  &OPT_RI_BASIS  (7 个参数)
+                  &RI_METRIC  (5 个参数)
+                &RI_MP2  (4 个参数)
+                &RI_RPA  (10 个参数)  → 3 个子段
+                  &EXCHANGE_CORRECTION  (3 个参数)
+                  &GW  (30 个参数)  → 5 个子段
+                    &BSE  (14 个参数)  → 4 个子段
+                      &BSE_ITERAT  (12 个参数)
+                      &BSE_SPECTRUM  (5 个参数)
+                      &NTO_ANALYSIS  (13 个参数)  → 1 个子段
+                        &EACH  (19 个参数)
+                      &SCREENING_IN_W  (2 个参数)
+                    &IC  (2 个参数)
+                    &KPOINT_SET  (3 个参数)
+                    &PERIODIC_CORRECTION  (10 个参数)
+                    &PRINT  → 2 个子段
+                      &GW_DOS  (8 个参数)
+                      &LOCAL_BANDGAP  (10 个参数)  → 1 个子段
+                        &EACH  (19 个参数)
+                  &HF  (5 个参数)  → 8 个子段
+                    &ACE  (2 个参数)
+                    &HF_INFO  (6 个参数)  → 1 个子段
+                      &EACH  (19 个参数)
+                    &INTERACTION_POTENTIAL  (7 个参数)
+                    &LOAD_BALANCE  (3 个参数)  → 1 个子段
+                      &PRINT  (7 个参数)  → 1 个子段
+                        &EACH  (19 个参数)
+                    &MEMORY  (5 个参数)
+                    &PERIODIC  (1 个参数)
+                    &RI  (27 个参数)  → 1 个子段
+                      &PRINT  (2 个参数)  → 3 个子段
+                        &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                          &EACH  (19 个参数)
+                        &RI_INFO  (6 个参数)  → 1 个子段
+                          &EACH  (19 个参数)
+                        &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                          &EACH  (19 个参数)
+                    &SCREENING  (5 个参数)
+                &RI_SOS_MP2  (3 个参数)
+              &XC_FUNCTIONAL  (1 个参数)
+              &XC_GRID  (4 个参数)
+              &XC_KERNEL  (8 个参数)
+              &XC_POTENTIAL  (1 个参数)  → 1 个子段
+                &SAOP  (3 个参数)
+          &NABLAVKS_CUBES  (8 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &RESPONSE_FUNCTION_CUBES  (10 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+      &LOCALIZE  (27 个参数)  → 1 个子段
+        &PRINT  → 11 个子段
+          &LOCALIZED_MOMENTS  (10 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &LOC_RESTART  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &MOLECULAR_DIPOLES  (9 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &MOLECULAR_MOMENTS  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &MOLECULAR_STATES  (8 个参数)  → 2 个子段
+            &CUBES  (7 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &EACH  (19 个参数)
+          &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &TOTAL_DIPOLE  (9 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &WANNIER_CENTERS  (13 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &WANNIER_CUBES  (11 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &WANNIER_SPREADS  (8 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &WANNIER_STATES  (9 个参数)  → 2 个子段
+            &CUBES  (7 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &EACH  (19 个参数)
+      &NMR  (6 个参数)  → 2 个子段
+        &INTERPOLATOR  (7 个参数)  → 1 个子段
+          &CONV_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &PRINT  → 3 个子段
+          &CHI_TENSOR  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &RESPONSE_FUNCTION_CUBES  (10 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &SHIELDING_TENSOR  (8 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+      &POLAR  (3 个参数)  → 2 个子段
+        &INTERPOLATOR  (7 个参数)  → 1 个子段
+          &CONV_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &PRINT  → 1 个子段
+          &POLAR_MATRIX  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+      &PRINT  → 2 个子段
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &RESTART  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &SPINSPIN  (7 个参数)  → 2 个子段
+        &INTERPOLATOR  (7 个参数)  → 1 个子段
+          &CONV_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &PRINT  → 1 个子段
+          &K_MATRIX  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+      &VCD  (9 个参数)  → 2 个子段
+        &INTERPOLATOR  (7 个参数)  → 1 个子段
+          &CONV_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &PRINT  → 1 个子段
+          &VCD  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+    &QUADRATIC_PSEUDOSPECTRUM  (16 个参数)  → 1 个子段
+      &STATES  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &RESP  (6 个参数)  → 5 个子段
+      &CONSTRAINT  (4 个参数)
+      &PRINT  → 4 个子段
+        &COORD_FIT_POINTS  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &RESP_CHARGES_TO_FILE  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &V_RESP_CUBE  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &RESTRAINT  (4 个参数)
+      &SLAB_SAMPLING  (4 个参数)
+      &SPHERE_SAMPLING  (13 个参数)
+    &RIXS  (3 个参数)  → 3 个子段
+      &PRINT  → 1 个子段
+        &SPECTRUM  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &TDDFPT  (28 个参数)  → 9 个子段
+        &DIPOLE_MOMENTS  (3 个参数)
+        &LINRES  (9 个参数)
+        &LRIGPW  (12 个参数)
+        &MGRID  (9 个参数)
+        &PRINT  → 11 个子段
+          &BASIS_SET_FILE  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &DETAILED_ENERGY  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &FORCES  (8 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &GUESS_VECTORS  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &ITERATION_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &MOS_MOLDEN  (12 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &NAMD_PRINT  (9 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &NTO_ANALYSIS  (12 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &PROGRAM_BANNER  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &RESTART  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &SOC_PRINT  (10 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &REDUCED_EXCITATION_SPACE  (5 个参数)
+        &SOC  (2 个参数)
+        &STDA  (8 个参数)
+        &XC  (9 个参数)  → 10 个子段
+          &ADIABATIC_RESCALING  (4 个参数)
+          &GCP_POTENTIAL  (4 个参数)
+          &HF  (5 个参数)  → 8 个子段
+            &ACE  (2 个参数)
+            &HF_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &INTERACTION_POTENTIAL  (7 个参数)
+            &LOAD_BALANCE  (3 个参数)  → 1 个子段
+              &PRINT  (7 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+            &MEMORY  (5 个参数)
+            &PERIODIC  (1 个参数)
+            &RI  (27 个参数)  → 1 个子段
+              &PRINT  (2 个参数)  → 3 个子段
+                &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI_INFO  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+            &SCREENING  (5 个参数)
+          &HFX_KERNEL  (2 个参数)  → 2 个子段
+            &HF  (5 个参数)  → 8 个子段
+              &ACE  (2 个参数)
+              &HF_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &INTERACTION_POTENTIAL  (7 个参数)
+              &LOAD_BALANCE  (3 个参数)  → 1 个子段
+                &PRINT  (7 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+              &MEMORY  (5 个参数)
+              &PERIODIC  (1 个参数)
+              &RI  (27 个参数)  → 1 个子段
+                &PRINT  (2 个参数)  → 3 个子段
+                  &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+                  &RI_INFO  (6 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+                  &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+              &SCREENING  (5 个参数)
+            &HFXLR  (2 个参数)
+          &VDW_POTENTIAL  (1 个参数)  → 2 个子段
+            &NON_LOCAL  (6 个参数)
+            &PAIR_POTENTIAL  (31 个参数)  → 2 个子段
+              &EEQ  (8 个参数)
+              &PRINT_DFTD  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+          &WF_CORRELATION  (6 个参数)  → 9 个子段
+            &CANONICAL_GRADIENTS  (4 个参数)  → 1 个子段
+              &CPHF  (8 个参数)
+            &INTEGRALS  (2 个参数)  → 3 个子段
+              &ERI_MME  (9 个参数)  → 2 个子段
+                &CUTOFF_CALIB  (4 个参数)
+                &ERI_MME_INFO  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+              &INTERACTION_POTENTIAL  (6 个参数)
+              &WFC_GPW  (6 个参数)
+            &LOW_SCALING  (22 个参数)  → 1 个子段
+              &CPHF  (4 个参数)
+            &MP2  (3 个参数)
+            &PRINT  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &RI  (6 个参数)  → 2 个子段
+              &OPT_RI_BASIS  (7 个参数)
+              &RI_METRIC  (5 个参数)
+            &RI_MP2  (4 个参数)
+            &RI_RPA  (10 个参数)  → 3 个子段
+              &EXCHANGE_CORRECTION  (3 个参数)
+              &GW  (30 个参数)  → 5 个子段
+                &BSE  (14 个参数)  → 4 个子段
+                  &BSE_ITERAT  (12 个参数)
+                  &BSE_SPECTRUM  (5 个参数)
+                  &NTO_ANALYSIS  (13 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+                  &SCREENING_IN_W  (2 个参数)
+                &IC  (2 个参数)
+                &KPOINT_SET  (3 个参数)
+                &PERIODIC_CORRECTION  (10 个参数)
+                &PRINT  → 2 个子段
+                  &GW_DOS  (8 个参数)
+                  &LOCAL_BANDGAP  (10 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+              &HF  (5 个参数)  → 8 个子段
+                &ACE  (2 个参数)
+                &HF_INFO  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &INTERACTION_POTENTIAL  (7 个参数)
+                &LOAD_BALANCE  (3 个参数)  → 1 个子段
+                  &PRINT  (7 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+                &MEMORY  (5 个参数)
+                &PERIODIC  (1 个参数)
+                &RI  (27 个参数)  → 1 个子段
+                  &PRINT  (2 个参数)  → 3 个子段
+                    &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                      &EACH  (19 个参数)
+                    &RI_INFO  (6 个参数)  → 1 个子段
+                      &EACH  (19 个参数)
+                    &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                      &EACH  (19 个参数)
+                &SCREENING  (5 个参数)
+            &RI_SOS_MP2  (3 个参数)
+          &XC_FUNCTIONAL  (1 个参数)
+          &XC_GRID  (4 个参数)
+          &XC_KERNEL  (8 个参数)
+          &XC_POTENTIAL  (1 个参数)  → 1 个子段
+            &SAOP  (3 个参数)
+      &XAS_TDP  (15 个参数)  → 5 个子段
+        &DONOR_STATES  (6 个参数)
+        &GW2X  (8 个参数)
+        &KERNEL  (1 个参数)  → 2 个子段
+          &EXACT_EXCHANGE  (8 个参数)  → 1 个子段
+            &RI_METRIC  (5 个参数)
+          &XC_FUNCTIONAL  (1 个参数)
+        &OT_SOLVER  (4 个参数)
+        &PRINT  → 5 个子段
+          &CUBES  (10 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &PDOS  (12 个参数)  → 4 个子段
+            &CURVE  (2 个参数)  → 1 个子段
+              &BROADEN  (3 个参数)
+            &EACH  (19 个参数)
+            &LDOS  (2 个参数)
+            &R_LDOS  (5 个参数)
+          &RESTART  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &RESTART_WFN  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &SPECTRUM  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+    &SPECTRAL_LOCALIZER  (22 个参数)
+    &TDDFPT  (28 个参数)  → 9 个子段
+      &DIPOLE_MOMENTS  (3 个参数)
+      &LINRES  (9 个参数)
+      &LRIGPW  (12 个参数)
+      &MGRID  (9 个参数)
+      &PRINT  → 11 个子段
+        &BASIS_SET_FILE  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &DETAILED_ENERGY  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &FORCES  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &GUESS_VECTORS  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &ITERATION_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &MOS_MOLDEN  (12 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &NAMD_PRINT  (9 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &NTO_ANALYSIS  (12 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &PROGRAM_BANNER  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &RESTART  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &SOC_PRINT  (10 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &REDUCED_EXCITATION_SPACE  (5 个参数)
+      &SOC  (2 个参数)
+      &STDA  (8 个参数)
+      &XC  (9 个参数)  → 10 个子段
+        &ADIABATIC_RESCALING  (4 个参数)
+        &GCP_POTENTIAL  (4 个参数)
+        &HF  (5 个参数)  → 8 个子段
+          &ACE  (2 个参数)
+          &HF_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &INTERACTION_POTENTIAL  (7 个参数)
+          &LOAD_BALANCE  (3 个参数)  → 1 个子段
+            &PRINT  (7 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+          &MEMORY  (5 个参数)
+          &PERIODIC  (1 个参数)
+          &RI  (27 个参数)  → 1 个子段
+            &PRINT  (2 个参数)  → 3 个子段
+              &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &RI_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+          &SCREENING  (5 个参数)
+        &HFX_KERNEL  (2 个参数)  → 2 个子段
+          &HF  (5 个参数)  → 8 个子段
+            &ACE  (2 个参数)
+            &HF_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &INTERACTION_POTENTIAL  (7 个参数)
+            &LOAD_BALANCE  (3 个参数)  → 1 个子段
+              &PRINT  (7 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+            &MEMORY  (5 个参数)
+            &PERIODIC  (1 个参数)
+            &RI  (27 个参数)  → 1 个子段
+              &PRINT  (2 个参数)  → 3 个子段
+                &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI_INFO  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+            &SCREENING  (5 个参数)
+          &HFXLR  (2 个参数)
+        &VDW_POTENTIAL  (1 个参数)  → 2 个子段
+          &NON_LOCAL  (6 个参数)
+          &PAIR_POTENTIAL  (31 个参数)  → 2 个子段
+            &EEQ  (8 个参数)
+            &PRINT_DFTD  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+        &WF_CORRELATION  (6 个参数)  → 9 个子段
+          &CANONICAL_GRADIENTS  (4 个参数)  → 1 个子段
+            &CPHF  (8 个参数)
+          &INTEGRALS  (2 个参数)  → 3 个子段
+            &ERI_MME  (9 个参数)  → 2 个子段
+              &CUTOFF_CALIB  (4 个参数)
+              &ERI_MME_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+            &INTERACTION_POTENTIAL  (6 个参数)
+            &WFC_GPW  (6 个参数)
+          &LOW_SCALING  (22 个参数)  → 1 个子段
+            &CPHF  (4 个参数)
+          &MP2  (3 个参数)
+          &PRINT  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &RI  (6 个参数)  → 2 个子段
+            &OPT_RI_BASIS  (7 个参数)
+            &RI_METRIC  (5 个参数)
+          &RI_MP2  (4 个参数)
+          &RI_RPA  (10 个参数)  → 3 个子段
+            &EXCHANGE_CORRECTION  (3 个参数)
+            &GW  (30 个参数)  → 5 个子段
+              &BSE  (14 个参数)  → 4 个子段
+                &BSE_ITERAT  (12 个参数)
+                &BSE_SPECTRUM  (5 个参数)
+                &NTO_ANALYSIS  (13 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+                &SCREENING_IN_W  (2 个参数)
+              &IC  (2 个参数)
+              &KPOINT_SET  (3 个参数)
+              &PERIODIC_CORRECTION  (10 个参数)
+              &PRINT  → 2 个子段
+                &GW_DOS  (8 个参数)
+                &LOCAL_BANDGAP  (10 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+            &HF  (5 个参数)  → 8 个子段
+              &ACE  (2 个参数)
+              &HF_INFO  (6 个参数)  → 1 个子段
+                &EACH  (19 个参数)
+              &INTERACTION_POTENTIAL  (7 个参数)
+              &LOAD_BALANCE  (3 个参数)  → 1 个子段
+                &PRINT  (7 个参数)  → 1 个子段
+                  &EACH  (19 个参数)
+              &MEMORY  (5 个参数)
+              &PERIODIC  (1 个参数)
+              &RI  (27 个参数)  → 1 个子段
+                &PRINT  (2 个参数)  → 3 个子段
+                  &RI_DENSITY_COEFFS  (9 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+                  &RI_INFO  (6 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+                  &RI_METRIC_2C_INTS  (6 个参数)  → 1 个子段
+                    &EACH  (19 个参数)
+              &SCREENING  (5 个参数)
+          &RI_SOS_MP2  (3 个参数)
+        &XC_FUNCTIONAL  (1 个参数)
+        &XC_GRID  (4 个参数)
+        &XC_KERNEL  (8 个参数)
+        &XC_POTENTIAL  (1 个参数)  → 1 个子段
+          &SAOP  (3 个参数)
+    &TIP_SCAN  (6 个参数)
+  &PW_DFT  (1 个参数)  → 6 个子段
+    &CONTROL  (22 个参数)
+    &ITERATIVE_SOLVER  (19 个参数)
+    &MIXER  (7 个参数)
+    &PARAMETERS  (40 个参数)
+    &PRINT  → 1 个子段
+      &DOS  (8 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &SETTINGS  (17 个参数)
+  &QMMM  (12 个参数)  → 11 个子段
+    &CELL  (11 个参数)  → 1 个子段
+      &CELL_REF  (11 个参数)
+    &FORCEFIELD  (1 个参数)  → 2 个子段
+      &NONBONDED  → 4 个子段
+        &GENPOT  (9 个参数)
+        &GOODWIN  (9 个参数)
+        &LENNARD-JONES  (6 个参数)
+        &WILLIAMS  (7 个参数)
+      &NONBONDED14  → 4 个子段
+        &GENPOT  (9 个参数)
+        &GOODWIN  (9 个参数)
+        &LENNARD-JONES  (6 个参数)
+        &WILLIAMS  (7 个参数)
+    &FORCE_MIXING  (11 个参数)  → 5 个子段
+      &BUFFER_LINKS  → 1 个子段
+        &LINK  (9 个参数)  → 2 个子段
+          &ADD_MM_CHARGE  (6 个参数)
+          &MOVE_MM_CHARGE  (5 个参数)
+      &BUFFER_NON_ADAPTIVE  → 2 个子段
+        &LINK  (9 个参数)  → 2 个子段
+          &ADD_MM_CHARGE  (6 个参数)
+          &MOVE_MM_CHARGE  (5 个参数)
+        &QM_KIND  (2 个参数)
+      &PRINT  → 2 个子段
+        &NEIGHBOR_LISTS  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &SUBCELL  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &QM_NON_ADAPTIVE  → 1 个子段
+        &QM_KIND  (2 个参数)
+      &RESTART_INFO  (2 个参数)
+    &IMAGE_CHARGE  (7 个参数)  → 1 个子段
+      &ERI_MME  (9 个参数)  → 2 个子段
+        &CUTOFF_CALIB  (4 个参数)
+        &ERI_MME_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+    &INTERPOLATOR  (7 个参数)  → 2 个子段
+      &CONV_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &SPL_COEFFS  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &LINK  (9 个参数)  → 2 个子段
+      &ADD_MM_CHARGE  (6 个参数)
+      &MOVE_MM_CHARGE  (5 个参数)
+    &MM_KIND  (3 个参数)
+    &PERIODIC  (3 个参数)  → 4 个子段
+      &CHECK_SPLINE  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &INTERPOLATOR  (5 个参数)  → 1 个子段
+        &CONV_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &MULTIPOLE  (5 个参数)  → 3 个子段
+        &CHECK_SPLINE  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &INTERPOLATOR  (5 个参数)  → 1 个子段
+          &CONV_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &POISSON  (2 个参数)  → 5 个子段
+        &EWALD  (8 个参数)  → 3 个子段
+          &MULTIPOLES  (5 个参数)
+          &PRINT  → 1 个子段
+            &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+          &RS_GRID  (6 个参数)
+        &IMPLICIT  (6 个参数)  → 2 个子段
+          &DIELECTRIC  (6 个参数)  → 2 个子段
+            &DIELEC_AA_CUBOIDAL  (5 个参数)
+            &DIELEC_XAA_ANNULAR  (5 个参数)
+          &DIRICHLET_BC  (1 个参数)  → 4 个子段
+            &AA_CUBOIDAL  (10 个参数)
+            &AA_CYLINDRICAL  (14 个参数)
+            &AA_PLANAR  (13 个参数)
+            &PLANAR  (10 个参数)
+        &MT  (2 个参数)
+        &MULTIPOLE  (4 个参数)  → 3 个子段
+          &CHECK_SPLINE  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &INTERPOLATOR  (5 个参数)  → 1 个子段
+            &CONV_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+          &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &WAVELET  (1 个参数)
+    &PRINT  → 15 个子段
+      &DERIVATIVES  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &DIPOLE  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &GRID_INFORMATION  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &IMAGE_CHARGE_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &IMAGE_CHARGE_RESTART  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &MM_POTENTIAL  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &PERIODIC_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &PGF  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &POTENTIAL  (7 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &PROGRAM_BANNER  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &QMMM_CHARGES  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &QMMM_LINK_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &QMMM_MATRIX  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &QS_DERIVATIVES  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &QM_KIND  (2 个参数)
+    &WALLS  (3 个参数)
+  &RESCALE_FORCES  (1 个参数)
+  &SUBSYS  (1 个参数)  → 13 个子段
+    &CELL  (11 个参数)  → 1 个子段
+      &CELL_REF  (11 个参数)
+    &COLVAR  → 29 个子段
+      &ACID_HYDRONIUM_DISTANCE  (13 个参数)
+      &ACID_HYDRONIUM_SHELL  (19 个参数)
+      &ANGLE  (1 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &ANGLE_PLANE_PLANE  → 2 个子段
+        &PLANE  (3 个参数)
+        &POINT  (4 个参数)
+      &BOND_ROTATION  (4 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &COLVAR_FUNC_INFO  (1 个参数)
+      &COMBINE_COLVAR  (6 个参数)  → 1 个子段
+        &COLVAR  → 26 个子段
+          &ACID_HYDRONIUM_DISTANCE  (13 个参数)
+          &ACID_HYDRONIUM_SHELL  (19 个参数)
+          &ANGLE  (1 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &ANGLE_PLANE_PLANE  → 2 个子段
+            &PLANE  (3 个参数)
+            &POINT  (4 个参数)
+          &BOND_ROTATION  (4 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &COLVAR_FUNC_INFO  (1 个参数)
+          &CONDITIONED_DISTANCE  (9 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &COORDINATION  (12 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &DISTANCE  (3 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &DISTANCE_FUNCTION  (3 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &DISTANCE_POINT_PLANE  (3 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &GYRATION_RADIUS  (2 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &HBP  (4 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &HYDRONIUM_DISTANCE  (12 个参数)
+          &HYDRONIUM_SHELL  (12 个参数)
+          &POPULATION  (9 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &PRINT  → 1 个子段
+            &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+          &QPARM  (6 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &RING_PUCKERING  (2 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &RMSD  (4 个参数)  → 1 个子段
+            &FRAME  (1 个参数)  → 1 个子段
+              &COORD  (1 个参数)
+          &TORSION  (1 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &U  → 1 个子段
+            &MIXED  (7 个参数)
+          &VORONOIIPZ  (11 个参数)
+          &WC  (2 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &XYZ_DIAG  (4 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &XYZ_OUTERDIAG  (4 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+      &CONDITIONED_DISTANCE  (9 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &COORDINATION  (12 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &DISTANCE  (3 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &DISTANCE_FROM_PATH  (10 个参数)  → 3 个子段
+        &COLVAR  → 26 个子段
+          &ACID_HYDRONIUM_DISTANCE  (13 个参数)
+          &ACID_HYDRONIUM_SHELL  (19 个参数)
+          &ANGLE  (1 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &ANGLE_PLANE_PLANE  → 2 个子段
+            &PLANE  (3 个参数)
+            &POINT  (4 个参数)
+          &BOND_ROTATION  (4 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &COLVAR_FUNC_INFO  (1 个参数)
+          &CONDITIONED_DISTANCE  (9 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &COORDINATION  (12 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &DISTANCE  (3 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &DISTANCE_FUNCTION  (3 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &DISTANCE_POINT_PLANE  (3 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &GYRATION_RADIUS  (2 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &HBP  (4 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &HYDRONIUM_DISTANCE  (12 个参数)
+          &HYDRONIUM_SHELL  (12 个参数)
+          &POPULATION  (9 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &PRINT  → 1 个子段
+            &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+          &QPARM  (6 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &RING_PUCKERING  (2 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &RMSD  (4 个参数)  → 1 个子段
+            &FRAME  (1 个参数)  → 1 个子段
+              &COORD  (1 个参数)
+          &TORSION  (1 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &U  → 1 个子段
+            &MIXED  (7 个参数)
+          &VORONOIIPZ  (11 个参数)
+          &WC  (2 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &XYZ_DIAG  (4 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &XYZ_OUTERDIAG  (4 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+        &FRAME  (1 个参数)  → 1 个子段
+          &COORD  (1 个参数)
+        &MAP  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &DISTANCE_FUNCTION  (3 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &DISTANCE_POINT_PLANE  (3 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &GYRATION_RADIUS  (2 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &HBP  (4 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &HYDRONIUM_DISTANCE  (12 个参数)
+      &HYDRONIUM_SHELL  (12 个参数)
+      &POPULATION  (9 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &PRINT  → 1 个子段
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &QPARM  (6 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &REACTION_PATH  (10 个参数)  → 3 个子段
+        &COLVAR  → 26 个子段
+          &ACID_HYDRONIUM_DISTANCE  (13 个参数)
+          &ACID_HYDRONIUM_SHELL  (19 个参数)
+          &ANGLE  (1 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &ANGLE_PLANE_PLANE  → 2 个子段
+            &PLANE  (3 个参数)
+            &POINT  (4 个参数)
+          &BOND_ROTATION  (4 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &COLVAR_FUNC_INFO  (1 个参数)
+          &CONDITIONED_DISTANCE  (9 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &COORDINATION  (12 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &DISTANCE  (3 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &DISTANCE_FUNCTION  (3 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &DISTANCE_POINT_PLANE  (3 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &GYRATION_RADIUS  (2 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &HBP  (4 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &HYDRONIUM_DISTANCE  (12 个参数)
+          &HYDRONIUM_SHELL  (12 个参数)
+          &POPULATION  (9 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &PRINT  → 1 个子段
+            &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+          &QPARM  (6 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &RING_PUCKERING  (2 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &RMSD  (4 个参数)  → 1 个子段
+            &FRAME  (1 个参数)  → 1 个子段
+              &COORD  (1 个参数)
+          &TORSION  (1 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &U  → 1 个子段
+            &MIXED  (7 个参数)
+          &VORONOIIPZ  (11 个参数)
+          &WC  (2 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &XYZ_DIAG  (4 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+          &XYZ_OUTERDIAG  (4 个参数)  → 1 个子段
+            &POINT  (4 个参数)
+        &FRAME  (1 个参数)  → 1 个子段
+          &COORD  (1 个参数)
+        &MAP  (8 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &RING_PUCKERING  (2 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &RMSD  (4 个参数)  → 1 个子段
+        &FRAME  (1 个参数)  → 1 个子段
+          &COORD  (1 个参数)
+      &TORSION  (1 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &U  → 1 个子段
+        &MIXED  (7 个参数)
+      &VORONOIIPZ  (11 个参数)
+      &WC  (2 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &XYZ_DIAG  (4 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+      &XYZ_OUTERDIAG  (4 个参数)  → 1 个子段
+        &POINT  (4 个参数)
+    &COORD  (3 个参数)
+    &CORE_COORD  (3 个参数)
+    &CORE_VELOCITY  (1 个参数)
+    &KIND  (32 个参数)  → 7 个子段
+      &BASIS  (2 个参数)
+      &BS  (1 个参数)  → 2 个子段
+        &ALPHA  (3 个参数)
+        &BETA  (3 个参数)
+      &DFT_PLUS_U  (13 个参数)  → 3 个子段
+        &ATOMIC_PROJECTOR_TENSORIAL  (2 个参数)
+        &ENFORCE_OCCUPATION  (6 个参数)
+        &MINIMUM_TRACKING_LINEAR_RESPONSE  (3 个参数)
+      &KG_POTENTIAL  (1 个参数)
+      &PAO_DESCRIPTOR  (3 个参数)
+      &PAO_POTENTIAL  (4 个参数)
+      &POTENTIAL  (1 个参数)
+    &MULTIPOLES  → 2 个子段
+      &DIPOLES  (1 个参数)
+      &QUADRUPOLES  (1 个参数)
+    &PRINT  → 9 个子段
+      &ATOMIC_COORDINATES  (7 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &CELL  (7 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &INTERATOMIC_DISTANCES  (8 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &KINDS  (9 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &MOLECULES  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &RADII  (15 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &STRUCTURE_DATA  (12 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &SYMMETRY  (14 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &TOPOLOGY_INFO  (17 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &RNG_INIT  (1 个参数)
+    &SHELL_COORD  (3 个参数)
+    &SHELL_VELOCITY  (1 个参数)
+    &TOPOLOGY  (18 个参数)  → 8 个子段
+      &CENTER_COORDINATES  (2 个参数)
+      &DUMP_PDB  (9 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &DUMP_PSF  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &EXCLUDE_EI_LIST  (1 个参数)
+      &EXCLUDE_VDW_LIST  (1 个参数)
+      &FRAGMENTS  → 1 个子段
+        &FRAGMENT  (1 个参数)
+      &GENERATE  (6 个参数)  → 7 个子段
+        &ANGLE  (2 个参数)
+        &BOND  (2 个参数)
+        &IMPROPER  (2 个参数)
+        &ISOLATED_ATOMS  (1 个参数)
+        &NEIGHBOR_LISTS  (3 个参数)
+        &PRINT  → 2 个子段
+          &NEIGHBOR_LISTS  (7 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &SUBCELL  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &TORSION  (2 个参数)
+      &MOL_SET  → 2 个子段
+        &MERGE_MOLECULES  → 4 个子段
+          &ANGLES  (1 个参数)
+          &BONDS  (1 个参数)
+          &IMPROPERS  (1 个参数)
+          &TORSIONS  (1 个参数)
+        &MOLECULE  (3 个参数)
+    &VELOCITY  (2 个参数)
+&GLOBAL  (38 个参数)  → 9 个子段
+  &DBCSR  (13 个参数)  → 2 个子段
+    &ACC  (8 个参数)
+    &TENSOR  (1 个参数)
+  &FM  (4 个参数)
+  &FM_DIAG_SETTINGS  (4 个参数)
+  &GRID  (3 个参数)
+  &PREFERRED_INTEGRAL_LIBRARY  (2 个参数)
+  &PRINT  (12 个参数)  → 1 个子段
+    &EACH  (19 个参数)
+  &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+    &EACH  (19 个参数)
+  &REFERENCES  (6 个参数)  → 1 个子段
+    &EACH  (19 个参数)
+  &TIMINGS  (11 个参数)  → 1 个子段
+    &EACH  (19 个参数)
+&MOTION  → 13 个子段
+  &BAND  (9 个参数)  → 11 个子段
+    &BANNER  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &CI_NEB  (1 个参数)
+    &CONVERGENCE_CONTROL  (4 个参数)
+    &CONVERGENCE_INFO  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &ENERGY  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &FINAL_BAND  (7 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &OPTIMIZE_BAND  (2 个参数)  → 2 个子段
+      &DIIS  (8 个参数)  → 1 个子段
+        &DIIS_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &MD  (3 个参数)  → 2 个子段
+        &TEMP_CONTROL  (3 个参数)
+        &VEL_CONTROL  (3 个参数)
+    &PROGRAM_RUN_INFO  (8 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &REPLICA  (2 个参数)  → 2 个子段
+      &COORD  (1 个参数)
+      &VELOCITY  (1 个参数)
+    &REPLICA_INFO  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &STRING_METHOD  (2 个参数)
+  &CELL_OPT  (19 个参数)  → 4 个子段
+    &BFGS  (6 个参数)  → 1 个子段
+      &RESTART  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &CG  (3 个参数)  → 1 个子段
+      &LINE_SEARCH  (1 个参数)  → 2 个子段
+        &2PNT  (2 个参数)
+        &GOLD  (4 个参数)
+    &LBFGS  (7 个参数)
+    &PRINT  → 2 个子段
+      &CELL  (7 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+  &CONSTRAINT  (4 个参数)  → 10 个子段
+    &COLLECTIVE  (9 个参数)  → 1 个子段
+      &RESTRAINT  (1 个参数)
+    &COLVAR_RESTART  (1 个参数)
+    &CONSTRAINT_INFO  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &FIXED_ATOMS  (7 个参数)  → 1 个子段
+      &RESTRAINT  (1 个参数)
+    &FIX_ATOM_RESTART  (1 个参数)
+    &G3X3  (7 个参数)  → 1 个子段
+      &RESTRAINT  (1 个参数)
+    &G4X6  (7 个参数)  → 1 个子段
+      &RESTRAINT  (1 个参数)
+    &HBONDS  (6 个参数)  → 1 个子段
+      &RESTRAINT  (1 个参数)
+    &LAGRANGE_MULTIPLIERS  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &VIRTUAL_SITE  (7 个参数)  → 1 个子段
+      &RESTRAINT  (1 个参数)
+  &DRIVER  (5 个参数)
+  &FLEXIBLE_PARTITIONING  (9 个参数)  → 2 个子段
+    &CONTROL  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &WEIGHTS  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+  &FREE_ENERGY  (1 个参数)  → 4 个子段
+    &ALCHEMICAL_CHANGE  (4 个参数)
+    &FREE_ENERGY_INFO  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &METADYN  (25 个参数)  → 11 个子段
+      &EXT_LAGRANGE_FS  (1 个参数)
+      &EXT_LAGRANGE_SS  (1 个参数)
+      &EXT_LAGRANGE_SS0  (1 个参数)
+      &EXT_LAGRANGE_VVP  (1 个参数)
+      &METAVAR  (5 个参数)  → 1 个子段
+        &WALL  (2 个参数)  → 4 个子段
+          &GAUSSIAN  (2 个参数)
+          &QUADRATIC  (2 个参数)
+          &QUARTIC  (2 个参数)
+          &REFLECTIVE  (1 个参数)
+      &MULTIPLE_WALKERS  (5 个参数)  → 1 个子段
+        &WALKERS_FILE_NAME  (1 个参数)
+      &PRINT  → 4 个子段
+        &COLVAR  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &HILLS  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &TEMPERATURE_COLVAR  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &SPAWNED_HILLS_HEIGHT  (1 个参数)
+      &SPAWNED_HILLS_INVDT  (1 个参数)
+      &SPAWNED_HILLS_POS  (1 个参数)
+      &SPAWNED_HILLS_SCALE  (1 个参数)
+    &UMBRELLA_INTEGRATION  → 2 个子段
+      &CONVERGENCE_CONTROL  (7 个参数)
+      &UVAR  (1 个参数)
+  &GEO_OPT  (14 个参数)  → 5 个子段
+    &BFGS  (6 个参数)  → 1 个子段
+      &RESTART  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &CG  (3 个参数)  → 1 个子段
+      &LINE_SEARCH  (1 个参数)  → 2 个子段
+        &2PNT  (2 个参数)
+        &GOLD  (4 个参数)
+    &LBFGS  (7 个参数)
+    &PRINT  → 1 个子段
+      &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &TRANSITION_STATE  (1 个参数)  → 1 个子段
+      &DIMER  (9 个参数)  → 2 个子段
+        &DIMER_VECTOR  (1 个参数)
+        &ROT_OPT  (13 个参数)  → 4 个子段
+          &BFGS  (6 个参数)  → 1 个子段
+            &RESTART  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+          &CG  (3 个参数)  → 1 个子段
+            &LINE_SEARCH  (1 个参数)  → 2 个子段
+              &2PNT  (2 个参数)
+              &GOLD  (4 个参数)
+          &LBFGS  (7 个参数)
+          &PRINT  → 2 个子段
+            &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+            &ROTATIONAL_INFO  (7 个参数)  → 1 个子段
+              &EACH  (19 个参数)
+  &MC  (26 个参数)  → 4 个子段
+    &AVBMC  (4 个参数)
+    &MAX_DISPLACEMENTS  → 2 个子段
+      &BOX_DISPLACEMENTS  (2 个参数)
+      &MOL_DISPLACEMENTS  (5 个参数)
+    &MOVE_PROBABILITIES  (7 个参数)  → 2 个子段
+      &BOX_PROBABILITIES  (3 个参数)
+      &MOL_PROBABILITIES  (5 个参数)
+    &MOVE_UPDATES  (3 个参数)
+  &MD  (19 个参数)  → 14 个子段
+    &ADIABATIC_DYNAMICS  (5 个参数)  → 2 个子段
+      &THERMOSTAT_FAST  (2 个参数)  → 2 个子段
+        &DEFINE_REGION  (4 个参数)
+        &NOSE  (4 个参数)  → 4 个子段
+          &COORD  (1 个参数)
+          &FORCE  (1 个参数)
+          &MASS  (1 个参数)
+          &VELOCITY  (1 个参数)
+      &THERMOSTAT_SLOW  (2 个参数)  → 2 个子段
+        &DEFINE_REGION  (4 个参数)
+        &NOSE  (4 个参数)  → 4 个子段
+          &COORD  (1 个参数)
+          &FORCE  (1 个参数)
+          &MASS  (1 个参数)
+          &VELOCITY  (1 个参数)
+    &AVERAGES  (3 个参数)  → 2 个子段
+      &PRINT_AVERAGES  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &RESTART_AVERAGES  (27 个参数)
+    &BAROSTAT  (5 个参数)  → 4 个子段
+      &MASS  (1 个参数)
+      &PRINT  → 1 个子段
+        &ENERGY  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &THERMOSTAT  (1 个参数)  → 5 个子段
+        &AD_LANGEVIN  (2 个参数)  → 2 个子段
+          &CHI  (1 个参数)
+          &MASS  (1 个参数)
+        &CSVR  (1 个参数)  → 2 个子段
+          &RNG_INIT  (1 个参数)
+          &THERMOSTAT_ENERGY  (1 个参数)
+        &GLE  (4 个参数)  → 3 个子段
+          &RNG_INIT  (1 个参数)
+          &S  (1 个参数)
+          &THERMOSTAT_ENERGY  (1 个参数)
+        &NOSE  (4 个参数)  → 4 个子段
+          &COORD  (1 个参数)
+          &FORCE  (1 个参数)
+          &MASS  (1 个参数)
+          &VELOCITY  (1 个参数)
+        &PRINT  → 3 个子段
+          &ENERGY  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &TEMPERATURE  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &THERMOSTAT_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+      &VELOCITY  (1 个参数)
+    &CASCADE  (2 个参数)  → 1 个子段
+      &ATOM_LIST  (1 个参数)
+    &INITIAL_VIBRATION  (2 个参数)
+    &LANGEVIN  (3 个参数)
+    &MSST  (6 个参数)
+    &PRINT  (1 个参数)  → 8 个子段
+      &CENTER_OF_MASS  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &COEFFICIENTS  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &ENERGY  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &ROTATIONAL_INFO  (7 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &SHELL_ENERGY  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &TEMP_KIND  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &TEMP_SHELL_KIND  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &REFTRAJ  (8 个参数)  → 2 个子段
+      &MSD  (7 个参数)  → 1 个子段
+        &DEFINE_REGION  (4 个参数)
+      &PRINT  → 3 个子段
+        &DISPLACED_ATOM  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &MSD_KIND  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &MSD_MOLECULE  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+    &RESPA  (1 个参数)
+    &SHELL  (4 个参数)  → 1 个子段
+      &THERMOSTAT  (2 个参数)  → 6 个子段
+        &AD_LANGEVIN  (2 个参数)  → 2 个子段
+          &CHI  (1 个参数)
+          &MASS  (1 个参数)
+        &CSVR  (1 个参数)  → 2 个子段
+          &RNG_INIT  (1 个参数)
+          &THERMOSTAT_ENERGY  (1 个参数)
+        &DEFINE_REGION  (4 个参数)
+        &GLE  (4 个参数)  → 3 个子段
+          &RNG_INIT  (1 个参数)
+          &S  (1 个参数)
+          &THERMOSTAT_ENERGY  (1 个参数)
+        &NOSE  (4 个参数)  → 4 个子段
+          &COORD  (1 个参数)
+          &FORCE  (1 个参数)
+          &MASS  (1 个参数)
+          &VELOCITY  (1 个参数)
+        &PRINT  → 3 个子段
+          &ENERGY  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &TEMPERATURE  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &THERMOSTAT_INFO  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+    &THERMAL_REGION  (2 个参数)  → 2 个子段
+      &DEFINE_REGION  (8 个参数)  → 1 个子段
+        &TFUNC  (4 个参数)
+      &PRINT  → 2 个子段
+        &LANGEVIN_REGIONS  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &TEMPERATURE  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+    &THERMOSTAT  (2 个参数)  → 6 个子段
+      &AD_LANGEVIN  (2 个参数)  → 2 个子段
+        &CHI  (1 个参数)
+        &MASS  (1 个参数)
+      &CSVR  (1 个参数)  → 2 个子段
+        &RNG_INIT  (1 个参数)
+        &THERMOSTAT_ENERGY  (1 个参数)
+      &DEFINE_REGION  (4 个参数)
+      &GLE  (4 个参数)  → 3 个子段
+        &RNG_INIT  (1 个参数)
+        &S  (1 个参数)
+        &THERMOSTAT_ENERGY  (1 个参数)
+      &NOSE  (4 个参数)  → 4 个子段
+        &COORD  (1 个参数)
+        &FORCE  (1 个参数)
+        &MASS  (1 个参数)
+        &VELOCITY  (1 个参数)
+      &PRINT  → 3 个子段
+        &ENERGY  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &TEMPERATURE  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &THERMOSTAT_INFO  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+    &VELOCITY_SOFTENING  (3 个参数)
+  &PINT  (14 个参数)  → 11 个子段
+    &BEADS  → 2 个子段
+      &COORD  (1 个参数)
+      &VELOCITY  (1 个参数)
+    &GLE  (4 个参数)  → 3 个子段
+      &RNG_INIT  (1 个参数)
+      &S  (1 个参数)
+      &THERMOSTAT_ENERGY  (1 个参数)
+    &HELIUM  (21 个参数)  → 11 个子段
+      &AVERAGES  (7 个参数)
+      &CEPERLEY  (2 个参数)  → 1 个子段
+        &M-SAMPLING  (3 个参数)
+      &COORD  (1 个参数)
+      &FORCE  (1 个参数)
+      &NNP  (4 个参数)  → 3 个子段
+        &MODEL  (1 个参数)
+        &PRINT  → 3 个子段
+          &ENERGIES  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &EXTRAPOLATION  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+          &FORCES_SIGMA  (6 个参数)  → 1 个子段
+            &EACH  (19 个参数)
+        &SR_CUTOFF  (2 个参数)
+      &PERM  (1 个参数)
+      &PRINT  → 16 个子段
+        &ACCEPTS  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &ACTION  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &COORDINATES  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &ENERGY  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &FORCES  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &FORCES_INST  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &MOMENT_OF_INERTIA  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &MOMENT_OF_INERTIA_AVG  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &PERM  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &PLENGTH  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &PROJECTED_AREA  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &PROJECTED_AREA_2_AVG  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &RDF  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &RHO  (7 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &WINDING_NUMBER  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+        &WINDING_NUMBER_2_AVG  (6 个参数)  → 1 个子段
+          &EACH  (19 个参数)
+      &RDF  (5 个参数)
+      &RHO  (10 个参数)
+      &RNG_STATE  (1 个参数)
+      &WORM  (13 个参数)
+    &INIT  (9 个参数)
+    &NORMALMODE  (4 个参数)
+    &NOSE  (1 个参数)  → 2 个子段
+      &COORD  (1 个参数)
+      &VELOCITY  (1 个参数)
+    &PIGLET  (4 个参数)  → 2 个子段
+      &EXTRA_DOF  (1 个参数)
+      &RNG_INIT  (1 个参数)
+    &PILE  (3 个参数)  → 1 个子段
+      &RNG_INIT  (1 个参数)
+    &PRINT  (1 个参数)  → 6 个子段
+      &ACTION  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &CENTROID_GYR  (7 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &CENTROID_POS  (12 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &CENTROID_VEL  (9 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &COM  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+      &ENERGY  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &QTB  (7 个参数)  → 1 个子段
+      &RNG_INIT  (1 个参数)
+    &STAGING  (2 个参数)
+  &PRINT  (1 个参数)  → 19 个子段
+    &CELL  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &CORE_FORCES  (9 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &CORE_TRAJECTORY  (12 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &CORE_VELOCITIES  (9 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &FINAL_STRUCTURE  (9 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &FORCES  (9 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &FORCE_MIXING_LABELS  (8 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &MIXED_ENERGIES  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &POLAR_MATRIX  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &RESTART  (8 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &RESTART_HISTORY  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &SHELL_FORCES  (9 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &SHELL_TRAJECTORY  (12 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &SHELL_VELOCITIES  (9 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &STRESS  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &STRUCTURE_DATA  (12 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &TRAJECTORY  (12 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &TRANSLATION_VECTOR  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &VELOCITIES  (9 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+  &SHELL_OPT  (13 个参数)  → 4 个子段
+    &BFGS  (6 个参数)  → 1 个子段
+      &RESTART  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &CG  (3 个参数)  → 1 个子段
+      &LINE_SEARCH  (1 个参数)  → 2 个子段
+        &2PNT  (2 个参数)
+        &GOLD  (4 个参数)
+    &LBFGS  (7 个参数)
+    &PRINT  → 1 个子段
+      &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+  &TMC  (31 个参数)  → 4 个子段
+    &MOVE_TYPE  (5 个参数)
+    &NMC_MOVES  (4 个参数)  → 1 个子段
+      &MOVE_TYPE  (5 个参数)
+    &TMC_ANALYSIS  (7 个参数)  → 1 个子段
+      &CHARGE  (2 个参数)
+    &TMC_ANALYSIS_FILES  (16 个参数)  → 1 个子段
+      &CHARGE  (2 个参数)
+&MULTIPLE_FORCE_EVALS  (2 个参数)
+&NEGF  (18 个参数)  → 5 个子段
+  &CONTACT  (6 个参数)  → 4 个子段
+    &BULK_REGION  (2 个参数)  → 1 个子段
+      &CELL  (2 个参数)
+    &PRINT  → 1 个子段
+      &DOS  (9 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &RESTART  (2 个参数)
+    &SCREENING_REGION  (2 个参数)
+  &MIXING  (23 个参数)
+  &PRINT  (1 个参数)  → 4 个子段
+    &DOS  (9 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &PROGRAM_RUN_INFO  (7 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &RESTART  (7 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &TRANSMISSION  (9 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+  &SCATTERING_REGION  (2 个参数)  → 1 个子段
+    &RESTART  (2 个参数)
+  &SCF  (2 个参数)
+&OPTIMIZE_BASIS  (9 个参数)  → 5 个子段
+  &FIT_KIND  (8 个参数)  → 2 个子段
+    &CONSTRAIN_EXPONENTS  (3 个参数)
+    &DERIVED_BASIS_SETS  (4 个参数)
+  &FRONTIER_ORBITALS  (8 个参数)
+  &FRONTIER_ORBITAL_SCREENING  (1 个参数)
+  &OPTIMIZATION  (3 个参数)
+  &TRAINING_FILES  (2 个参数)
+&OPTIMIZE_INPUT  (6 个参数)  → 4 个子段
+  &FORCE_MATCHING  (13 个参数)  → 2 个子段
+    &COMPARE_ENERGIES  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &COMPARE_FORCES  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+  &HISTORY  (6 个参数)  → 1 个子段
+    &EACH  (19 个参数)
+  &RESTART  (7 个参数)  → 1 个子段
+    &EACH  (19 个参数)
+  &VARIABLE  (3 个参数)
+&SWARM  (4 个参数)  → 2 个子段
+  &GLOBAL_OPT  (6 个参数)  → 4 个子段
+    &HISTORY  (2 个参数)
+    &MINIMA_CRAWLING  (8 个参数)  → 1 个子段
+      &MINIMA_TRAJECTORY  (7 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+    &MINIMA_HOPPING  (8 个参数)
+    &PROGRESS_TRAJECTORY  (7 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+  &PRINT  → 3 个子段
+    &COMMUNICATION_LOG  (7 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &MASTER_RUN_INFO  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &WORKER_RUN_INFO  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+&TEST  (10 个参数)  → 10 个子段
+  &CP_DBCSR  (23 个参数)
+  &CP_FM_GEMM  (11 个参数)
+  &DBM  (17 个参数)
+  &EIGENSOLVER  (5 个参数)
+  &ERI_MME_TEST  (14 个参数)  → 1 个子段
+    &ERI_MME  (9 个参数)  → 2 个子段
+      &CUTOFF_CALIB  (4 个参数)
+      &ERI_MME_INFO  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+  &GRID_INFORMATION  (6 个参数)  → 1 个子段
+    &EACH  (19 个参数)
+  &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+    &EACH  (19 个参数)
+  &PW_TRANSFER  (7 个参数)
+  &RS_PW_TRANSFER  (4 个参数)  → 1 个子段
+    &RS_GRID  (6 个参数)
+  &SHG_INTEGRALS_TEST  (17 个参数)  → 1 个子段
+    &BASIS  (2 个参数)
+&VIBRATIONAL_ANALYSIS  (8 个参数)  → 2 个子段
+  &MODE_SELECTIVE  (8 个参数)  → 2 个子段
+    &INVOLVED_ATOMS  (2 个参数)
+    &PRINT  → 1 个子段
+      &MS_RESTART  (6 个参数)  → 1 个子段
+        &EACH  (19 个参数)
+  &PRINT  → 7 个子段
+    &BANNER  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &CARTESIAN_EIGS  (7 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &HESSIAN  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &MOLDEN_VIB  (7 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &NAMD_PRINT  (7 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &PROGRAM_RUN_INFO  (6 个参数)  → 1 个子段
+      &EACH  (19 个参数)
+    &ROTATIONAL_INFO  (7 个参数)  → 1 个子段
+      &EACH  (19 个参数)
