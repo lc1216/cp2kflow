@@ -1,2 +1,2 @@
 from neb.neb import run_neb_workflow
-from neb.neb3 import run_neb3_workflow
+from neb.neb_restart import run_neb_restart_workflow
