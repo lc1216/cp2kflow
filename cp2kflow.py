@@ -294,23 +294,21 @@ def _dispatch(args):
                                barostat_virial=flags["npt_virial"], **_overrides(args))
 
     elif cmd_arg == 'restart':
+        # 统一入口：`restart [目录] [子命令]`。
+        # 规则：第一个位置参数**只有恰好是已知子命令名**才当子命令，否则当目录；
+        # 于是裸 `restart` / `restart ./somewhere` 走自动识别，
+        # `restart md` / `restart ./somewhere md` 走显式覆盖。
         from flows import restart
-        if positionals:
-            sub_flag = positionals[0].lower()
-            handlers = {
-                'pos': restart.run_pos_clean_workflow,
-                'frc': restart.run_frc_clean_workflow,
-                'cell': restart.run_cell_clean_workflow,
-                'ener': restart.run_ener_clean_workflow,
-                'out': restart.run_out_clean_workflow,
-                'md': restart.run_md_clean_workflow,
-            }
-            if sub_flag not in handlers:
-                print_help_menu()
-                return 1
-            handlers[sub_flag]()
-        else:
-            restart.run_restart_workflow(profile=profile)
+        try:
+            sub_command, target_dir = restart.resolve_restart_args(positionals)
+        except ValueError as exc:
+            print(f"[错误] {exc}")
+            print_help_menu()
+            return 1
+        if not os.path.isdir(target_dir):
+            print(f"[错误] 目录不存在: {target_dir}")
+            return 1
+        return restart.run_restart_command(sub_command, target_dir, profile=profile)
 
     elif cmd_arg == 'convert':
         from flows import convert

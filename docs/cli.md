@@ -37,9 +37,18 @@
 
 | 命令 | 作用 |
 |---|---|
-| `restart` | 原地接力：分组挑断点（多 PROJECT 时让你选）→ 归档旧主日志 → 生成 `cp2k_restart.sh` |
-| `restart pos/frc/cell/ener/out/md` | 轨迹与日志的重叠清洗/缝合（续跑产生的重复帧） |
+| `restart [目录]` | **统一自动识别入口**（⚠️ 行为变更：裸 `restart` 不再只做接力）。先打印一行体检测定 —— `[自动识别] pos 重叠: 有\|无 \| frc: … \| cell: … \| ener: … \| 主日志+备份可缝合: … \| 断点: N 个` —— 再按序执行**所有适用动作**：①`pos/frc/cell/ener/out` 重叠清洗与缝合（复用既有实现，产物名不变：`*-restart.xyz` / `*-restart.cell` / `*-restart.ener` / `*-restart.out`）→ ②断点接力续跑（分组挑断点，多 PROJECT 时让你选 → 归档旧主日志 → 生成 `cp2k_restart.sh`，**仅在存在 `*.restart` 时**）。什么都没探测到 → 只打印一行提示、不写任何文件、退出码 0。除接力外全程非破坏且幂等（连跑两次不会重复/损坏产物） |
+| `restart [目录] pos\|frc\|cell\|ener\|out` | 显式覆盖：只跑该模块的清洗/缝合，行为与产物名同旧版完全一致 |
+| `restart [目录] md` | 显式覆盖：上述清洗一次跑全（不含接力） |
+| `restart [目录] continue` | 显式覆盖：只做断点接力，等同旧版裸 `restart` |
 | `convert pdb` / `convert pdb_xyz` | PDB 轨迹逆向提取 `CONTCAR` / 级联分解为 CELL + XYZ |
+
+> **`restart` 位置参数规则（消除歧义）**：第一个位置参数**只有恰好命中子命令名**
+> （`pos` / `frc` / `cell` / `ener` / `out` / `md` / `continue`，大小写不敏感）才被当成子命令，
+> **否则一律当成目录**。于是 `restart md` = 对当前目录一键清洗，`restart ./somewhere` = 对该目录自动识别，
+> `restart ./somewhere md` = 对该目录一键清洗，三者在任何组合下都不会互相误判；
+> 目录不存在 → 报错退出 1；`restart continue` 在目录里没有 `*.restart` 时仍退出 1（明确请求失败要报错）。
+> 子命令也可写在目录之后（`restart <目录> <子命令>`），其余多余位置参数一律报错。
 
 ## 监控（`flows/conv.py`）
 

@@ -543,6 +543,150 @@ def _internal_out_can_stitch(out_file):
     return False
 
 
+# =========================================================================
+# 🤖 统一入口：`restart` 自动识别（无子命令）与位置参数解析
+# =========================================================================
+
+#: `restart` 的合法显式子命令。第一个位置参数**只有命中这张表**才被当子命令，
+#: 否则一律当目录 —— 这样 `restart md` 与 `restart ./somewhere` 不会互相误判。
+RESTART_SUBCOMMANDS = ("pos", "frc", "cell", "ener", "out", "md", "continue")
+
+
+def resolve_restart_args(positionals):
+    """把 `restart [目录] [子命令]` 的位置参数解析成 (sub_command, target_dir)。
+
+    唯一规则（帮助文本与 docs/cli.md 同步）：
+    - 第一个位置参数命中 RESTART_SUBCOMMANDS → 它是子命令，第二个（可选）才是目录；
+    - 否则第一个就是目录，第二个（若给出）必须也是子命令；
+    - 一个都没有 → (None, ".")，即自动识别模式。
+    """
+    args = [a for a in positionals if a]
+    if not args:
+        return None, "."
+    head = args[0].lower()
+    if head in RESTART_SUBCOMMANDS:
+        if len(args) > 2:
+            raise ValueError("restart {} 只接受一个可选目录，收到多余参数: {}".format(
+                args[0], " ".join(args[2:])))
+        return head, (args[1] if len(args) > 1 else ".")
+    target_dir = args[0]
+    if len(args) == 1:
+        return None, target_dir
+    if len(args) == 2 and args[1].lower() in RESTART_SUBCOMMANDS:
+        return args[1].lower(), target_dir
+    raise ValueError("无法识别的 restart 参数: {}（子命令只能是 {}）".format(
+        " ".join(args[1:]), "/".join(RESTART_SUBCOMMANDS)))
+
+
+def detect_restart_targets():
+    """只读体检：一次性探明"有什么可清洗 / 可缝合 / 可接力"，不写任何文件。"""
+    groups = discover_restart_files()
+    restart_files = sorted(f for files in groups.values() for f in files)
+    pos_files = [f for f in glob.glob("*.xyz") if "pos" in f.lower() and "-restart" not in f.lower()]
+    frc_files = [f for f in glob.glob("*.xyz") if "frc" in f.lower() and "-restart" not in f.lower()]
+    cell_files = [f for f in glob.glob("*.cell") if "-restart" not in f.lower()]
+    ener_files = [f for f in glob.glob("*.ener") if "-restart" not in f.lower()]
+    valid_outs = [f for f in glob.glob("*.out") if _is_main_log_name(f)]
+    return {
+        "pos": [f for f in pos_files if _internal_xyz_has_duplicates(f)],
+        "frc": [f for f in frc_files if _internal_xyz_has_duplicates(f)],
+        "cell": [f for f in cell_files if _internal_cell_has_duplicates(f)],
+        "ener": [f for f in ener_files if _internal_ener_has_duplicates(f)],
+        "out": [f for f in valid_outs if _internal_out_can_stitch(f)],
+        "restarts": restart_files,
+        "groups": groups,
+    }
+
+
+def format_detection_summary(detected):
+    """一行体检结论（自动识别模式的第一条输出，永远是同一格式）。"""
+    def mark(key):
+        return "有" if detected.get(key) else "无"
+
+    return ("  [自动识别] pos 重叠: {} | frc: {} | cell: {} | ener: {} | "
+            "主日志+备份可缝合: {} | 断点: {} 个").format(
+                mark("pos"), mark("frc"), mark("cell"), mark("ener"),
+                mark("out"), len(detected.get("restarts") or ()))
+
+
+def run_auto_workflow(profile="cpu"):
+    """🔄 统一自动识别入口（今天的裸 `restart`）。
+
+    先打印一行体检测定，再**按固定顺序**执行所有适用的动作：
+    1) pos 2) frc 3) cell 4) ener 5) out 清洗/缝合（复用既有实现，产物名不变）
+    6) continue 断点接力续跑（仅在探测到 *.restart 时；唯一会归档/改名主日志的一步）
+
+    全程非破坏 & 幂等：清洗只写 *-restart.* 新文件；什么也没探测到时
+    只打印一行提示、不落任何文件，并返回 0。
+    """
+    print("\n======================================================================================\n"
+          " 🤖 CP2K 断点统一入口 (restart): 自动识别体检 -> 按需执行所有适用动作\n"
+          "======================================================================================")
+
+    detected = detect_restart_targets()
+    print(format_detection_summary(detected))
+
+    actions = []
+    if detected["pos"]:
+        actions.append(("pos", "位置轨迹重叠清洗", run_pos_clean_workflow))
+    if detected["frc"]:
+        actions.append(("frc", "受力轨迹重叠清洗", run_frc_clean_workflow))
+    if detected["cell"]:
+        actions.append(("cell", "晶胞轨迹重叠清洗", run_cell_clean_workflow))
+    if detected["ener"]:
+        actions.append(("ener", "能量轨迹重叠清洗", run_ener_clean_workflow))
+    if detected["out"]:
+        actions.append(("out", "主日志与备份缝合", run_out_clean_workflow))
+    if detected["restarts"]:
+        actions.append(("continue", "断点接力续跑",
+                        lambda: run_restart_workflow(profile=profile)))
+
+    if not actions:
+        print("  [自动识别] 未检测到任何可处理的断点或重叠数据"
+              "（*.restart / pos·frc·cell·ener 重叠 / 主日志+备份可缝合），"
+              "无需动作，未写入任何文件。")
+        print("======================================================================================\n")
+        return 0
+
+    total = len(actions)
+    for index, (name, label, handler) in enumerate(actions, 1):
+        print(f" -> [自动动作 {index}/{total}] {label} ({name})")
+        handler()
+
+    print("  ✅ [自动识别] 全部适用动作已完成；未探测到的项目一律跳过，未改动其相关文件。")
+    print("======================================================================================\n")
+    return 0
+
+
+def run_restart_command(sub_command=None, target_dir=".", profile="cpu"):
+    """CLI 统一入口：切到目标目录 → 执行子命令（None = 自动识别）→ 还原工作目录。"""
+    previous_cwd = os.getcwd()
+    os.chdir(target_dir)
+    try:
+        if sub_command is None:
+            return run_auto_workflow(profile=profile)
+        if sub_command == 'continue':
+            # 旧版裸 `restart` 的精确句柄：只做断点接力，不做任何清洗。
+            run_restart_workflow(profile=profile)
+            return 0
+        handlers = {
+            'pos': run_pos_clean_workflow,
+            'frc': run_frc_clean_workflow,
+            'cell': run_cell_clean_workflow,
+            'ener': run_ener_clean_workflow,
+            'out': run_out_clean_workflow,
+            'md': run_md_clean_workflow,
+        }
+        handler = handlers.get(sub_command)
+        if handler is None:
+            print(f"[错误] 未知 restart 子命令: {sub_command}")
+            return 1
+        handler()
+        return 0
+    finally:
+        os.chdir(previous_cwd)
+
+
 def run_md_clean_workflow():
     """
     🤖 全自动五合一管家一体化排查总指挥大闸
