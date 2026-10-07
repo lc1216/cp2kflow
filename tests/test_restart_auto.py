@@ -4,6 +4,7 @@
 不碰主日志、显式覆盖句柄（pos/out/continue/md）与位置参数分发规则。
 """
 
+import io
 import os
 import unittest
 from unittest import mock
@@ -34,6 +35,22 @@ def xyz_frame(step):
 def write_pos_overlap(name="aimd-pos-1.xyz"):
     """含续跑重叠帧（i = 2 出现两次）的位置轨迹。"""
     return write(name, xyz_frame(1) + xyz_frame(2) + xyz_frame(2))
+
+
+def write_with_bom(name, content):
+    """按 Windows 编辑器 / PowerShell 5.1 `Set-Content -Encoding utf8` 的写法落盘。
+
+    首行因此带 UTF-8 BOM（`\\ufeff`）——正是"首行原子数读不出来"的触发条件。
+    """
+    path = os.path.abspath(name)
+    with io.open(path, "w", encoding="utf-8-sig", newline="") as fh:
+        fh.write(content)
+    return path
+
+
+def write_pos_overlap_with_bom(name="aimd-pos-1.xyz"):
+    """同 write_pos_overlap，但整份轨迹带 UTF-8 BOM。"""
+    return write_with_bom(name, xyz_frame(1) + xyz_frame(2) + xyz_frame(2))
 
 
 def write_cell_overlap(name="aimd-1.cell"):
@@ -174,6 +191,43 @@ class AutoModeTests(unittest.TestCase):
 
             self.assertEqual((first_code, second_code), (0, 0))
             self.assertEqual(after_first, after_second, "第二次跑不得新增/损坏任何产物")
+
+    def test_bom_encoded_pos_overlap_is_still_detected_and_cleaned(self):
+        """回归：轨迹带 UTF-8 BOM 时首行原子数读不出来（Fix 3 前：静默漏检/错位）。
+
+        旧行为实测：`_internal_xyz_has_duplicates` 会因首行 `\\ufeff` 解析失败而错位滑动，
+        清理流还会把第一帧当成"多余块"丢掉 —— 报着"已清洗"却只导出 1 帧，
+        或者在别的重叠形态下直接报"无重叠"跳过清洗。现在按 utf-8-sig 读，行为与无 BOM 一致。
+        """
+        with workdir("auto-pos-bom"):
+            write_pos_overlap_with_bom()
+
+            code, output = run_silently(restart.run_auto_workflow)
+
+            self.assertEqual(code, 0)
+            self.assertIn("  [自动识别] pos 重叠: 有 | frc: 无 | cell: 无 | ener: 无 | "
+                          "主日志+备份可缝合: 无 | 断点: 0 个", output)
+            self.assertIn("[自动动作 1/1] 位置轨迹重叠清洗 (pos)", output)
+            self.assertTrue(os.path.exists("aimd-pos-1-restart.xyz"),
+                            "带 BOM 的重叠轨迹也必须被清洗（Fix 3 前这里会静默跳过）")
+            self.assertEqual(count_xyz_frames("aimd-pos-1-restart.xyz"), 2)   # 3 帧 -> 去重剩 2
+            self.assertEqual(count_xyz_frames("aimd-pos-1.xyz"), 3, "原轨迹必须保持原样")
+
+    def test_bom_encoded_overlap_on_the_first_step_is_not_reported_as_clean(self):
+        """最隐蔽的漏检形态：重叠正好发生在首帧（i = 1 出现两次）。
+
+        Fix 3 前首行 BOM 让第一帧整个解析不出来，探测器只看得到一帧 → 报"无重叠"、
+        不写任何产物（这正是"静默漏检"）。BOM 容错后必须照常探测并清洗。
+        """
+        with workdir("auto-pos-bom-first-step"):
+            write_with_bom("aimd-pos-1.xyz", xyz_frame(1) + xyz_frame(1))
+
+            code, output = run_silently(restart.run_auto_workflow)
+
+            self.assertEqual(code, 0)
+            self.assertIn("pos 重叠: 有", output)
+            self.assertTrue(os.path.exists("aimd-pos-1-restart.xyz"))
+            self.assertEqual(count_xyz_frames("aimd-pos-1-restart.xyz"), 1)
 
     def test_all_five_cleanings_can_fire_in_one_pass(self):
         with workdir("auto-five"):

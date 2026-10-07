@@ -287,7 +287,9 @@
   - ⚠️ **行为变更**：裸 `restart` 现在先清洗再接力，不再等同于 `restart continue`；只想接力请用 `restart continue`。
   - 目录不存在报错退出 1；`restart continue` 在目录里没有 `*.restart` 时同样退出 1（明确请求失败要报错）。
   - 纯数字作业日志（如 `222.out`）与 `slurm-*.out` 被识别为"非主日志"，不会被归档或当缝合对象。
-  - **轨迹文件带 UTF-8 BOM 会导致重叠探测/分块解析失败**（首行原子数读不出来）：先用 `python -c` 或编辑器去掉 BOM 再跑。
+  - **轨迹文件带 UTF-8 BOM 已自动兼容**：重叠探测与分块解析按 `utf-8-sig` 读取（Windows 编辑器、
+    PowerShell 5.1 `Set-Content -Encoding utf8` 写出的 BOM 会被自动忽略，等同无 BOM），
+    因此带 BOM 的 `*pos*.xyz` / `*.cell` / `*.ener` / `*.out` 不会再被静默判为"无重叠"。
   - 多个 PROJECT 的断点会让你选（避免误接力别人的计算）；同时会提示 `*RESTART.wfn`（需要 `&EXT_RESTART`）与已含 `&EXT_RESTART` 的输入文件。
   - 除接力外全程非破坏且幂等：连跑两次不会重复或损坏产物。
 - **相关测试**：`tests/test_restart.py`、`tests/test_restart_auto.py`、`tests/test_restart_projects.py`、`tests/test_phase6_features.py`、`tests/test_dependencies.py`。

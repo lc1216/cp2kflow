@@ -10,6 +10,13 @@ from core import slurmgen
 from core.fsutil import backup_file, select_file
 
 
+#: 轨迹 / 日志 / 脚本一律按 `utf-8-sig` 读（BOM 容错）。
+#: Windows 编辑器与 PowerShell 5.1 的 `Set-Content -Encoding utf8` 都会写出 UTF-8 BOM，
+#: 用纯 `utf-8` 读会让**首行**多出一个不可见字符：XYZ 第一行的原子数、cell/ener 第一行的
+#: Step 号、日志第一行的锚点全都解析失败 —— 于是探测器报"无重叠"并静默跳过清洗，
+#: 或者分块错位把第一帧当真丢掉。`utf-8-sig` 对没有 BOM 的文件与 `utf-8` 完全等价。
+
+
 # =========================================================================
 # 🧰 公共工具：主日志识别
 # =========================================================================
@@ -63,7 +70,7 @@ def describe_auxiliary_restarts():
     ext_restart = []
     for path in glob.glob("*.inp"):
         try:
-            with open(path, 'r', encoding='utf-8', errors='ignore') as fh:
+            with open(path, 'r', encoding='utf-8-sig', errors='ignore') as fh:
                 if "&EXT_RESTART" in fh.read().upper():
                     ext_restart.append(path)
         except OSError:
@@ -125,7 +132,7 @@ def run_restart_workflow(profile="cpu"):
         lines = slurmgen.render(slurmgen.get_profile(profile), input_file="cp2k.inp",
                                 output_file="cp2k.out", job_name="cp2k").splitlines(keepends=True)
     else:
-        with open(slurm_script_src, 'r', encoding='utf-8', errors='ignore') as f:
+        with open(slurm_script_src, 'r', encoding='utf-8-sig', errors='ignore') as f:
             lines = f.readlines()
         
     current_out = None
@@ -207,7 +214,7 @@ def _execute_core_xyz_clean_stream(xyz_files, label_text):
         new_xyz_file = f"{base}-restart{ext}"
         print(f" -> 正在解析原始{label_text}轨迹文件: {xyz_file} ...")
         
-        with open(xyz_file, 'r', encoding='utf-8', errors='ignore') as f:
+        with open(xyz_file, 'r', encoding='utf-8-sig', errors='ignore') as f:
             lines = f.readlines()
             
         blocks = []
@@ -285,7 +292,7 @@ def run_cell_clean_workflow():
         new_cell_file = f"{base}-restart{ext}"
         print(f" -> 正在解析原始晶胞轨迹文件: {cell_file} ...")
         
-        with open(cell_file, 'r', encoding='utf-8', errors='ignore') as f:
+        with open(cell_file, 'r', encoding='utf-8-sig', errors='ignore') as f:
             lines = f.readlines()
             
         header_lines = []
@@ -343,7 +350,7 @@ def run_ener_clean_workflow():
         new_ener_file = f"{base}-restart{ext}"
         print(f" -> 正在解析原始能量轨迹文件: {ener_file} ...")
         
-        with open(ener_file, 'r', encoding='utf-8', errors='ignore') as f:
+        with open(ener_file, 'r', encoding='utf-8-sig', errors='ignore') as f:
             lines = f.readlines()
             
         header_lines = []
@@ -416,9 +423,9 @@ def run_out_clean_workflow():
         
         print(f" -> 正在建立时空缝合对账: {out_file} <══> {bak_file}")
         
-        with open(out_file, 'r', encoding='utf-8', errors='ignore') as f:
+        with open(out_file, 'r', encoding='utf-8-sig', errors='ignore') as f:
             out_lines = f.readlines()
-        with open(bak_file, 'r', encoding='utf-8', errors='ignore') as f:
+        with open(bak_file, 'r', encoding='utf-8-sig', errors='ignore') as f:
             bak_lines = f.readlines()
             
         first_step = None
@@ -468,7 +475,7 @@ def run_out_clean_workflow():
 
 def _internal_xyz_has_duplicates(xyz_file):
     if not os.path.exists(xyz_file): return False
-    with open(xyz_file, 'r', encoding='utf-8', errors='ignore') as f:
+    with open(xyz_file, 'r', encoding='utf-8-sig', errors='ignore') as f:
         lines = f.readlines()
     idx = 0
     total_lines = len(lines)
@@ -495,7 +502,7 @@ def _internal_xyz_has_duplicates(xyz_file):
 def _internal_cell_has_duplicates(cell_file):
     if not os.path.exists(cell_file): return False
     seen_steps = set()
-    with open(cell_file, 'r', encoding='utf-8', errors='ignore') as f:
+    with open(cell_file, 'r', encoding='utf-8-sig', errors='ignore') as f:
         for line in f:
             tokens = line.strip().split()
             if not tokens: continue
@@ -512,7 +519,7 @@ def _internal_ener_has_duplicates(ener_file):
     """静默探查探测器：解析判断能量热力学流中第一列 Step Nr. 是否存在回溯重叠"""
     if not os.path.exists(ener_file): return False
     seen_steps = set()
-    with open(ener_file, 'r', encoding='utf-8', errors='ignore') as f:
+    with open(ener_file, 'r', encoding='utf-8-sig', errors='ignore') as f:
         for line in f:
             tokens = line.strip().split()
             if not tokens: continue
@@ -528,13 +535,13 @@ def _internal_ener_has_duplicates(ener_file):
 def _internal_out_can_stitch(out_file):
     bak_file = f"{out_file}.bak"
     if not os.path.exists(out_file) or not os.path.exists(bak_file): return False
-    with open(out_file, 'r', encoding='utf-8', errors='ignore') as f:
+    with open(out_file, 'r', encoding='utf-8-sig', errors='ignore') as f:
         for line in f:
             if "MD| Step number" in line:
                 match = re.search(r'MD\|\s*Step\s*number\s+(\d+)', line)
                 if match:
                     first_step = int(match.group(1))
-                    with open(bak_file, 'r', encoding='utf-8', errors='ignore') as bf:
+                    with open(bak_file, 'r', encoding='utf-8-sig', errors='ignore') as bf:
                         for bline in bf:
                             if "MD| Step number" in bline:
                                 bmatch = re.search(r'MD\|\s*Step\s*number\s+(\d+)', bline)
