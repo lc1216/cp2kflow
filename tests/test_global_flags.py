@@ -5,10 +5,13 @@
   1. 分发层把三个值按原样透传给工作流；
   2. 工作流内部真的把它们落到产物（inp）上，而不是被继承值覆盖。
 
-最后一条 characterization 断言专门守住最像"开关没用"的失败模式：
-`--mult 5` 却不许静默产出 MULTIPLICITY 1。
+最终三条断言守住"开关到底有没有用"：
+  - 显式 --mult 与电子数奇偶**冲突** → 必须报错，绝不静默改成别的值；
+  - 显式 --mult 与奇偶**相容** → 原样落进产物，并打印一行锁定提示；
+  - **派生**路径（ΣMAG + 1，没有 --mult）→ 保留 ±1 奇偶微调（那是估计容差）。
 """
 
+import os
 import unittest
 from unittest import mock
 
@@ -92,32 +95,50 @@ class CellHonoursOverridesTests(unittest.TestCase):
     def tearDown(self):
         self._data.__exit__(None, None, None)
 
-    def _run(self, argv, answers=None):
+    def _run_captured(self, argv, answers=None):
+        """跑一次 cell 工作流，返回 (退出码, stdout, 产物文本)。"""
         with workdir("flags-cell"):
             write("cell_opt.inp", MULTIWFN_CP2K_TEMPLATE)
             write_poscar("POSCAR", cell=5.0)
             with fake_multiwfn(_writer), patched_inputs(answers or CELL_ANSWERS):
-                run_silently(cp2kflow.main, argv)
+                code, output = run_silently(cp2kflow.main, argv)
 
-            return read("cell_opt.inp")
+            text = read("cell_opt.inp") if os.path.exists("cell_opt.inp") else ""
+            return code, output, text
 
-    def test_spin_charge_mult_land_in_the_generated_input(self):
-        text = self._run(["cell", "--spin", "--charge", "2", "--mult", "5"])
+    def _run(self, argv, answers=None):
+        return self._run_captured(argv, answers)[2]
 
-        self.assertRegex(text, r"CHARGE\s+2\b")           # 覆盖生效
-        self.assertRegex(text, r"UKS\s+\.TRUE\.")         # 覆盖生效
-        # 现状（characterization，实测）：模板 Fe q16 + Cl q7 = 23 价电子，charge +2 → 21 个
-        # 电子（奇数）只能配偶数多重度，于是 --mult 5 被"奇偶一致性"规则**静默**改成 6。
-        # 既无提示也不报错，用户会以为开关没用。期望行为见下面的 skip 用例。
+    def test_conflicting_explicit_mult_errors_and_is_never_silently_changed(self):
+        # 模板 Fe q16 + Cl q7 = 23 价电子，charge +2 → 21 个电子（奇数），只能配偶数
+        # 多重度，故 --mult 5 无法满足。旧行为（characterization）把它静默改成 6；
+        # 现在必须报错，并且**不许**留下任何被篡改的多重度。
+        code, output, text = self._run_captured(["cell", "--spin", "--charge", "2", "--mult", "5"])
+
+        self.assertEqual(code, 1, "显式 --mult 与电子数奇偶冲突必须失败，而不是静默改数")
+        self.assertIn("21 个电子", output)          # 电子数
+        self.assertIn("奇数", output)               # 电子数奇偶
+        self.assertIn("6/4/2", output)              # 合法邻近值
+        self.assertNotRegex(text, r"MULTIPLICITY\s+6\b",
+                            "请求值 5 被静默改成 6 —— 这个开关就被悄悄吞掉了")
+        self.assertNotRegex(text, r"MULTIPLICITY\s+5\b")
+
+    def test_compatible_explicit_mult_is_locked_and_visible(self):
+        code, output, text = self._run_captured(["cell", "--spin", "--charge", "2", "--mult", "6"])
+
+        self.assertEqual(code, 0)
+        self.assertRegex(text, r"MULTIPLICITY\s+6\b")     # 原样落进产物
+        self.assertIn("[自旋锁定] MULTIPLICITY 由命令行锁定为 6", output)
+
+    def test_derived_multiplicity_still_autofixes_parity(self):
+        """派生路径（ΣMAG + 1，无 --mult）保留 ±1 奇偶微调：那是估计容差，不是用户请求。"""
+        code, output, text = self._run_captured(["cell", "--spin"])
+
+        self.assertEqual(code, 0)
+        # Fe 默认 MAG=4 → Σ未成对 4 → MULT=5，再按 23 价电子奇偶自动 +1 成 6
         self.assertRegex(text, r"MULTIPLICITY\s+6\b")
-
-    @unittest.skip("已知缺口：显式 --mult 与电子数奇偶冲突时被静默调整（实测 5→6），"
-                   "既无提示也不报错。应改为打印「请求值 vs 采用值 + 原因」，"
-                   "或直接报 ChargeSpinError 交回用户决定。")
-    def test_explicit_mult_is_never_silently_changed(self):
-        text = self._run(["cell", "--spin", "--charge", "2", "--mult", "5"])
-
-        self.assertRegex(text, r"MULTIPLICITY\s+5\b")
+        self.assertIn("奇偶冲突", output)
+        self.assertNotIn("[自旋锁定]", output)      # 没点名 --mult 就不该有锁定提示
 
     def test_no_spin_forces_rks(self):
         text = self._run(["cell", "--no-spin"])
@@ -137,7 +158,7 @@ class CellHonoursOverridesTests(unittest.TestCase):
             with fake_multiwfn(_writer), patched_inputs(CELL_ANSWERS):
                 _, output = run_silently(cp2kflow.main,
                                          ["cell", "--no-spin", "--mult", "5"])
-            text = read("cell_opt.inp") if __import__("os").path.exists("cell_opt.inp") else ""
+            text = read("cell_opt.inp") if os.path.exists("cell_opt.inp") else ""
 
         raised = "错误" in output or "ChargeSpinError" in output or "自旋" in output
         honoured = "MULTIPLICITY 5" in text and "UKS .TRUE." in text

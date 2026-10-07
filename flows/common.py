@@ -350,8 +350,10 @@ def compute_charge_multiplicity(atoms, kinds, *, parent_charge=0, parent_mult=1,
          绝不再"偷偷加电荷"或写一个被 RKS 忽略的 MULTIPLICITY。
       3. UKS 开启：多重度优先由 Σ(&KIND MAGNETIZATION) + 1 得到（支持删原子后自动
          重算），无任何 MAGNETIZATION 时才沿用母版多重度；
-         若与 N 奇偶冲突则 ±1 微调（沿用 +1）。
+         若与 N 奇偶冲突则 ±1 微调（沿用 +1）——派生值是**估计**，微调属于容差。
       4. 命令行 --charge / --mult / --spin 优先级最高。
+      5. 显式 --mult 与 N 的奇偶冲突时**报错**而不是静默改数：用户点名的值无法满足
+         就必须大声失败，否则这个开关看起来是坏的（与"RKS+奇数电子报错"同一先例）。
     """
     symbols = _symbols_of(atoms)
     counts: Dict[str, int] = {}
@@ -421,10 +423,26 @@ def compute_charge_multiplicity(atoms, kinds, *, parent_charge=0, parent_mult=1,
         notes.append("元素 " + ",".join(missing) + " 缺少价电子数 q（BASIS_SET/POTENTIAL 无 -qN 后缀），"
                      "已跳过奇偶校验；必要时请用 --mult/--charge 手工锁定。")
     elif (n_electrons + multiplicity) % 2 != 1:
+        # 显式 --mult 是**用户请求**：无法满足时必须报错，绝不能静默改数
+        # （静默把 5 写成 6 会让 --mult 看起来是坏的）。派生路径（ΣMAG + 1）只是
+        # 估计，同一奇偶规则下的 ±1 微调属于容差，继续自动修正。
+        if mult_override is not None:
+            parity = "奇数" if n_electrons % 2 else "偶数"
+            need = "偶数" if n_electrons % 2 else "奇数"
+            legal = [m for m in range(multiplicity + 1, 1, -1)
+                     if (n_electrons + m) % 2 == 1][:3]
+            raise ChargeSpinError(
+                f"请求 MULTIPLICITY {multiplicity}，但 [{label}] CHARGE {charge} → "
+                f"{n_electrons} 个电子（{parity}），多重度必须为{need}；"
+                f"请改用 {'/'.join(str(m) for m in legal)} 或调整 --charge。"
+            )
         old = multiplicity
         multiplicity += 1
         notes.append(f"电子数 {n_electrons} 与多重度 {old} 奇偶冲突（CP2K 会 Abort），"
                      f"已自动 +1 调整为 {multiplicity}。")
+
+    if mult_override is not None and multiplicity == int(mult_override):
+        print(f"  [自旋锁定] MULTIPLICITY 由命令行锁定为 {multiplicity}")
 
     return ChargeSpinDecision(
         charge=charge,

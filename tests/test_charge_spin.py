@@ -150,8 +150,23 @@ class MultiplicityRuleTests(unittest.TestCase):
         self.assertEqual(d.multiplicity, 17)
         self.assertIn("继承母版", d.source)
 
-    def test_explicit_mult_is_respected_but_parity_checked(self):
-        d = _decide(FULL, mult_override=16)
+    def test_explicit_mult_conflicting_with_parity_is_refused(self):
+        """语义变更（Fix 1）：显式 --mult 与电子数奇偶冲突时报错，不再静默 +1。
+
+        改前断言：`d = _decide(FULL, mult_override=16)` → `d.multiplicity == 17`
+        （旧行为把用户点名的 16 静默改成 17）。改后：抛 ChargeSpinError。
+        """
+        with self.assertRaises(ChargeSpinError) as ctx:
+            _decide(FULL, mult_override=16)
+
+        message = str(ctx.exception)
+        self.assertIn("MULTIPLICITY 16", message)      # 请求值
+        self.assertIn("144 个电子", message)           # 电子数
+        self.assertIn("偶数", message)                 # 电子数奇偶
+        self.assertIn("17/15/13", message)             # 合法邻近值
+
+    def test_explicit_mult_with_matching_parity_is_honoured(self):
+        d = _decide(FULL, mult_override=17)
 
         self.assertEqual(d.multiplicity, 17)
         self.assertIn("--mult", d.source)
