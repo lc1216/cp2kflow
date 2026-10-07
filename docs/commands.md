@@ -13,7 +13,7 @@
 | `cell` | 结构优化工作目录（需有 `POSCAR`；会读 `cell_opt.inp` 或 `geo_opt.inp` 作母版，没有则由 Multiwfn 生成） |
 | `geo` | 同上；母版优先 `cell_opt.inp` |
 | `dos` | 已优化完成的超胞目录（需 `CONTCAR`/`POSCAR.relaxed`/`POSCAR` 之一 + 母版 inp）；产物落在子目录 `dos/` |
-| `neb` | 任意目录（`POSCAR` 所在处）；端点与能带产物落在 `neb/`（`neb/is`、`neb/fs`、`neb/path`） |
+| `neb` | 任意目录（`POSCAR` 所在处）；端点与能带产物落在 `neb/`（`neb/IS`、`neb/FS`、`neb/path`） |
 | `neb3` | 能带工作目录（需 `neb.inp` 与 `*-pos-Replica_nr_*.xyz`）；产物落在 `path_step_<帧>` |
 | `aimd_single` | 已完成结构优化的工作目录（需 `geo_opt.inp`，并会找 `geo_opt-1.restart`）；产物落在目标文件夹（默认 `md/`） |
 | `aimd_grad` | 同上；产物落在目标文件夹（默认 `gradient_md/`）的多个子目录 |
@@ -144,7 +144,7 @@
 
 - **一句话作用**：一体化全自动流水线：IS/FS 端点建模 → 自动递交优化 → 进程守护监控（每 30 秒轮询）→
   收敛后自动 IDPP 插值并组装、提交 NEB。
-- **执行目录**：任意目录（`POSCAR` 所在处）；端点与能带产物落在 `neb/`（`neb/is`、`neb/fs`、`neb/path`）。
+- **执行目录**：任意目录（`POSCAR` 所在处）；端点与能带产物落在 `neb/`（`neb/IS`、`neb/FS`、`neb/path`）。
 - **前置条件**
   - 当前目录必须有母版 `geo_opt.inp` 与前置结构 `CONTCAR`（源码里逐一校验，缺任一即报错退出 1）。
   - `cp2k_slurm.sh` 可选：有就改写（保留自定义），没有就用内置 profile 现场生成。
@@ -164,7 +164,7 @@
     `NSTEPS_IT`（默认 3）→ `K_SPRING`（默认 0.05）→ 插值算法 `[1]` IDPP / `[2]` Linear →
     优化算法 `[1]` MD 阻尼退火 / `[2]` DIIS（DIIS 再问最大步数 300）→ 是否 CI-NEB → 收敛力阈值（eV/Å，默认 0.05）→ Slurm 墙钟。
 - **产物**
-  - 端点目录 `neb/IS/`、`neb/FS/`（表里记作 `neb/is`、`neb/fs`，实际目录名为大写）：`geo_opt.inp`、`endpoint.job.json`、`cp2k_slurm.sh`。
+  - 端点目录 `neb/IS/`、`neb/FS/`（目录名为大写）：`geo_opt.inp`、`endpoint.job.json`、`cp2k_slurm.sh`。
   - 路径目录 `neb/path/`：`POSCAR`、`neb.inp`、`xyz/reactant.xyz`、`xyz/replica_XX.xyz`、`xyz/product.xyz`、`xyz/POSCAR_overlay`、`cp2k_slurm.sh`。
   - 已存在的目录只增不删；`neb/path/neb.inp` 为新建/重写。
 - **常见坑**
