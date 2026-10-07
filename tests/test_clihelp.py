@@ -83,6 +83,19 @@ class HelpMenuBudgetTests(unittest.TestCase):
     def test_menu_keeps_banner_entry_line(self):
         self.assertIn("python cp2kflow.py <提示词/命令>", _menu_text())
 
+    def test_debug_env_var_is_mentioned_exactly_once(self):
+        """CP2KFLOW_DEBUG 只许出现在环境变量小节。
+
+        历史坑：物理量/提交开关小节末尾曾另有一条独立提示行重复讲
+        `CP2KFLOW_DEBUG=1 打印完整异常堆栈`（同时重复提 POSCAR.relaxed），
+        信息已并入环境变量小节。这条断言守住"重复行不许回来"。
+        """
+        text = _menu_text()
+
+        self.assertIn("环境变量", text)
+        self.assertEqual(text.count("CP2KFLOW_DEBUG"), 1,
+                         "帮助菜单里 CP2KFLOW_DEBUG 出现了多次：被删掉的旧提示行又回来了")
+
 
 class CommandsReferenceTests(unittest.TestCase):
     """docs/commands.md 是短菜单的完整版：新命令不能只登记进注册表而不写文档。"""
