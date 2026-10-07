@@ -61,7 +61,7 @@ def _menu_text():
 
 
 #: 帮助菜单现在是"执行向导"（命令 × 在哪个目录执行 × 一行作用），长描述都在 docs/commands.md。
-#: 实测行数约 62 行（改动前 87 行），离上限还有余量，所以这里按 < 80 断言。
+#: 实测行数约 54 行（提交控制收敛后从 62 行继续下降），离上限还有余量，所以这里按 < 80 断言。
 MENU_LINE_BUDGET = 80
 
 
@@ -75,6 +75,39 @@ class HelpMenuBudgetTests(unittest.TestCase):
             line_count, MENU_LINE_BUDGET,
             f"帮助菜单 {line_count} 行，超过 {MENU_LINE_BUDGET} 行预算："
             "长描述应压缩并搬进 docs/commands.md")
+
+    def test_menu_shows_only_the_submit_control_switch(self):
+        """提交控制只留 --no-submit；旧的逐命令"开关动物园"不许回到菜单里。
+
+        菜单只负责说"默认提交，不想提交加 --no-submit"，其余开关（--profile /
+        --max-parallel / ...）只在一行里点名，完整说明在 docs/commands.md。
+        """
+        text = _menu_text()
+
+        self.assertIn("提交控制", text)
+        self.assertIn("--no-submit", text)
+        # 旧清单的标题与逐条说明行必须消失
+        self.assertNotIn("全局物理量覆盖开关", text)
+        for gone in ("只生成输入文件与提交脚本，回显 sbatch 命令，不真正提交",
+                     "批量提交与每波并行上限",
+                     "强制开/关 UKS 自旋极化（省略即交互询问，优先继承母版）",
+                     "neb 爬坡像 CI-NEB（默认先做 5 步 IT-NEB）"):
+            self.assertNotIn(gone, text, f"帮助菜单不该再逐条解释开关：{gone!r}")
+        # 两个兼容别名不许被广告
+        self.assertNotIn("--dry-run", text)
+        self.assertNotIn("--submit", text)
+        # 被点名的开关只许出现在那一行指针里（出现两次说明旧说明行又回来了）
+        for name in ("--profile", "--max-parallel", "--ci-neb", "--npt-virial",
+                     "--scf-fallback", "--level", "--attempts", "--state"):
+            self.assertEqual(text.count(name), 1,
+                             f"{name} 在帮助菜单里出现了 {text.count(name)} 次："
+                             "旧的逐命令开关清单又回来了，细节应只在 docs/commands.md")
+
+    def test_menu_mentions_no_submit_and_entry_shape(self):
+        text = _menu_text()
+
+        self.assertIn("--no-submit", text)
+        self.assertIn("python cp2kflow.py <命令> [目录] [--no-submit]", text)
 
     def test_menu_points_to_commands_reference(self):
         self.assertIn("docs/commands.md", _menu_text(),

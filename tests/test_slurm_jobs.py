@@ -90,7 +90,7 @@ class SubmitTests(unittest.TestCase):
 
         self.assertIsNone(job_id)
         self.assertIn("无法执行 sbatch", buf.getvalue())
-        self.assertIn("--dry-run", buf.getvalue())
+        self.assertIn("--no-submit", buf.getvalue())
 
     def test_failed_submission_shows_stderr(self):
         fake_run, _ = make_runner(sbatch_rc=1)

@@ -7,9 +7,9 @@ from unittest import mock
 from helpers import captured, read, run_silently, workdir, write
 
 import cp2kflow
-import ui
 from core import cp2kinp
 from core import scf_guard
+from core import slurm
 
 INPUT = """&GLOBAL
   PROJECT cp2k
@@ -188,22 +188,26 @@ class CliTests(unittest.TestCase):
         write("cp2k.out", LOG_FAILED)
         write("cp2k_slurm.sh", "#!/bin/bash\nINPUT_FILE=\"cp2k.inp\"\nOUTPUT_FILE=\"cp2k.out\"\n")
 
-    def test_dry_run_reports_without_touching_input(self):
+    def test_no_submit_upgrades_but_never_submits(self):
+        """`--no-submit`（等价旧 --dry-run）：照样升级 &SCF 并留档，但不提交。"""
         with workdir("scf-cli-dry"):
             self._fixture()
-            _, output = run_silently(cp2kflow.main, ["scf", ".", "--dry-run"])
+            with mock.patch.object(slurm, "submit") as submit:
+                _, output = run_silently(cp2kflow.main, ["scf", ".", "--no-submit"])
 
+            submit.assert_not_called()
             self.assertIn("SCF run NOT converged", output)
             self.assertIn("升级到级别 1", output)
-            self.assertEqual(read("cp2k.inp"), INPUT)          # 未改动
+            self.assertIn("sbatch", output)                    # 回显手动提交命令
+            self.assertNotEqual(read("cp2k.inp"), INPUT)       # 流程照跑：输入已升级
 
     def test_escalates_and_prints_resubmit_command(self):
         with workdir("scf-cli-apply"):
             self._fixture()
-            # 固定为"非交互"，否则在真有 tty 的环境（unittest runner）会去提问
-            with mock.patch.object(ui, "interactive", return_value=False):
-                _, output = run_silently(cp2kflow.main, ["scf", "."])
+            with mock.patch.object(slurm, "submit") as submit:
+                _, output = run_silently(cp2kflow.main, ["scf", ".", "--no-submit"])
 
+            submit.assert_not_called()          # --no-submit：只升级不提交
             self.assertIn("已升级", output)
             self.assertIn("sbatch", output)
             self.assertNotEqual(read("cp2k.inp"), INPUT)
@@ -215,7 +219,8 @@ class CliTests(unittest.TestCase):
     def test_explicit_level_is_honoured(self):
         with workdir("scf-cli-level"):
             self._fixture()
-            with mock.patch.object(ui, "interactive", return_value=False):
+            # 默认会真的提交，这里把 sbatch 桩掉（本用例只关心升级级别）
+            with mock.patch.object(slurm, "submit", return_value="1"):
                 run_silently(cp2kflow.main, ["scf", ".", "--level", "3"])
             scf = cp2kinp.parse(read("cp2k.inp")).find_deep("SCF")
 

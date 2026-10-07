@@ -4,13 +4,18 @@ import contextlib
 import unittest
 from unittest import mock
 
-from helpers import captured
+from helpers import captured, workdir, write
 
+from core import recovery
+from core import scf_guard
+from core import spec as core_spec
 from flows import aimd
 from flows import conv
 import cp2kflow
 from flows.neb import neb
 from flows import opt
+
+import ui
 
 
 class CliDispatchTests(unittest.TestCase):
@@ -149,6 +154,124 @@ class CliDispatchTests(unittest.TestCase):
 
         self.assertEqual(code, 130)
         self.assertIn("中断", buf.getvalue())
+
+
+class SubmissionControlTests(unittest.TestCase):
+    """提交控制收敛为一个开关：默认提交；`--no-submit` 只生成不提交。
+
+    `--dry-run` 是 `--no-submit` 的等价别名，`--submit` 是无副作用的兼容别名。
+    这里断言的是**分发层交给工作流的决策**（dry_run/submit），不看工作流内部实现。
+    """
+
+    _TARGETS = {
+        "neb": ("flows.neb.neb", "run_neb_workflow"),
+        "aimd_single": ("flows.aimd", "run_aimd_single_workflow"),
+        "aimd_grad": ("flows.aimd", "run_aimd_grad_workflow"),
+    }
+
+    def _capture(self, command, argv):
+        module_name, func_name = self._TARGETS[command]
+        module = __import__(module_name, fromlist=[func_name])
+        seen = {}
+        with mock.patch.object(module, func_name, lambda *a, **kw: seen.update(kw)):
+            cp2kflow.main(argv)
+        return seen
+
+    def test_default_invokes_workflow_with_dry_run_false(self):
+        for command in self._TARGETS:
+            with self.subTest(command=command):
+                seen = self._capture(command, [command])
+
+                self.assertIs(seen["dry_run"], False, "默认必须真的提交（dry_run=False）")
+
+    def test_no_submit_invokes_workflow_with_dry_run_true(self):
+        for command in self._TARGETS:
+            with self.subTest(command=command):
+                seen = self._capture(command, [command, "--no-submit"])
+
+                self.assertIs(seen["dry_run"], True, "--no-submit 必须只生成不提交")
+                if command == "aimd_grad":
+                    self.assertIs(seen["submit"], False, "aimd_grad 批量提交必须被 --no-submit 压住")
+
+    def test_dry_run_is_an_identical_alias_of_no_submit(self):
+        for command in self._TARGETS:
+            with self.subTest(command=command):
+                self.assertEqual(self._capture(command, [command, "--dry-run"]),
+                                 self._capture(command, [command, "--no-submit"]))
+
+    def test_submit_is_accepted_and_changes_nothing(self):
+        for command in self._TARGETS:
+            with self.subTest(command=command):
+                self.assertEqual(self._capture(command, [command, "--submit"]),
+                                 self._capture(command, [command]),
+                                 "--submit 是兼容别名，不得改变任何行为")
+
+    def test_no_submit_wins_over_submit(self):
+        seen = self._capture("aimd_grad", ["aimd_grad", "--submit", "--no-submit"])
+
+        self.assertIs(seen["dry_run"], True)
+        self.assertIs(seen["submit"], False)
+
+    def test_spec_forwards_no_submit_into_spec_runner(self):
+        seen = {}
+        with mock.patch.object(core_spec, "run_spec_file",
+                               lambda path, **kw: seen.update(kw, path=path)):
+            cp2kflow.main(["spec", "job.json"])
+            cp2kflow.main(["spec", "job.json", "--no-submit"])
+
+        self.assertEqual(seen["path"], "job.json")
+        self.assertIs(seen["dry_run"], True, "spec 也要能只生成不提交")
+
+    def test_spec_does_not_force_dry_run_by_default(self):
+        seen = {}
+        with mock.patch.object(core_spec, "run_spec_file",
+                               lambda path, **kw: seen.update(kw)):
+            cp2kflow.main(["spec", "job.json"])
+
+        self.assertIsNone(seen["dry_run"], "默认不得给 spec 注入 dry_run")
+
+    @contextlib.contextmanager
+    def _scf_cli(self):
+        """装好 scf 分支的桩，yield (submit_task 桩, apply_level 桩)。"""
+        write("cp2k.inp", "&GLOBAL\n  RUN_TYPE ENERGY\n&END GLOBAL\n")
+        plan = {"reason": "SCF 未收敛", "evidence": "", "action": "escalate",
+                "action_text": "升级", "next_level": 1}
+        applied = {"level": 1, "label": "OT+DIIS", "eps_scf": "1.0E-5", "backup": None}
+        with mock.patch.object(scf_guard, "find_log", return_value="cp2k.out"), \
+             mock.patch.object(scf_guard, "find_input", return_value="cp2k.inp"), \
+             mock.patch.object(scf_guard, "read_log", return_value="SCF run NOT converged"), \
+             mock.patch.object(scf_guard, "detect_current_level", return_value=0), \
+             mock.patch.object(scf_guard, "plan_recovery", return_value=plan), \
+             mock.patch.object(scf_guard, "apply_level", return_value=applied) as apply_level, \
+             mock.patch.object(ui, "submit_task") as submit_task:
+            yield submit_task, apply_level
+
+    def test_scf_default_submits_after_upgrade(self):
+        with workdir("cli-scf-submit"), self._scf_cli() as (submit_task, apply_level):
+            cp2kflow.main(["scf", "."])
+
+            apply_level.assert_called_once()
+            submit_task.assert_called_once_with(".", dry_run=False)
+
+    def test_scf_no_submit_upgrades_but_asks_for_no_submission(self):
+        with workdir("cli-scf-nosubmit"), self._scf_cli() as (submit_task, apply_level):
+            cp2kflow.main(["scf", ".", "--no-submit"])
+
+            apply_level.assert_called_once()                 # 流程照跑：输入照样升级
+            submit_task.assert_called_once_with(".", dry_run=True)
+
+    def test_recover_default_submits_and_no_submit_does_not(self):
+        outcome = {"category": "none", "reason": "无需恢复", "message": "无失败",
+                   "action": "none", "job_id": None}
+        for argv, expected in ((["recover", ".", "--state", "NODE_FAIL"], True),
+                               (["recover", ".", "--state", "NODE_FAIL", "--no-submit"], False)):
+            with self.subTest(argv=argv), workdir("cli-recover-submit"):
+                with mock.patch.object(recovery, "recover_directory",
+                                       return_value=dict(outcome)) as recover_directory:
+                    code = cp2kflow.main(argv)
+
+                self.assertEqual(code, 0)
+                self.assertIs(recover_directory.call_args.kwargs["submit"], expected)
 
 
 if __name__ == "__main__":

@@ -118,7 +118,7 @@ python tests/_demo_fix_evidence.py
 SCF 是否收敛取决于集群上真实跑出的结果，生成器无法预判，因此做成**事后闭环**：
 
 ```
-python cp2kflow.py scf [目录] [--level N] [--dry-run] [--submit]
+python cp2kflow.py scf [目录] [--level N] [--no-submit]
 ```
 
 `detect_scf_failure(日志)` → `plan_recovery()` → `apply_level(&SCF, 下一级)` → 时间戳备份 → （可选）重投。
@@ -173,10 +173,10 @@ doc.find("FORCE_EVAL/SUBSYS/COORD").replace_body([...])  # 替换段体
 
 | 开关 | 作用 |
 |---|---|
-| `--dry-run` | 只生成输入/脚本，回显将执行的 sbatch 命令，不提交 |
+| `--no-submit` | **唯一的提交控制开关**：只生成输入/脚本，回显将执行的 sbatch 命令，不提交（默认提交；`--dry-run` 为等价别名） |
 | `--no-wait` | `neb` 提交端点后立即返回，并打印接力命令 |
 | `--skip-endpoints` | `neb` 跳过端点建档/提交/等待，直接用既有 IS/FS 收敛轨迹插值 |
-| `--submit` / `--max-parallel N` | `aimd_grad` 批量提交；N>0 时分波提交（队列友好） |
+| `--max-parallel N` | `aimd_grad` 批量提交时每波并行上限；N>0 时分波提交（队列友好） |
 
 等待语义（`slurm.wait_for`，替换了原先 neb 的守护循环）：
 

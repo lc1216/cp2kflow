@@ -487,7 +487,7 @@ class NebWorkflowTests(unittest.TestCase):
 
             self.assertTrue(submitted, "dry-run 也必须走一遍提交调用（只是不真提交）")
             self.assertTrue(all(is_dry for _, is_dry in submitted))
-            self.assertIn("[dry-run]", output)
+            self.assertIn("[--no-submit]", output)
             self.assertIn("未真正提交作业", output)
             self.assertTrue(os.path.exists(os.path.join("neb", "IS", "geo_opt.inp")))
             self.assertFalse(os.path.exists(os.path.join("neb", "path", "neb.inp")),

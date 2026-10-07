@@ -36,8 +36,8 @@
 | `--spin` / `--no-spin` | 强制开/关 UKS（省略则交互询问，优先继承母版） |
 | `--charge N` / `--mult N` | 强制指定净电荷 / 自旋多重度 |
 | `--profile cpu\|gpu` | 用哪个提交脚本配方（默认 cpu，内置） |
-| `--dry-run` | 只生成输入与脚本，回显 `sbatch`，不提交 |
-| `--submit` / `--max-parallel N` | 批量提交与每波并行上限 |
+| `--no-submit` | **唯一的提交控制开关**：只生成输入与脚本，回显 `sbatch`，不提交（默认提交） |
+| `--max-parallel N` | `aimd_grad` 批量提交时每波并行上限 |
 | `--no-wait` / `--skip-endpoints` | `neb` 分段接力 |
 | `--ci-neb` / `--no-ci-neb` / `--ci-steps N` | `neb` 爬坡像 CI-NEB |
 | `--npt-virial X\|Y\|Z\|XY\|XZ\|YZ` | AIMD 定向晶胞松弛（`&BAROSTAT/VIRIAL`，自动切 `NPT_F`） |
@@ -46,11 +46,12 @@
 
 ## 提交行为的统一约定
 
-所有提交都经过 `ui.submit_task()`：
+所有提交都经过 `ui.submit_task()`，提交控制只有一个开关：
 
-- `--dry-run` → 永不提交；
-- **非交互终端（CI/管道）默认不提交**，只打印手动 `sbatch` 命令，避免脚本挂住或误提交；
-- 交互时逐条确认，提交成功打印 Job ID。
+- **默认执行到底并提交作业**（`python cp2kflow.py <命令> [目录]`），不问、不看终端类型；
+- `--no-submit` → 永不提交，只打印手动 `sbatch` 命令；
+- `--dry-run` ≡ `--no-submit`、`--submit` 无副作用，两者都是**兼容别名**（不再出现在帮助菜单）。
+- 完整说明见 [`commands.md` 的「提交控制（--no-submit）」一节](commands.md#提交控制--no-submit)。
 
 > `restart` 的位置参数规则、`aimd` 系列的母版继承规则（`&VELOCITY`、`&CONSTRAINT`）等细节点，
 > 见 [`commands.md`](commands.md) 对应小节——那里是唯一权威版本，本文件不再复述。

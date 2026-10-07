@@ -3,6 +3,7 @@
 import json
 import os
 import unittest
+from unittest import mock
 
 from helpers import (
     MULTIWFN_CP2K_TEMPLATE,
@@ -139,6 +140,33 @@ class RunSpecTests(unittest.TestCase):
             spec.run_spec({"options": {}, "answers": []})
 
         self.assertIn("未支持的 workflow", str(ctx.exception))
+
+    def test_no_submit_injects_dry_run_only_where_supported(self):
+        """`spec <规格> --no-submit` 把 dry_run=True 注入接受它的 workflow。
+
+        接受不了 `dry_run` 的 workflow（如 cell，本来就不提交作业）不受影响；
+        规格文件里显式写了的 `dry_run` 优先，不被命令行覆盖。
+        """
+        seen = []
+
+        def fake_workflow(**kwargs):
+            seen.append(kwargs)
+
+        def fake_resolve(workflow):
+            accepted = {"target_dir", "dry_run"} if workflow == "with_dry" else {"target_dir"}
+            return fake_workflow, accepted
+
+        with mock.patch.object(spec, "resolve_workflow", fake_resolve), captured():
+            spec.run_spec({"workflow": "with_dry", "answers": []}, dry_run=True)
+            spec.run_spec({"workflow": "without_dry", "answers": []}, dry_run=True)
+            spec.run_spec({"workflow": "with_dry", "answers": []})
+            spec.run_spec({"workflow": "with_dry", "options": {"dry_run": False},
+                           "answers": []}, dry_run=True)
+
+        self.assertIs(seen[0]["dry_run"], True)
+        self.assertNotIn("dry_run", seen[1])
+        self.assertNotIn("dry_run", seen[2])
+        self.assertIs(seen[3]["dry_run"], False, "规格里显式写的 dry_run 优先")
 
 
 class TemplateTests(unittest.TestCase):

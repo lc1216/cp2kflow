@@ -13,7 +13,7 @@ from .utils import (rebuild_inp_for_aimd, normalize_barostat_virial, barostat_vi
                     is_constant_pressure_ensemble)
 
 def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mult=None,
-                           submit=False, max_parallel=0, dry_run=False, profile="cpu",
+                           submit=True, max_parallel=0, dry_run=False, profile="cpu",
                            velocity_seed=None, keep_inherited_velocity=False,
                            barostat_virial=None):
     print("\n" + "=" * 68)
@@ -311,7 +311,7 @@ def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mul
                 if os.path.isdir(os.path.join(target_dir, d))]
 
     if dry_run:
-        print(f"[dry-run] 以下为将执行的批量提交命令（{len(sub_dirs)} 个，未真正提交）:")
+        print(f"[--no-submit] 以下为将执行的批量提交命令（{len(sub_dirs)} 个，未真正提交）:")
         slurm.submit_many(sub_dirs, dry_run=True)
         return
 
@@ -324,8 +324,8 @@ def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mul
         for work_dir, job_id in submitted.items():
             print(f"  -> {os.path.basename(work_dir):<28} {job_id or '未提交'}")
     else:
-        print("💡 提示：本命令默认只建档不提交。")
-        print("   · 直接批量提交（队列友好，可分波）： python cp2kflow.py aimd_grad <目录> --submit [--max-parallel N]")
-        print("   · 或先预览将执行的命令：            python cp2kflow.py aimd_grad <目录> --dry-run")
+        print("💡 提示：本次只建档不提交（调用方显式 submit=False）。")
+        print("   · 默认行为是建档后直接批量提交： python cp2kflow.py aimd_grad <目录> [--max-parallel N]")
+        print("   · 只想生成不提交：                  python cp2kflow.py aimd_grad <目录> --no-submit")
         print(f"   · 或手动执行： for d in {target_dir}/*/; do (cd \"$d\" && sbatch cp2k_slurm.sh); done")
     print()

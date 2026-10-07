@@ -244,7 +244,7 @@ def submit(work_dir=".", script_name=DEFAULT_SCRIPT, *, dependency=None, array=N
     res = _run(args, cwd=work_dir)
     if res is None:
         print(f"❌ 无法执行 {SBATCH_CMD}（当前环境不是 Slurm 集群或未加载作业系统）。")
-        print("   如只想生成输入文件，请加 --dry-run；或在登录节点执行本命令。")
+        print("   如只想生成输入文件，请加 --no-submit；或在登录节点执行本命令。")
         return None
     if res.returncode != 0:
         print(f"❌ 任务提交失败 [{work_dir}]: {(res.stderr or res.stdout).strip()}")

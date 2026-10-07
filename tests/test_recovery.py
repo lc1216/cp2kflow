@@ -182,11 +182,22 @@ class RecoverCliTests(unittest.TestCase):
         with workdir("rec-cli-scf"):
             self._fixture()
             with mock.patch.object(slurm, "submit") as submit:
-                _, output = run_silently(cp2kflow.main, ["recover", ".", "--attempts", "3"])
+                _, output = run_silently(cp2kflow.main, ["recover", ".", "--attempts", "3",
+                                                         "--no-submit"])
 
-            submit.assert_not_called()          # 未加 --submit 时只打印
+            submit.assert_not_called()          # --no-submit：只升级 + 回显手动命令
             self.assertIn("已升级", output)
             self.assertIn("sbatch", output)
+
+    def test_cli_escalates_on_scf_and_resubmits_by_default(self):
+        with workdir("rec-cli-scf-default"):
+            self._fixture()
+            with mock.patch.object(slurm, "submit", return_value="4242") as submit:
+                _, output = run_silently(cp2kflow.main, ["recover", ".", "--attempts", "3"])
+
+            submit.assert_called_once_with(".")     # 默认提交，不再需要 --submit
+            self.assertIn("4242", output)
+            self.assertIn("已重投", output)
 
     def test_cli_state_override_wins(self):
         with workdir("rec-cli-state"):

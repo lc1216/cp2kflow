@@ -171,5 +171,6 @@ def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
 
     print(f"\n✅ AIMD1 工作区建档完毕: {os.path.abspath(target_dir)}")
 
-    # 无需询问，直接自动递交（统一走 ui.submit_task；--dry-run 时只回显、不提交）
+    # 无需询问，默认直接自动递交（统一走 ui.submit_task；
+    # 命令行 --no-submit 会以 dry_run=True 传进来，此时只回显、不提交）
     ui.submit_task(target_dir, dry_run=dry_run, submit=True)

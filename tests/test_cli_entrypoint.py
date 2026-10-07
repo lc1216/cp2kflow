@@ -16,7 +16,8 @@ class CliEntrypointTests(unittest.TestCase):
 
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("OPT 模块", res.stdout)
-        self.assertIn("全局物理量覆盖开关", res.stdout)
+        # 提交控制收敛为 --no-submit：旧的长开关清单（"全局物理量覆盖开关…"）已删除
+        self.assertIn("--no-submit", res.stdout)
 
     def test_no_argument_exits_one(self):
         res = run_cli()

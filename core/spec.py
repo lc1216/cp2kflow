@@ -175,8 +175,13 @@ def build_template(workflow):
     }
 
 
-def run_spec(spec, echo=True):
-    """按 spec 执行工作流；返回 0。异常一律是 SpecError 或工作流自身抛出的异常。"""
+def run_spec(spec, echo=True, dry_run=None):
+    """按 spec 执行工作流；返回 0。异常一律是 SpecError 或工作流自身抛出的异常。
+
+    `dry_run=True` 时（命令行 `spec <规格> --no-submit`）向**接受 `dry_run` 的工作流**
+    注入 `dry_run=True`，让"只生成不提交"对 spec 驱动同样生效；接受不了的 workflow
+    （如 `cell`，本来就不提交作业）不受影响。规格文件里显式写了的 `dry_run` 优先。
+    """
     if not isinstance(spec, dict):
         raise SpecError("spec 顶层必须是 JSON 对象")
     unknown = set(spec) - TOP_LEVEL_KEYS
@@ -185,7 +190,7 @@ def run_spec(spec, echo=True):
                         f"       可用: {', '.join(sorted(TOP_LEVEL_KEYS))}")
 
     workflow = spec.get("workflow")
-    options = spec.get("options") or {}
+    options = dict(spec.get("options") or {})
     if not isinstance(options, dict):
         raise SpecError("options 必须是对象")
 
@@ -194,6 +199,10 @@ def run_spec(spec, echo=True):
     if bad:
         raise SpecError(f"workflow [{workflow}] 不接受这些参数: {', '.join(sorted(bad))}\n"
                         f"       可用: {', '.join(sorted(accepted))}")
+
+    if dry_run and "dry_run" in accepted and "dry_run" not in options:
+        options["dry_run"] = True
+        print("   [--no-submit] 已向该 workflow 注入 dry_run=True（只生成不提交）")
 
     answers = spec.get("answers") or []
     if not isinstance(answers, list):
@@ -211,8 +220,8 @@ def run_spec(spec, echo=True):
     return 0
 
 
-def run_spec_file(path, echo=True):
-    return run_spec(load_spec(path), echo=echo)
+def run_spec_file(path, echo=True, dry_run=None):
+    return run_spec(load_spec(path), echo=echo, dry_run=dry_run)
 
 
 def print_template(workflow):

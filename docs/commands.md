@@ -6,6 +6,21 @@
 
 入口统一为 `python cp2kflow.py <命令> [参数]`（`pip install -e .` 之后也可以直接 `cp2kflow <命令>`）。
 
+## 提交控制（--no-submit）
+
+提交控制只有一个开关：**默认执行到底并提交作业**——不再逐条确认，也不再需要 `--submit`。
+
+- `python cp2kflow.py <命令> [目录]` → 建档完成后**直接提交**（调用 `sbatch`），成功时打印 Job ID；
+- `python cp2kflow.py <命令> [目录] --no-submit` → **只生成输入文件与提交脚本**，
+  并打印手动 `sbatch` 命令，全程不调用 `sbatch`；
+- `--no-submit` 对**每一条会提交作业的命令**都生效：`neb`、`aimd_single`、`aimd_grad`、`scf`、`recover`，
+  以及 `spec` 驱动的那几个 workflow（`spec` 会把 `dry_run=True` 注入接受它的 workflow）；
+- 不提交作业的命令（`cell`、`geo`、`dos`、`neb3`、`restart`、`convert`、`conv`、`slurm`、`help`）
+  本来就只生成产物/只打印，`--no-submit` 对它们无副作用；
+- **兼容别名**（帮助菜单不再列出，只为不打断旧脚本）：
+  - `--dry-run` ≡ `--no-submit`（效果完全相同）；
+  - `--submit` 仍被接受，但提交已是默认行为，因此它**不改变任何行为**。
+
 ## 权威「执行目录」表
 
 | 命令 | 执行目录 |
@@ -148,12 +163,12 @@
 - **前置条件**
   - 当前目录必须有母版 `geo_opt.inp` 与前置结构 `CONTCAR`（源码里逐一校验，缺任一即报错退出 1）。
   - `cp2k_slurm.sh` 可选：有就改写（保留自定义），没有就用内置 profile 现场生成。
-  - 需要 Slurm 集群（`sbatch`）；本机不是集群时用 `--dry-run` 只生成输入与脚本。
+  - 需要 Slurm 集群（`sbatch`）；本机不是集群时用 `--no-submit` 只生成输入与脚本。
 - **主要参数与开关**
   - `--spin` / `--no-spin`、`--charge N`、`--mult N`：端点（IS/FS）电荷与自旋覆盖；默认继承 `geo_opt.inp`，
     删原子后按剩余 `MAGNETIZATION` 重算多重度。
   - `--profile cpu|gpu`：提交脚本配方（默认 `cpu`）。
-  - `--dry-run`：只生成全部输入文件与提交脚本、回显将执行的 `sbatch`，不真正提交。
+  - `--no-submit`：只生成全部输入文件与提交脚本、回显将执行的 `sbatch`，不真正提交（默认提交）。
   - `--no-wait`：提交端点后立即返回（配合事后 `--skip-endpoints` 接力）。
   - `--skip-endpoints`：跳过端点建档/提交/等待，直接用既有 IS/FS 收敛轨迹插值（已存在的 `neb/IS|FS/geo_opt.inp` 不会被覆盖）。
   - `--ci-neb` / `--no-ci-neb`：是否启用爬坡像 CI-NEB（`&CI_NEB` 段存在即启用）。
@@ -172,7 +187,7 @@
   - 端点任一未收敛（日志里没有 `GEOMETRY OPTIMIZATION COMPLETED`）会中断自动化流并退出 1，需进入对应子目录排查日志。
   - 自动恢复的轮数：`--scf-fallback N` 是每个目录的重投次数，另有单目录最多 5 轮的硬上限（防止集群持续 `NODE_FAIL` 把工作流拖成死循环）。
   - NEB 路径作业是"投递后即返回"，本流程不等待它跑完，也**不会**自动重投，只做一次失败分类供参考。
-  - 非 Slurm 机器上提交失败会提示改用 `--dry-run` 或到登录节点执行。
+  - 非 Slurm 机器上提交失败会提示改用 `--no-submit` 或到登录节点执行。
 - **相关测试**：`tests/test_neb_workflow.py`、`tests/test_global_flags.py`、`tests/test_cli.py`。
 
 ### neb3 — 能带接力重启
@@ -211,7 +226,7 @@
 - **前置条件**：当前目录有 `geo_opt.inp`；结构来源为轨迹末帧或 `POSCAR.relaxed`/`POSCAR`。
 - **主要参数与开关**
   - `--spin` / `--no-spin`、`--charge N`、`--mult N`：电荷/自旋覆盖（默认继承 `geo_opt.inp`，删原子后按剩余磁矩重算）。
-  - `--dry-run`：只生成输入与脚本并回显将执行的 `sbatch`，不提交。
+  - `--no-submit`：只生成输入与脚本并回显将执行的 `sbatch`，不提交（默认提交）。
   - `--profile cpu|gpu`：提交脚本配方（默认 `cpu`）。
   - `--npt-virial X|Y|Z|XY|XZ|YZ`：AIMD 只沿指定方向松弛晶胞（`&BAROSTAT/VIRIAL`）；手册限 `NPT_F`，
     非 `XYZ` 分量会把系综自动切换到 `NPT_F` 并提示，`XYZ` = 各向同性不筛选分量。
@@ -223,11 +238,11 @@
     打印频率（10）/ 重启频率（1000）/ `BACKUP_COPIES`（2）/ CSVR `TIMECON`（50.0）/ `PRESSURE`（1.0 bar）/
     `BAROSTAT TIMECON`（100.0）/ `EPS_SCF`（1.0E-6）/ 是否输出受力轨迹 → Slurm 墙钟。
 - **产物**：`<目标目录>/aimd.inp`、`<目标目录>/aimd.job.json`、`<目标目录>/cp2k_slurm.sh`；
-  不需要二次确认，建档后**直接自动递交**（`--dry-run` 时只回显不提交）。
+  不需要二次确认，建档后**直接自动递交**（`--no-submit` 时只回显不提交）。
 - **常见坑**
   - 母版里显式写的 `&SUBSYS/&VELOCITY` **默认丢弃**（改按 `&MD TEMPERATURE` 重新生成初速度）；想复现旧轨道就回答沿用母版，或用 `&GLOBAL/SEED` 复现随机初速度。
   - 母版没有开 OT 时不会再问 SCF 策略（沿用母版的算法）。
-  - 非交互终端（CI/管道）里 `submit_task` 一律不提交，只打印手动 `sbatch` 命令——这是刻意的，避免脚本挂住或误提交。
+  - 交互终端与非交互终端（CI/管道）行为**完全一致**：默认都提交；不想要提交就显式加 `--no-submit`。
 - **相关测试**：`tests/test_aimd_workflows.py`、`tests/test_aimd_npt.py`、`tests/test_aimd_velocity.py`、`tests/test_aimd_utils.py`、`tests/test_global_flags.py`。
 
 ### aimd_grad — 梯度累计扣取批量 AIMD
@@ -238,9 +253,8 @@
 - **前置条件**：与 `aimd_single` 相同（`geo_opt.inp` + 可用的优化结构）。
 - **主要参数与开关**
   - `--spin` / `--no-spin`、`--charge N`、`--mult N`：`--mult` **只锁基准（未扣取）阶段**，后续各阶段按剩余磁矩推导。
-  - `--submit`：建档后批量提交；不提交时只建档并提示手动命令。
+  - `--no-submit`：只建档不提交（默认建档后直接批量提交）；提交时回显每个子目录的 Job ID。
   - `--max-parallel N`：每波最多并行几个作业，等上一波结束再发下一波（队列友好）。
-  - `--dry-run`：只生成全部子目录与提交脚本，回显将执行的 `sbatch` 命令，不提交。
   - `--profile cpu|gpu`、`--npt-virial X|Y|Z|XY|XZ|YZ`：同 `aimd_single`。
   - 位置参数：目标目录（默认 `gradient_md`）。
   - 交互提问：目标元素 → 每次扣取个数 → （步长 > 1 时）模式 `0`（从全量向下阶梯）/ `1`（先扣 1 个再阶梯）→
@@ -254,7 +268,7 @@
 - **常见坑**
   - 步长为 1 时模式 0 与 1 路径相同（会明确提示）；`--mult` 只作用于基准阶段，其余阶段的多重度由剩余磁矩重算。
   - 磁性元素被扣光时多重度回落到单重态（会提示；要保留高自旋需 `--mult`）。
-  - 默认**只建档不提交**；`--submit` 与 `--max-parallel` 才真的批量投递。
+  - 默认**建档后直接批量提交**；不想提交加 `--no-submit`，分波用 `--max-parallel N`。
 - **相关测试**：`tests/test_aimd_workflows.py`、`tests/test_aimd_npt.py`、`tests/test_global_flags.py`。
 
 ---
@@ -366,8 +380,7 @@
 - **前置条件**：目录里能找到主日志（`*.out`/`*.log`，优先 `<PROJECT>.out`）与配套输入（同名 `.inp` 优先，其次唯一的 `.inp`，再取最新）。
 - **主要参数与开关**
   - `--level N`：强制升级到指定级别（1/2/3），覆盖自动推导。
-  - `--dry-run`：只打印诊断与将执行的动作，不改输入、不提交。
-  - `--submit`：升级后立即提交（非交互环境下要显式给；交互环境走 `ui.submit_task` 询问）。
+  - `--no-submit`：照样诊断并升级 `&SCF`、原输入照样时间戳留档，只是**不提交**，改回显手动 `sbatch` 命令（默认升级后直接重投）。
   - 位置参数：目录（默认 `.`）。
   - 升级阶梯：级别 1 `OT + DIIS + FULL_SINGLE_INVERSE + &OUTER_SCF`；级别 2 `OT + CG + LINE_SEARCH 2PNT + &OUTER_SCF`；
     级别 3 关闭 OT + `ADDED_MOS` + Fermi-Dirac `SMEAR`（800 K）+ Broyden 混合。
@@ -385,11 +398,11 @@
 - **主要参数与开关**
   - `--attempts N`：允许的恢复次数（默认 1）。
   - `--state STATE`：直接按 Slurm 状态判定（`TIMEOUT`/`DEADLINE`/`OUT_OF_MEMORY`/`OOM`/`NODE_FAIL`/`BOOT_FAIL`/`CANCELLED`/`COMPLETED`…）；状态优先于日志特征。
-  - `--submit`：真的提交；与 `--dry-run` 同时给时只诊断不提交。
+  - `--no-submit`：照常分类、按需升级输入，只是不重投（打印手动 `sbatch` 命令）；默认升级后直接重投。
   - 位置参数：目录（默认 `.`）。
 - **产物**
   - 仅 SCF 类会改输入（原输入时间戳留档 `<inp>.<时间戳>.bak`）。
-  - 重投成功打印 Job ID；未提交时打印手动命令 `cd <目录> && sbatch cp2k_slurm.sh`。
+  - 重投成功打印 Job ID；`--no-submit` 时打印手动命令 `cd <目录> && sbatch cp2k_slurm.sh`。
 - **常见坑**：没有日志又没给 `--state` 会报错退出 1；类别 `unknown` 退出码为 1；
   `timeout`/`memory`/`disk` 刻意不自动重投（盲目重投会掩盖真实故障并浪费机时）。
 - **相关测试**：`tests/test_recovery.py`。
@@ -430,8 +443,7 @@
 | `--charge N` | 强制指定净电荷 `CHARGE`（默认继承母版） | 同上 |
 | `--mult N` | 强制指定初始自旋多重度 `MULTIPLICITY`（`aimd_grad` 只锁未扣取的基准态） | 同上 |
 | `--profile cpu\|gpu` | 用哪个提交脚本配方（默认 `cpu`；内置，无需外源 `.sh` 母版） | `dos`、`neb`、`neb3`、`aimd_single`、`aimd_grad`、`restart`、`slurm` |
-| `--dry-run` | 只生成输入文件与提交脚本，回显将执行的 `sbatch` 命令，不真正提交 | `neb`、`aimd_single`、`aimd_grad`、`scf` |
-| `--submit` | 真的提交（`aimd_grad` 批量提交、`scf`/`recover` 升级后重投） | `aimd_grad`、`scf`、`recover` |
+| `--no-submit` | **唯一的提交控制开关**：只生成输入文件与提交脚本，回显将执行的 `sbatch` 命令，不真正提交 | `neb`、`aimd_single`、`aimd_grad`、`scf`、`recover`、`spec` |
 | `--max-parallel N` | `aimd_grad` 批量提交时每波并行上限（队列友好） | `aimd_grad` |
 | `--no-wait` | 提交端点后立即返回（配合 `--skip-endpoints` 事后接力） | `neb` |
 | `--skip-endpoints` | 跳过端点建档/提交/等待，直接用既有 IS/FS 收敛轨迹插值 | `neb` |
@@ -445,6 +457,7 @@
 | `--print` / `--input FILE` / `--output FILE` / `--job-name NAME` | 提交脚本生成器的细项控制 | `slurm` |
 | `--template <workflow>` | 生成 spec 骨架 | `spec` |
 | `--legacy-poscar` | 让 `geo` 覆盖 `POSCAR`（原结构归档为 `POSCAR.orig`）；等价环境变量 `CP2KFLOW_LEGACY_POSCAR=1` | `geo` |
+| `--dry-run` / `--submit` | **兼容别名**（不再出现在帮助菜单，见「提交控制（--no-submit）」）：`--dry-run` ≡ `--no-submit`；`--submit` 无副作用（提交已是默认行为） | 同 `--no-submit` |
 
 ## 电子数 / 多重度裁决规则（所有工作流共用）
 
@@ -472,11 +485,12 @@
 
 ## 提交行为的统一约定
 
-所有提交都经过 `ui.submit_task()`：
+所有提交都经过 `ui.submit_task()`，提交控制只有一个开关：
 
-- `--dry-run` → 永不提交；
-- **非交互终端（CI/管道）默认不提交**，只打印手动 `sbatch` 命令，避免脚本挂住或误提交；
-- 交互时逐条确认，提交成功打印 Job ID。
+- 默认（不加任何开关）→ **提交**：不问、不看终端类型，交互与 CI/管道行为完全一致；
+- `--no-submit`（兼容别名 `--dry-run`）→ 永不提交，只打印手动 `sbatch` 命令；
+- 程序化调用方还可以传 `submit=False` 明确表示"不提交"（工作流内部短路用）；
+- 提交成功打印 Job ID；脚本缺失或没拿到 Job ID 时给出明确提示。
 
 ## 相关测试
 

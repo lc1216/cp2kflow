@@ -248,13 +248,13 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
         job_fs = slurm.submit(fs_dir, dry_run=dry_run)
 
         if dry_run:
-            print("\n[dry-run] 已生成全部输入文件与提交脚本，未真正提交作业；")
-            print("         检查无误后去掉 --dry-run 重跑即可。")
+            print("\n[--no-submit] 已生成全部输入文件与提交脚本，未真正提交作业；")
+            print("         检查无误后去掉 --no-submit 重跑即可。")
             return
 
         if not job_is or not job_fs:
             print("\n❌ 端点作业未能提交（IS: %s, FS: %s）。" % (job_is, job_fs))
-            print("   若本机不是 Slurm 集群，请用 --dry-run 只生成输入；或在登录节点执行。")
+            print("   若本机不是 Slurm 集群，请用 --no-submit 只生成输入；或在登录节点执行。")
             sys.exit(1)
 
         if no_wait:

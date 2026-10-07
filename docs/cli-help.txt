@@ -36,18 +36,10 @@
    spec         | 任意目录（按规格里的 workflow）              | 非交互任务规格（脚本/CI 驱动）
    help         | 任意目录                                     | 帮助菜单（本执行向导；完整手册见 docs/commands.md）
 
-【🌐 全局物理量覆盖开关 / 提交与编排开关（哪个开关配哪些命令，见 docs/commands.md）】
-   --spin / --no-spin            : 强制开/关 UKS 自旋极化（省略即交互询问，优先继承母版）
-   --charge N / --mult N         : 强制指定净电荷 / 初始自旋多重度
-   --profile cpu|gpu             : 用哪个提交脚本配方（默认 cpu；内置，无需外源 .sh 母版）
-   --dry-run                     : 只生成输入文件与提交脚本，回显 sbatch 命令，不真正提交
-   --submit / --max-parallel N   : 批量提交与每波并行上限（aimd_grad；scf / recover 也用 --submit）
-   --no-wait / --skip-endpoints  : neb 分段接力（先返回，事后跳过端点直接插值）
-   --ci-neb / --no-ci-neb / --ci-steps N : neb 爬坡像 CI-NEB（默认先做 5 步 IT-NEB）
-   --npt-virial X|Y|Z|XY|XZ|YZ   : AIMD 只沿指定方向松弛晶胞（自动切换 NPT_F 并提示）
-   --scf-fallback N              : neb 端点失败自动分类恢复（只有 SCF 未收敛才改输入）
-   --level N / --attempts N / --state STATE : scf / recover 的升级级别、恢复次数、Slurm 状态判定
-   slurm 专用 --print/--input/--output/--job-name；spec 专用 --template <workflow>
+【🚀 提交控制】默认执行到底并提交作业；只想生成不提交就加 --no-submit
+   python cp2kflow.py <命令> [目录] [--no-submit]
+   其余开关（--profile / --max-parallel / --ci-neb / --npt-virial / --scf-fallback /
+   --level / --attempts / --state / --spin / --charge / --mult …）按命令分别列在 docs/commands.md
 
 【⚙️  环境变量（可选，详见 docs/commands.md）】
    CP2KFLOW_DATA_DIR / CP2K_DATA_DIR : CP2K data 目录 (基组/势文件, 默认自动探测)

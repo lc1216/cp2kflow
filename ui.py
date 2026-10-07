@@ -7,26 +7,17 @@
 
 - **提问**：`ask / ask_int / ask_float / ask_choice / ask_yes_no`
   统一"回车取默认值"、非法输入重问、并回显最终取值；
-- **提交**：`submit_task()` 是唯一的提交出口，统一处理 dry-run、
-  交互确认（非 tty 一律不提交，避免 CI/脚本里卡住）、Job ID 解析与提示；
-- **非交互兼容**：spec 模式只是替换了 `builtins.input`，这里无需特殊分支。
+- **提交**：`submit_task()` 是唯一的提交出口，统一处理
+  **默认提交**（`--no-submit` / `dry_run=True` 时不提交并回显手动 `sbatch` 命令）、
+  Job ID 解析与提示；不再有任何交互确认或非 tty 特判，脚本/CI 行为与手工敲完全相同。
 
 约定：本模块只依赖标准库与 `core.slurm`，因此 `help` / `restart` 这类
 不需要 ASE 的命令也能安全导入它。
 """
 
 import os
-import sys
 
 from core import slurm
-
-
-def interactive():
-    """是否处于可交互终端（CI / 管道里为 False，用于避免卡在提问上）。"""
-    try:
-        return sys.stdin is not None and sys.stdin.isatty()
-    except (AttributeError, ValueError):
-        return False
 
 
 def banner(title, width=68):
@@ -116,29 +107,25 @@ def ask_yes_no(prompt, default=False):
 def plan_submission(directory=".", dry_run=False, submit=None, script=None):
     """决定是否提交，返回 (should_submit, script_path, reason)。
 
-    - `dry_run=True` → 永不提交；
-    - `submit=True/False` → 调用方已明确；
-    - `submit=None` → 交互确认；**非 tty 环境一律不提交**（宁可让用户手动 sbatch，
-      也不要在 CI/管道里挂住或误提交）。
+    提交控制只有一个开关（`--no-submit`），决策表因此只有三行：
+
+    - `dry_run=True`（= 命令行 `--no-submit`）→ 永不提交，只回显手动 `sbatch`；
+    - `submit=False` → 调用方程序化地明确"不提交"（供工作流/测试按需短路）；
+    - `submit=None` / `submit=True`（默认）→ **提交**：不问、不看 tty，
+      交互与非交互（CI/管道）行为完全一致。
     """
     script_path = os.path.join(directory, script or slurm.DEFAULT_SCRIPT)
     if dry_run:
-        return False, script_path, "dry-run：只生成不提交"
-    if submit is True:
-        return True, script_path, "调用方指定提交"
+        return False, script_path, "只生成不提交（--no-submit）"
     if submit is False:
         return False, script_path, "调用方指定不提交"
-    if not interactive():
-        return False, script_path, "非交互环境：默认不提交"
-    if ask_yes_no(f"  -> 现在就提交 {os.path.basename(script_path)} 吗?", default=False):
-        return True, script_path, "用户确认提交"
-    return False, script_path, "用户选择暂不提交"
+    return True, script_path, "默认提交作业"
 
 
 def submit_task(directory=".", dry_run=False, submit=None, script=None, job_name=None):
     """统一提交出口：返回 Job ID（未提交返回 None）。
 
-    所有会提交作业的地方都应走这里，保证 dry-run/确认/提示行为一致。
+    所有会提交作业的地方都应走这里，保证"默认提交 / --no-submit 不提交"行为一致。
     """
     should_submit, script_path, reason = plan_submission(directory, dry_run, submit, script)
     if not os.path.exists(script_path):

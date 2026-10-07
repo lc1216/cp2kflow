@@ -39,8 +39,13 @@ def _positionals(args):
 
 
 def _run_flags(args):
-    """解析提交/编排类开关（与物理量开关分开，这些不需要 ASE）。"""
-    flags = {"dry_run": False, "no_wait": False, "skip_endpoints": False,
+    """解析提交/编排类开关（与物理量开关分开，这些不需要 ASE）。
+
+    提交控制只有一个开关 `--no-submit`；`--dry-run` 是它的**兼容别名**
+    （效果完全相同），`--submit` 也是兼容别名（提交本就是默认行为，故为无副作用空操作）。
+    两个别名都不进帮助菜单，只在 docs/commands.md 里登记。
+    """
+    flags = {"dry_run": False, "no_submit": False, "no_wait": False, "skip_endpoints": False,
              "submit": False, "max_parallel": 0, "profile": None,
              "input_file": None, "output_file": None, "job_name": None,
              "print_only": False, "ci_neb": None, "ci_steps": None, "template": False,
@@ -52,13 +57,18 @@ def _run_flags(args):
     while i < len(args):
         token = args[i]
         key, eq, inline = token.partition("=")
-        if token == "--dry-run":
+        if token == "--no-submit":
+            flags["no_submit"] = True
+        elif token == "--dry-run":
+            # 兼容别名：旧脚本里的 --dry-run 与 --no-submit 完全等价
             flags["dry_run"] = True
+            flags["no_submit"] = True
         elif token == "--no-wait":
             flags["no_wait"] = True
         elif token == "--skip-endpoints":
             flags["skip_endpoints"] = True
         elif token == "--submit":
+            # 兼容别名：提交已是默认行为，接受但不改变任何行为
             flags["submit"] = True
         elif token == "--print":
             flags["print_only"] = True
@@ -179,6 +189,9 @@ def _dispatch(args):
     positionals = _positionals(args)
     flags = _run_flags(args)
     profile = flags["profile"] or "cpu"
+    # 唯一的提交控制决策：--no-submit（及其兼容别名 --dry-run）→ 只生成不提交。
+    # 各工作流的 "只生成" 参数仍叫 dry_run，语义未变，故无需改签名。
+    generate_only = flags["no_submit"] or flags["dry_run"]
 
     if cmd_arg == 'cell':
         from flows.opt import run_cell_opt_workflow
@@ -198,7 +211,7 @@ def _dispatch(args):
     elif cmd_arg == 'neb':
         from flows.neb.neb import run_neb_workflow
         run_neb_workflow(positionals[0] if positionals else "neb",
-                         dry_run=flags["dry_run"], no_wait=flags["no_wait"],
+                         dry_run=generate_only, no_wait=flags["no_wait"],
                          skip_endpoints=flags["skip_endpoints"], profile=profile,
                          ci_neb=flags["ci_neb"], ci_steps=flags["ci_steps"],
                          recover_attempts=flags["scf_fallback"],
@@ -228,7 +241,9 @@ def _dispatch(args):
         if plan["evidence"]:
             print(f"     证据: ...{plan['evidence']}...")
         print(f"  ➔ 处置 : {plan['action_text']}")
-        if flags["dry_run"] or plan["action"] != "escalate":
+        # --no-submit 只压住提交，不压住流程本身：照样升级 &SCF 并留档，
+        # 只是最后的 ui.submit_task 只回显手动 sbatch（与 recover 的语义一致）。
+        if plan["action"] != "escalate":
             return 0 if plan["action"] != "investigate" else 1
         if flags["level"] is not None:
             plan["next_level"] = flags["level"]
@@ -236,7 +251,8 @@ def _dispatch(args):
         print(f"  ➔ 已升级 : 级别 {applied['level']}（{applied['label']}）| EPS_SCF={applied['eps_scf']}")
         if applied["backup"]:
             print(f"  ➔ 原输入已备份: {os.path.basename(applied['backup'])}")
-        ui.submit_task(target_dir, submit=True if flags["submit"] else None)
+        # 升级后默认直接重投；--no-submit 时只回显手动 sbatch（submit_task 内部处理）
+        ui.submit_task(target_dir, dry_run=generate_only)
 
     elif cmd_arg == 'recover':
         from core import recovery
@@ -252,7 +268,7 @@ def _dispatch(args):
         attempts = flags["attempts"] if flags["attempts"] is not None else 1
         result = recovery.recover_directory(target_dir, state=flags["state"],
                                             attempts_left=attempts,
-                                            submit=bool(flags["submit"]) and not flags["dry_run"])
+                                            submit=not generate_only)
         print(f"  ➔ 分类 : {result['category']}（{result['reason']}）")
         if result.get("evidence"):
             print(f"     证据: ...{result['evidence']}...")
@@ -273,7 +289,8 @@ def _dispatch(args):
         if not positionals:
             print("用法: python cp2kflow.py spec <规格文件.json>   |   spec --template <workflow>")
             return 1
-        return spec_module.run_spec_file(positionals[0])
+        return spec_module.run_spec_file(positionals[0],
+                                         dry_run=True if generate_only else None)
 
     elif cmd_arg == 'neb3':
         from flows.neb.neb3 import run_neb3_workflow
@@ -282,15 +299,15 @@ def _dispatch(args):
     elif cmd_arg == 'aimd_single':
         from flows.aimd import run_aimd_single_workflow
         run_aimd_single_workflow(positionals[0] if positionals else "md",
-                                 dry_run=flags["dry_run"], profile=profile,
+                                 dry_run=generate_only, profile=profile,
                                  barostat_virial=flags["npt_virial"],
                                  **_overrides(args))
 
     elif cmd_arg == 'aimd_grad':
         from flows.aimd import run_aimd_grad_workflow
         run_aimd_grad_workflow(positionals[0] if positionals else "gradient_md",
-                               submit=flags["submit"], max_parallel=flags["max_parallel"],
-                               dry_run=flags["dry_run"], profile=profile,
+                               submit=not generate_only, max_parallel=flags["max_parallel"],
+                               dry_run=generate_only, profile=profile,
                                barostat_virial=flags["npt_virial"], **_overrides(args))
 
     elif cmd_arg == 'restart':
