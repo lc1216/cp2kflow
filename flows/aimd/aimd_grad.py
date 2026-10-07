@@ -239,7 +239,7 @@ def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mul
             folder_atoms, cfg.kinds,
             parent_charge=cfg.charge, parent_mult=cfg.multiplicity, parent_uks=cfg.uks,
             charge_override=charge,
-            mult_override=mult if num_del == 0 else None,   # --mult 只锁基准(未扣取)态
+            mult_override=mult if num_del == 0 else None,   # 显式多重度只锁基准(未扣取)态
             spin_override=spin,
             label=f"aimd_grad 阶段 {grad_idx:02d}（已扣 {num_del}）",
         )
@@ -325,7 +325,8 @@ def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mul
             print(f"  -> {os.path.basename(work_dir):<28} {job_id or '未提交'}")
     else:
         print("💡 提示：本次只建档不提交（调用方显式 submit=False）。")
-        print("   · 默认行为是建档后直接批量提交： python cp2kflow.py aimd_grad <目录> [--max-parallel N]")
+        print("   · 默认行为是建档后直接批量提交： python cp2kflow.py aimd_grad <目录>"
+              "（并行上限在执行过程中提问）")
         print("   · 只想生成不提交：                  python cp2kflow.py aimd_grad <目录> --no-submit")
         print(f"   · 或手动执行： for d in {target_dir}/*/; do (cd \"$d\" && sbatch cp2k_slurm.sh); done")
     print()

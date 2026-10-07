@@ -59,8 +59,8 @@ def run_cell_opt_workflow(spin=None, charge=None, mult=None):
         consider_spin = False if spin_choice == 'n' else True
     else:
         consider_spin = bool(spin)
-        print(f"\n2. 是否考虑自旋极化 (UKS)? 由命令行开关锁定为 "
-              f"{'开启 (--spin)' if consider_spin else '关闭 (--no-spin)'}")
+        print(f"\n2. 是否考虑自旋极化 (UKS)? 已按点名值锁定为 "
+              f"{'开启' if consider_spin else '关闭'}")
     
     if consider_spin and active_tm_configs:  #[cite: 7]
         print("\n--------------------------------------------------------------")

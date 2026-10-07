@@ -1,3 +1,14 @@
+"""🟢 CP2KFLOW 命令行入口：命令行只剩**一个**开关。
+
+    python cp2kflow.py <命令> [目录] [--no-submit]
+
+其余控制（提交脚本配方 profile / 每波并行上限 / CI-NEB / NPT 定向 VIRIAL /
+恢复次数 / 升级级别 / Slurm 状态 / 自旋·电荷·多重度 …）一律**在执行过程中提问**：
+每次都打印可接受的取值并给出默认值，回车即默认，因此"一路回车"与旧版默认行为一致。
+
+脚本/CI 请走 `spec` 的 options（`docs/commands.md`）——那是唯一的非交互通道。
+"""
+
 import os
 import sys
 
@@ -8,155 +19,214 @@ from clihelp import print_help_menu
 import ui
 
 
-def _overrides(args):
-    """惰性解析 --spin/--no-spin/--charge/--mult（只有真正用到的工作流才 import common）。"""
-    from flows.common import cli_overrides
-    return cli_overrides(args)
+# =========================================================================
+# 🚦 命令行表面：只剩一个开关
+# =========================================================================
+#: 允许出现的长开关。`--no-submit` 是唯一保留的控制开关；
+#: `--template` 只是 `spec` 的区分符（`spec --template [workflow]`），
+#: `--help` 是 help 命令的别名。
+ALLOWED_FLAGS = ("--no-submit", "--template", "--help")
+
+_SPEC_HINT = "。脚本/CI 请改用 spec 的 options（docs/commands.md）"
+_LOCAL_HINT = "。该命令没有 spec 驱动路径，非交互场景请勿使用（docs/commands.md）"
+
+#: ⚠️ 已取消的开关一律**大声报错**，绝不静默忽略。
+#: 位置参数解析不再吞掉未知的 `--xxx`：若放任不管，`neb --profile gpu` 里的 `gpu`
+#: 会被当成目录名（危险的静默误解析）。每条消息都点名"改成在执行过程中问什么"，
+#: 并在末尾给出脚本/CI 的替代通道。带取值的开关（--profile/--input/--state …）的
+#: 取值 token 会被整条消息挡在门外，因此错误信息就是唯一的输出。
+REMOVED_FLAGS = {
+    "--profile": ('现在在执行过程中会询问"用哪个提交脚本配方"（cpu / gpu，默认 cpu）'
+                  + _SPEC_HINT),
+    "--max-parallel": ('现在在执行过程中会询问"每波并行提交的作业数上限"（默认 0 = 一次全投）'
+                       + _SPEC_HINT),
+    "--ci-neb": '现在在执行过程中会询问"是否启用爬坡像 CI-NEB"（默认否）' + _SPEC_HINT,
+    "--no-ci-neb": '现在在执行过程中会询问"是否启用爬坡像 CI-NEB"（默认否）' + _SPEC_HINT,
+    "--ci-steps": '启用 CI-NEB 后会接着询问"先做多少步 IT-NEB"（默认 5）' + _SPEC_HINT,
+    "--npt-virial": ('定压系综下会询问"定向晶胞弛豫 VIRIAL 分量"（默认 XYZ = 各向同性）'
+                     + _SPEC_HINT),
+    "--scf-fallback": '现在 neb 会询问"端点失败自动恢复次数"（默认 0 = 不自动恢复）' + _SPEC_HINT,
+    "--level": '现在 scf 会询问"是否强制指定 &SCF 升级级别"（默认按阶梯自动推导）' + _LOCAL_HINT,
+    "--attempts": '现在 recover 会询问"允许的自动恢复次数"（默认 1）' + _LOCAL_HINT,
+    "--state": '现在 recover 会询问"是否直接按 Slurm 状态判定"（默认否 = 读日志）' + _LOCAL_HINT,
+    "--spin": '现在 cell / neb / aimd_* 会询问"是否考虑自旋极化 UKS"' + _SPEC_HINT,
+    "--no-spin": '现在 cell / neb / aimd_* 会询问"是否考虑自旋极化 UKS"' + _SPEC_HINT,
+    "--charge": '现在会询问"净电荷 CHARGE"（默认继承母版）' + _SPEC_HINT,
+    "--mult": '现在会询问"自旋多重度 MULTIPLICITY"（默认由磁矩/母版推导）' + _SPEC_HINT,
+    "--poll": '轮询间隔不可配置（端点守护固定每 30 秒轮询一次）' + _LOCAL_HINT,
+    "--print": '现在 slurm 会询问"是否只打印脚本内容、不落盘"' + _LOCAL_HINT,
+    "--input": '现在 slurm 会询问"输入文件名"（默认 cp2k.inp）' + _LOCAL_HINT,
+    "--output": '现在 slurm 会询问"输出文件名"（默认与输入同名的 .out）' + _LOCAL_HINT,
+    "--job-name": '现在 slurm 会询问"作业名"（默认取 profile 的 job_name）' + _LOCAL_HINT,
+    "--no-wait": '现在 neb 会询问"提交端点后是否立即返回、不等待收敛"' + _SPEC_HINT,
+    "--skip-endpoints": '现在 neb 会询问"是否跳过端点建档/提交/等待"' + _SPEC_HINT,
+    "--legacy-poscar": ('现在 geo 会询问"是否让松弛结构覆盖 POSCAR"；非交互请用环境变量 '
+                        'CP2KFLOW_LEGACY_POSCAR=1，或 spec 的 options.legacy_poscar'
+                        '（docs/commands.md）'),
+    "--dry-run": "请改用 --no-submit（效果完全相同，它是唯一保留的开关）",
+    "--submit": "提交本来就是默认行为，现在不需要任何开关",
+}
 
 
-#: 需要跟一个数值/取值的开关，避免其取值被当成位置参数（目录名/帧号）
-VALUE_FLAGS = {"--charge", "--mult", "--max-parallel", "--poll",
-               "--profile", "--input", "--output", "--job-name",
-               "--ci-steps", "--level", "--attempts", "--state",
-               "--scf-fallback", "--npt-virial"}
+def _reject_removed_flags(args):
+    """扫出已取消/未知的长开关，返回一条响亮的错误文本（没问题是 None）。
+
+    必须在任何位置参数解析之前调用：`neb --profile gpu` 若只跳过 `--profile`，
+    `gpu` 就会被当成目录名。带取值的开关连同取值一起被整条消息挡下，
+    因此这里不需要区分它是否带取值——错误信息永远是唯一的输出。
+    """
+    for token in args:
+        if not token.startswith("--"):
+            continue
+        key = token.split("=", 1)[0]
+        if key in ALLOWED_FLAGS:
+            continue
+        hint = REMOVED_FLAGS.get(key)
+        if hint is not None:
+            return f"[错误] {key} 已取消：{hint}"
+        return (f"[错误] 未知开关 {key}：命令行只保留 --no-submit（提交控制），"
+                f"其余控制都在执行过程中询问（docs/commands.md）")
+    return None
 
 
 def _positionals(args):
-    """过滤全局开关与其数值，避免 --no-spin / --max-parallel 4 被当成目录名吞掉。"""
-    out = []
-    i = 1
-    while i < len(args):
-        token = args[i]
-        if token.startswith("--"):
-            if token in VALUE_FLAGS:
-                i += 2          # 连它的数值一起跳过
-                continue
-            i += 1
-            continue
-        out.append(token)
-        i += 1
-    return out
+    """命令之后的位置参数（目录 / 帧号 / 子命令）。
 
-
-def _run_flags(args):
-    """解析提交/编排类开关（与物理量开关分开，这些不需要 ASE）。
-
-    提交控制只有一个开关 `--no-submit`；`--dry-run` 是它的**兼容别名**
-    （效果完全相同），`--submit` 也是兼容别名（提交本就是默认行为，故为无副作用空操作）。
-    两个别名都不进帮助菜单，只在 docs/commands.md 里登记。
+    走到这里时非法开关已经被 `_reject_removed_flags` 挡下，所以只需过滤
+    剩下的合法开关（`--no-submit` / `--template`）。注意单短横线 token
+    （如 `neb3 -1` 的帧号）是位置参数，不能被当成开关吃掉。
     """
-    flags = {"dry_run": False, "no_submit": False, "no_wait": False, "skip_endpoints": False,
-             "submit": False, "max_parallel": 0, "profile": None,
-             "input_file": None, "output_file": None, "job_name": None,
-             "print_only": False, "ci_neb": None, "ci_steps": None, "template": False,
-             "level": None, "attempts": None, "state": None,
-             "scf_fallback": 0, "npt_virial": None}
-    value_flags = {"--profile": "profile", "--input": "input_file",
-                   "--output": "output_file", "--job-name": "job_name"}
-    i = 1
-    while i < len(args):
-        token = args[i]
-        key, eq, inline = token.partition("=")
+    return [token for token in args[1:] if not token.startswith("--")]
+
+
+def _kept_flags(args):
+    """解析唯一保留的开关。返回 (no_submit, template)。"""
+    no_submit = False
+    template = False
+    for token in args[1:]:
         if token == "--no-submit":
-            flags["no_submit"] = True
-        elif token == "--dry-run":
-            # 兼容别名：旧脚本里的 --dry-run 与 --no-submit 完全等价
-            flags["dry_run"] = True
-            flags["no_submit"] = True
-        elif token == "--no-wait":
-            flags["no_wait"] = True
-        elif token == "--skip-endpoints":
-            flags["skip_endpoints"] = True
-        elif token == "--submit":
-            # 兼容别名：提交已是默认行为，接受但不改变任何行为
-            flags["submit"] = True
-        elif token == "--print":
-            flags["print_only"] = True
+            no_submit = True
         elif token == "--template":
-            flags["template"] = True
-        elif token == "--ci-neb":
-            flags["ci_neb"] = True
-        elif token == "--no-ci-neb":
-            flags["ci_neb"] = False
-        elif key == "--ci-steps":
-            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
-            try:
-                flags["ci_steps"] = int(raw)
-            except (TypeError, ValueError):
-                raise ValueError(f"--ci-steps 需要一个整数，收到 {raw!r}")
-            if not eq:
-                i += 1
-        elif key == "--npt-virial":
-            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
-            if raw is None:
-                raise ValueError("--npt-virial 后面缺少取值（XYZ / X / Y / Z / XY / XZ / YZ）")
-            flags["npt_virial"] = raw
-            if not eq:
-                i += 1
-        elif key == "--scf-fallback":
-            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
-            try:
-                flags["scf_fallback"] = int(raw)
-            except (TypeError, ValueError):
-                raise ValueError(f"--scf-fallback 需要一个整数，收到 {raw!r}")
-            if not eq:
-                i += 1
-        elif key == "--attempts":
-            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
-            try:
-                flags["attempts"] = int(raw)
-            except (TypeError, ValueError):
-                raise ValueError(f"--attempts 需要一个整数，收到 {raw!r}")
-            if not eq:
-                i += 1
-        elif key == "--state":
-            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
-            if raw is None:
-                raise ValueError("--state 后面缺少取值（如 OUT_OF_MEMORY / TIMEOUT / NODE_FAIL）")
-            flags["state"] = raw
-            if not eq:
-                i += 1
-        elif key == "--level":
-            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
-            try:
-                flags["level"] = int(raw)
-            except (TypeError, ValueError):
-                raise ValueError(f"--level 需要一个整数，收到 {raw!r}")
-            if not eq:
-                i += 1
-        elif key == "--max-parallel":
-            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
-            try:
-                flags["max_parallel"] = int(raw)
-            except (TypeError, ValueError):
-                raise ValueError(f"--max-parallel 需要一个整数，收到 {raw!r}")
-            if not eq:
-                i += 1
-        elif key in value_flags:
-            raw = inline if eq else (args[i + 1] if i + 1 < len(args) else None)
-            if raw is None:
-                raise ValueError(f"{key} 后面缺少取值")
-            flags[value_flags[key]] = raw
-            if not eq:
-                i += 1
-        i += 1
-    return flags
+            template = True
+    return no_submit, template
 
 
-def _generate_slurm_script(args, flags, positionals):
-    """`cp2kflow slurm`：按 profile 生成提交脚本（不再需要外源 .sh 母版）。"""
+# =========================================================================
+# ❓ 执行过程中的提问（回车 = 默认值，等于旧版不加开关的行为）
+# =========================================================================
+def _ask_profile():
+    """用哪个提交脚本配方；可用 profile 由 slurmgen 决定（内置 cpu/gpu + 环境变量扩展）。
+
+    序号与名字都接受：`[1] cpu` / `[2] gpu`，也可以直接敲 `gpu`（自定义 profile 只能敲名字）。
+    """
+    from core import slurmgen
+
+    table = slurmgen.profiles()
+    names = sorted(table)
+    by_index = {str(index): name for index, name in enumerate(names, 1)}
+    for index, name in enumerate(names, 1):
+        print(f"     [{index}] {name}：{table[name].header_comment or '自定义 profile'}")
+    default = "cpu" if "cpu" in table else names[0]
+    while True:
+        raw = ui.ask("  -> 用哪个提交脚本配方 profile（序号或名字）", default).strip().lower()
+        if raw in table:
+            return raw
+        if raw in by_index:
+            return by_index[raw]
+        print(f"     ⚠️  没有这个 profile: {raw!r}（可用: {' / '.join(names)}）")
+
+
+def _ask_max_parallel():
+    """aimd_grad 每波并行提交上限（0 = 一次全投）。"""
+    return ui.ask_int("  -> aimd_grad 每波并行提交的作业数上限（0 = 一次全投）", 0, minimum=0)
+
+
+def _ask_recover_attempts():
+    """neb 端点失败后的自动恢复次数（0 = 不自动恢复）。"""
+    return ui.ask_int("  -> neb 端点失败后的自动恢复次数（0 = 不自动恢复）", 0, minimum=0)
+
+
+def _ask_scf_level():
+    """scf 是否强制指定升级级别；返回级别（1/2/3）或 None（按阶梯自动推导）。"""
+    if not ui.ask_yes_no("  -> 是否强制指定 &SCF 升级级别（否 = 按阶梯自动推导）", default=False):
+        return None
+    return ui.ask_int("     -> 升级级别（1 = OT+DIIS，2 = OT+CG，3 = 关闭 OT + Smear）",
+                      1, minimum=1, maximum=3)
+
+
+def _ask_recover_options():
+    """recover 的自动恢复次数与失败判定来源；返回 (attempts, state 或 None)。"""
+    attempts = ui.ask_int("  -> 允许的自动恢复次数（0 = 只诊断不重投）", 1, minimum=0)
+    state = None
+    if ui.ask_yes_no("  -> 是否直接按 Slurm 状态判定（否 = 读日志特征）", default=False):
+        state = ui.ask("     -> 请输入 Slurm 状态（如 OUT_OF_MEMORY / TIMEOUT / NODE_FAIL / "
+                       "CANCELLED）", default="OUT_OF_MEMORY").strip().upper() or None
+    return attempts, state
+
+
+def _ask_legacy_poscar():
+    """geo：是否沿用旧行为（松弛结构覆盖 POSCAR）。
+
+    环境变量 CP2KFLOW_LEGACY_POSCAR=1 已经表态时不再提问，脚本/CI 走这条非交互通道。
+    """
+    if os.environ.get("CP2KFLOW_LEGACY_POSCAR") == "1":
+        print("  -> [兼容模式] CP2KFLOW_LEGACY_POSCAR=1：松弛结构将覆盖 POSCAR"
+              "（原始结构见 POSCAR.orig）")
+        return True
+    return ui.ask_yes_no("  -> 是否沿用旧行为：松弛结构覆盖 POSCAR（原结构归档为 POSCAR.orig）",
+                         default=False)
+
+
+def _restart_generates_script(sub_command, target_dir):
+    """`restart` 只有接力（断点续跑）才会现场生成 cp2k_restart.sh，纯清洗不需要问 profile。"""
+    if sub_command not in (None, "continue"):
+        return False
+    from flows import restart as restart_module
+
+    previous = os.getcwd()
+    os.chdir(target_dir)
+    try:
+        return bool(restart_module.detect_restart_targets()["restarts"])
+    finally:
+        os.chdir(previous)
+
+
+def _ask_workflow_name():
+    """`spec --template` 没给 workflow 时，列出可选项并询问（回车 = cell）。"""
+    from core import spec as spec_module
+
+    names = sorted(spec_module.WORKFLOW_TARGETS)
+    print("  可用 workflow: " + " / ".join(names))
+    while True:
+        raw = ui.ask("  -> 用哪个 workflow 生成骨架", default="cell").strip()
+        if raw in spec_module.WORKFLOW_TARGETS:
+            return raw
+        print(f"     ⚠️  没有这个 workflow: {raw!r}")
+
+
+# =========================================================================
+# 🖥 slurm：提交脚本生成器（细项也改为提问）
+# =========================================================================
+def _generate_slurm_script(positionals):
+    """`cp2kflow slurm [目录]`：按提问收集的细项生成提交脚本（不再需要外源 .sh 母版）。"""
     from core import slurmgen
     from core.fsutil import backup_file
     from core import slurm
 
     target_dir = positionals[0] if positionals else "."
-    input_file = flags["input_file"] or "cp2k.inp"
-    output_file = flags["output_file"] or (os.path.splitext(input_file)[0] + ".out")
-    profile_name = flags["profile"] or "cpu"
-    profile = slurmgen.get_profile(profile_name, job_name=flags["job_name"])
+    profile_name = _ask_profile()
+    input_file = ui.ask("  -> 输入文件名 INPUT_FILE", default="cp2k.inp").strip() or "cp2k.inp"
+    output_default = os.path.splitext(input_file)[0] + ".out"
+    output_file = ui.ask("  -> 输出文件名 OUTPUT_FILE", default=output_default).strip() \
+        or output_default
+    profile = slurmgen.get_profile(profile_name)
+    job_name = ui.ask("  -> 作业名（#SBATCH -J）", default=profile.job_name).strip() \
+        or profile.job_name
+    profile = slurmgen.get_profile(profile_name, job_name=job_name)
+    print_only = ui.ask_yes_no("  -> 是否只打印脚本内容、不落盘", default=False)
 
     text = slurmgen.render(profile, input_file=input_file, output_file=output_file)
-    if flags["print_only"]:
+    if print_only:
         print(text, end="")
         return 0
 
@@ -167,7 +237,8 @@ def _generate_slurm_script(args, flags, positionals):
         print(f"  -> 原有 {os.path.basename(target)} 已归档为 {os.path.basename(archived)}")
     slurmgen.write_script(target, profile, input_file=input_file, output_file=output_file)
     print(f"🎉 已生成提交脚本: {target}")
-    print(f"   配方 profile = {profile_name} | 输入 = {input_file} | 输出 = {output_file}")
+    print(f"   配方 profile = {profile_name} | 输入 = {input_file} | 输出 = {output_file}"
+          f" | 作业名 = {job_name}")
     print(f"   CP2K_BIN   = {slurmgen.resolve_cp2k_binary(profile)}")
     data_dir = profile.cp2k_data_dir or __import__("core.config", fromlist=["config"]).find_cp2k_data_dir()
     print(f"   data 目录   = {data_dir or '未探测到（脚本中已给出注释占位）'}")
@@ -185,37 +256,52 @@ def _dispatch(args):
         print_help_menu()
         return 1
 
+    # 已取消/未知开关先于一切解析：绝不让它的取值被当成目录名
+    problem = _reject_removed_flags(args)
+    if problem is not None:
+        print(problem)
+        return 1
+
     cmd_arg = args[0].lower()
     positionals = _positionals(args)
-    flags = _run_flags(args)
-    profile = flags["profile"] or "cpu"
-    # 唯一的提交控制决策：--no-submit（及其兼容别名 --dry-run）→ 只生成不提交。
+    no_submit, template = _kept_flags(args)
+    if template and cmd_arg != 'spec':
+        print("[错误] --template 只对 spec 有效：python cp2kflow.py spec --template [workflow]")
+        return 1
+    # 唯一的提交控制决策：--no-submit → 只生成不提交。
     # 各工作流的 "只生成" 参数仍叫 dry_run，语义未变，故无需改签名。
-    generate_only = flags["no_submit"] or flags["dry_run"]
+    generate_only = no_submit
 
     if cmd_arg == 'cell':
         from flows.opt import run_cell_opt_workflow
-        run_cell_opt_workflow(**_overrides(args))
+        # 自旋 / 电荷 / 多重度在工作流内部提问
+        run_cell_opt_workflow()
 
     elif cmd_arg == 'geo':
         from flows.opt import run_geo_opt_workflow
-        run_geo_opt_workflow()
+        run_geo_opt_workflow(legacy_poscar=_ask_legacy_poscar())
 
     elif cmd_arg == 'dos':
         from flows import esc
-        esc.run_pdos_workflow(profile=profile)
+        esc.run_pdos_workflow(profile=_ask_profile())
 
     elif cmd_arg == 'slurm':
-        return _generate_slurm_script(args, flags, positionals)
+        return _generate_slurm_script(positionals)
 
     elif cmd_arg == 'neb':
         from flows.neb.neb import run_neb_workflow
+        skip_endpoints = ui.ask_yes_no(
+            "  -> 是否跳过端点建档/提交/等待，直接用既有 IS/FS 收敛轨迹插值", default=False)
+        no_wait = False
+        if not skip_endpoints:
+            no_wait = ui.ask_yes_no("  -> 提交端点后是否立即返回（不等收敛，事后再接力）",
+                                    default=False)
+        profile = _ask_profile()
+        recover_attempts = _ask_recover_attempts()
         run_neb_workflow(positionals[0] if positionals else "neb",
-                         dry_run=generate_only, no_wait=flags["no_wait"],
-                         skip_endpoints=flags["skip_endpoints"], profile=profile,
-                         ci_neb=flags["ci_neb"], ci_steps=flags["ci_steps"],
-                         recover_attempts=flags["scf_fallback"],
-                         **_overrides(args))
+                         dry_run=generate_only, no_wait=no_wait,
+                         skip_endpoints=skip_endpoints, profile=profile,
+                         recover_attempts=recover_attempts)
 
     elif cmd_arg == 'scf':
         from core import scf_guard
@@ -245,8 +331,10 @@ def _dispatch(args):
         # 只是最后的 ui.submit_task 只回显手动 sbatch（与 recover 的语义一致）。
         if plan["action"] != "escalate":
             return 0 if plan["action"] != "investigate" else 1
-        if flags["level"] is not None:
-            plan["next_level"] = flags["level"]
+        # 需要在提问时同时打印可接受取值；回车 = 按阶梯自动推导（旧默认行为）
+        level = _ask_scf_level()
+        if level is not None:
+            plan["next_level"] = level
         applied = scf_guard.apply_level(inp_path, plan["next_level"])
         print(f"  ➔ 已升级 : 级别 {applied['level']}（{applied['label']}）| EPS_SCF={applied['eps_scf']}")
         if applied["backup"]:
@@ -261,12 +349,13 @@ def _dispatch(args):
         if not os.path.isdir(target_dir):
             print(f"[错误] 目录不存在: {target_dir}")
             return 1
-        if recovery.scf_guard.find_log(target_dir) is None and not flags["state"]:
-            print(f"[错误] {target_dir} 里没找到日志文件（*.out / *.log）；"
-                  "若只想按 Slurm 状态恢复，请加 --state <STATE>")
+        attempts, state = _ask_recover_options()
+        if recovery.scf_guard.find_log(target_dir) is None and not state:
+            print(f"[错误] {target_dir} 里没找到日志文件（*.out / *.log）。")
+            print("       若只想按 Slurm 状态恢复，请在提问处回答 y 并给出状态码"
+                  "（如 OUT_OF_MEMORY / TIMEOUT / NODE_FAIL）。")
             return 1
-        attempts = flags["attempts"] if flags["attempts"] is not None else 1
-        result = recovery.recover_directory(target_dir, state=flags["state"],
+        result = recovery.recover_directory(target_dir, state=state,
                                             attempts_left=attempts,
                                             submit=not generate_only)
         print(f"  ➔ 分类 : {result['category']}（{result['reason']}）")
@@ -281,34 +370,34 @@ def _dispatch(args):
 
     elif cmd_arg == 'spec':
         from core import spec as spec_module
-        if flags["template"]:
-            if not positionals:
-                print("用法: python cp2kflow.py spec --template <workflow>")
-                return 1
-            return spec_module.print_template(positionals[0])
+        if template:
+            workflow = positionals[0] if positionals else _ask_workflow_name()
+            return spec_module.print_template(workflow)
         if not positionals:
-            print("用法: python cp2kflow.py spec <规格文件.json>   |   spec --template <workflow>")
+            print("用法: python cp2kflow.py spec <规格文件.json>")
+            print("      python cp2kflow.py spec --template [workflow]"
+                  "（不给 workflow 会列出可选项并询问）")
             return 1
         return spec_module.run_spec_file(positionals[0],
                                          dry_run=True if generate_only else None)
 
     elif cmd_arg == 'neb3':
         from flows.neb.neb3 import run_neb3_workflow
-        run_neb3_workflow(positionals[0] if positionals else "-1", profile=profile)
+        run_neb3_workflow(positionals[0] if positionals else "-1", profile=_ask_profile())
 
     elif cmd_arg == 'aimd_single':
         from flows.aimd import run_aimd_single_workflow
+        # NPT 定向 VIRIAL 与自旋/电荷/多重度在工作流内部提问
         run_aimd_single_workflow(positionals[0] if positionals else "md",
-                                 dry_run=generate_only, profile=profile,
-                                 barostat_virial=flags["npt_virial"],
-                                 **_overrides(args))
+                                 dry_run=generate_only, profile=_ask_profile())
 
     elif cmd_arg == 'aimd_grad':
         from flows.aimd import run_aimd_grad_workflow
+        profile = _ask_profile()
+        max_parallel = _ask_max_parallel()
         run_aimd_grad_workflow(positionals[0] if positionals else "gradient_md",
-                               submit=not generate_only, max_parallel=flags["max_parallel"],
-                               dry_run=generate_only, profile=profile,
-                               barostat_virial=flags["npt_virial"], **_overrides(args))
+                               submit=not generate_only, max_parallel=max_parallel,
+                               dry_run=generate_only, profile=profile)
 
     elif cmd_arg == 'restart':
         # 统一入口：`restart [目录] [子命令]`。
@@ -325,6 +414,8 @@ def _dispatch(args):
         if not os.path.isdir(target_dir):
             print(f"[错误] 目录不存在: {target_dir}")
             return 1
+        # 只有真的会生成/改写接力脚本时才问配方（纯清洗、没断点都不问）
+        profile = _ask_profile() if _restart_generates_script(sub_command, target_dir) else "cpu"
         return restart.run_restart_command(sub_command, target_dir, profile=profile)
 
     elif cmd_arg == 'convert':

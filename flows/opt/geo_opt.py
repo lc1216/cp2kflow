@@ -7,7 +7,13 @@ from core import cp2kinp
 from ..common import (ase_read, ase_write, parse_last_frame, build_with_multiwfn, find_structure_file,
                       load_inherited_config, write_job_params)  #[cite: 7]
 
-def run_geo_opt_workflow():
+def run_geo_opt_workflow(legacy_poscar=False):
+    """固定单胞高精优化校准。
+
+    `legacy_poscar=True` 时松弛结构覆盖 POSCAR（旧行为）。命令行上的开关已取消，
+    改由执行向导提问（非交互走环境变量 CP2KFLOW_LEGACY_POSCAR=1 或 spec 的
+    options.legacy_poscar），因此这里只认参数、不再偷看 sys.argv。
+    """
     print("\n==================================================")
     print("     工作流 4 (geo_opt): 基于 cell_opt 母版高精缝合    ")
     print("==================================================")
@@ -25,13 +31,12 @@ def run_geo_opt_workflow():
         print(f"  ⚠️  [结构锁定]: 轨迹缺失，自动拉取 {fallback} 作为基底")
             
     # 🛡 数据安全：默认绝不覆盖用户的原始 POSCAR（它同时是 cell_opt 的输入底相）。
-    #   需要旧行为时可加 --legacy-poscar 或设置 CP2KFLOW_LEGACY_POSCAR=1。
-    legacy_poscar = ("--legacy-poscar" in sys.argv) or (os.environ.get("CP2KFLOW_LEGACY_POSCAR") == "1")
+    #   需要旧行为时在执行向导里回答"是"（或设置 CP2KFLOW_LEGACY_POSCAR=1）。
     if legacy_poscar:
         if os.path.exists("POSCAR") and not os.path.exists("POSCAR.orig"):
             shutil.copy2("POSCAR", "POSCAR.orig")
             print("  -> [安全备份] 原始输入结构已归档为 POSCAR.orig")
-        print("  ⚠️  [兼容模式] --legacy-poscar：松弛后结构将覆盖 POSCAR（原始结构见 POSCAR.orig）")
+        print("  ⚠️  [兼容模式] 松弛后结构将覆盖 POSCAR（原始结构见 POSCAR.orig）")
         poscar_name = "POSCAR"
     else:
         poscar_name = "POSCAR.relaxed"

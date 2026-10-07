@@ -140,7 +140,7 @@ class CellOptChargeSpinTests(_NeedsFakeData):
     def test_spin_override_skips_prompt_and_locks_uks(self):
         with workdir("cellopt-spin-flag"):
             write_poscar(symbols=("Fe", "Cl", "Cl"), positions=((0, 0, 0), (1, 0, 0), (0, 1, 0)))
-            # 给了 --spin 后不再询问自旋，答案序列相应少一项
+            # spin=True（提问处已点名）后不再询问自旋，答案序列相应少一项
             with fake_multiwfn(_write_template), patched_inputs(["1", "y", "", "", "", "", "1", "1", ""]):
                 run_silently(cell_opt.run_cell_opt_workflow, spin=True)
 
@@ -156,8 +156,8 @@ class CellOptChargeSpinTests(_NeedsFakeData):
                     run_silently(cell_opt.run_cell_opt_workflow, spin=False)
 
             message = str(ctx.exception)
-            self.assertIn("--charge", message)
-            self.assertIn("--no-spin", message)
+            self.assertIn("净电荷 CHARGE", message)
+            self.assertIn("自旋极化 UKS", message)
 
     def test_no_spin_with_even_electron_count_is_closed_shell(self):
         with workdir("cellopt-even-rks"):
@@ -184,7 +184,7 @@ class CellOptChargeSpinTests(_NeedsFakeData):
     def test_explicit_mult_is_honoured_when_parity_allows(self):
         with workdir("cellopt-mult-flag"):
             write_poscar()
-            # 只给 --mult，自旋仍走交互提问，故需要完整答案序列
+            # 只给 mult，自旋仍走交互提问，故需要完整答案序列
             with fake_multiwfn(_write_template), patched_inputs(CELL_OPT_ANSWERS_UZH):
                 run_silently(cell_opt.run_cell_opt_workflow, mult=8)
 

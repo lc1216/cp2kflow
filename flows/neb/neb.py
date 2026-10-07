@@ -121,8 +121,7 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
         consider_spin = cfg.uks if not spin_choice else (spin_choice != 'n')
     else:
         consider_spin = bool(spin)
-        print(f"  -> 是否考虑自旋极化 (UKS)? 由命令行开关锁定为 "
-              f"{'开启 (--spin)' if consider_spin else '关闭 (--no-spin)'}")
+        print(f"  -> 是否考虑自旋极化 (UKS)? 已按点名值锁定为 {'开启' if consider_spin else '关闭'}")
 
     print("\n[🎯 第二部分: NEB 橡皮筋路径优化参数配置]")
     n_replicas = int(input("  -> 请输入 NEB 路径总图像数 NUMBER_OF_REPLICA [默认 9]: ").strip() or "9")
@@ -195,7 +194,7 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
     # 写入端点 geo_opt.inp
     for d, cur_atoms, role in [(is_dir, is_atoms, "IS"), (fs_dir, fs_atoms, "FS")]:
         if skip_endpoints and os.path.exists(os.path.join(d, "geo_opt.inp")):
-            print(f"  ⏭  [--skip-endpoints] 保留既有 {d}/geo_opt.inp，不覆盖")
+            print(f"  ⏭  [跳过端点] 保留既有 {d}/geo_opt.inp，不覆盖")
             continue
         new_inp_lines = []
         skip_coord = False
@@ -238,7 +237,7 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
 
     print("\n🚀 [Stage 1/3] 正在全自动提交 IS 与 FS 结构优化...")
     if skip_endpoints:
-        print("\n⏭  [--skip-endpoints] 跳过端点提交与等待，直接校验既有收敛状态。")
+        print("\n⏭  [跳过端点] 跳过端点提交与等待，直接校验既有收敛状态。")
         for _d in (is_dir, fs_dir):
             if not check_opt_convergence(_d):
                 print(f"  ⚠️  {_d} 未检测到 GEOMETRY OPTIMIZATION COMPLETED，"
@@ -258,10 +257,11 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
             sys.exit(1)
 
         if no_wait:
-            print("\n⏸  [--no-wait] 已提交端点作业，不再等待。")
+            print("\n⏸  [不等待] 已提交端点作业，不再等待。")
             print(f"   IS Job = {job_is}   FS Job = {job_fs}")
-            print("   端点收敛后重跑本流水线时加 --skip-endpoints，可直接进入插值+提交 NEB 阶段：")
-            print(f"     python cp2kflow.py neb {base_dir} --skip-endpoints")
+            print("   端点收敛后重跑本流水线时，在"
+                  "「是否跳过端点建档/提交/等待」处回答 y（或 spec 传 skip_endpoints=true），"
+                  "可直接进入插值+提交 NEB 阶段。")
             return
 
         # ---------------------------------------------------------
@@ -483,7 +483,7 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
 
     print("\n🚀 正在提交最终 NEB 橡皮筋优化作业...")
     # A1：单作业提交统一走 ui.submit_task（与 aimd_single 等同一出口；
-    # --dry-run 由 ui.plan_submission 短路，只回显不提交）
+    # --no-submit 由 ui.plan_submission 短路，只回显不提交）
     job_neb = ui.submit_task(path_dir, dry_run=dry_run, submit=True)
     if not job_neb:
         # 路径作业是"投递后即返回"——本流程不等待它跑完，因此这里唯一能判定的失败是

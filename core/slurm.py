@@ -238,7 +238,8 @@ def submit(work_dir=".", script_name=DEFAULT_SCRIPT, *, dependency=None, array=N
 
     args = build_submit_args(script_name, dependency=dependency, array=array)
     if dry_run:
-        print(f"  [dry-run] (cd {os.path.abspath(work_dir)} && {' '.join(args)})")
+        # 命令行上只剩 --no-submit（旧 --dry-run 已取消），因此这里也按用户的说法回显
+        print(f"  [只生成] (cd {os.path.abspath(work_dir)} && {' '.join(args)})")
         return None
 
     res = _run(args, cwd=work_dir)

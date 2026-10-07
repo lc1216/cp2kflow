@@ -9,7 +9,7 @@ import os
 import unittest
 from unittest import mock
 
-from helpers import captured, read, run_silently, workdir, write
+from helpers import captured, patched_inputs, read, run_silently, workdir, write
 
 import cp2kflow
 from core import recovery, slurm
@@ -165,6 +165,8 @@ class RecoverDirectoryTests(unittest.TestCase):
 
 
 class RecoverCliTests(unittest.TestCase):
+    """CLI 层：控制全靠提问（次数 / 是否按 Slurm 状态判定），不再有开关。"""
+
     def _fixture(self, log=SCF_FAILED):
         write("cp2k.inp", INPUT)
         write("cp2k.out", log)
@@ -173,7 +175,9 @@ class RecoverCliTests(unittest.TestCase):
     def test_cli_reports_classification_without_submitting(self):
         with workdir("rec-cli"):
             self._fixture(log=TIMEOUT_LOG)
-            _, output = run_silently(cp2kflow.main, ["recover", ".", "--attempts", "3"])
+            # 提问：允许的恢复次数 3 / 是否按 Slurm 状态判定 → 否（读日志）
+            with patched_inputs(["3", ""]):
+                _, output = run_silently(cp2kflow.main, ["recover", "."])
 
             self.assertIn("timeout", output)
             self.assertIn("不要", output)
@@ -181,9 +185,8 @@ class RecoverCliTests(unittest.TestCase):
     def test_cli_escalates_on_scf_and_prints_resubmit(self):
         with workdir("rec-cli-scf"):
             self._fixture()
-            with mock.patch.object(slurm, "submit") as submit:
-                _, output = run_silently(cp2kflow.main, ["recover", ".", "--attempts", "3",
-                                                         "--no-submit"])
+            with mock.patch.object(slurm, "submit") as submit, patched_inputs(["3", ""]):
+                _, output = run_silently(cp2kflow.main, ["recover", ".", "--no-submit"])
 
             submit.assert_not_called()          # --no-submit：只升级 + 回显手动命令
             self.assertIn("已升级", output)
@@ -192,19 +195,21 @@ class RecoverCliTests(unittest.TestCase):
     def test_cli_escalates_on_scf_and_resubmits_by_default(self):
         with workdir("rec-cli-scf-default"):
             self._fixture()
-            with mock.patch.object(slurm, "submit", return_value="4242") as submit:
-                _, output = run_silently(cp2kflow.main, ["recover", ".", "--attempts", "3"])
+            with mock.patch.object(slurm, "submit", return_value="4242") as submit, \
+                 patched_inputs(["3", ""]):
+                _, output = run_silently(cp2kflow.main, ["recover", "."])
 
-            submit.assert_called_once_with(".")     # 默认提交，不再需要 --submit
+            submit.assert_called_once_with(".")     # 默认提交，不需要任何"确认提交"开关
             self.assertIn("4242", output)
             self.assertIn("已重投", output)
 
     def test_cli_state_override_wins(self):
         with workdir("rec-cli-state"):
             self._fixture(log=SCF_FAILED)
-            with mock.patch.object(slurm, "submit") as submit:
-                _, output = run_silently(cp2kflow.main,
-                                         ["recover", ".", "--state", "OUT_OF_MEMORY"])
+            # 提问：次数回车（默认 1）/ 按 Slurm 状态判定 = y / 状态 = OUT_OF_MEMORY
+            with mock.patch.object(slurm, "submit") as submit, \
+                 patched_inputs(["", "y", "OUT_OF_MEMORY"]):
+                _, output = run_silently(cp2kflow.main, ["recover", "."])
 
             submit.assert_not_called()
             self.assertIn("memory", output)
@@ -213,7 +218,7 @@ class RecoverCliTests(unittest.TestCase):
     def test_cli_missing_log_is_an_error(self):
         with workdir("rec-cli-nolog"):
             write("cp2k.inp", INPUT)
-            with captured() as buf:
+            with captured() as buf, patched_inputs(["", ""]):   # 次数默认 / 不按状态判定
                 code = cp2kflow.main(["recover", "."])
 
             self.assertEqual(code, 1)

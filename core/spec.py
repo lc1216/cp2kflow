@@ -11,6 +11,11 @@
 3. `answers` 按顺序喂给 `input()`；回答不够时立刻抛错并**回显具体那条提问**，
    这样提示词改动后能一眼定位要补哪一项。
 
+⚠️ 命令行只剩 `--no-submit` 一个开关（提交控制），其余控制全部改为"执行过程中提问"，
+所以 **`options` 是非交互控制的唯一通道**：`profile` / `max_parallel` / `ci_neb` /
+`ci_steps` / `barostat_virial` / `recover_attempts` / `spin` / `charge` / `mult` /
+`legacy_poscar` … 都在这里传，写错名字会被函数签名校验立刻拒绝。
+
 规格文件用 JSON（标准库，零依赖）；装了 PyYAML 时也接受 YAML。
 
 示例（cell）::
@@ -51,20 +56,26 @@ WORKFLOW_TARGETS = {
     "conv_neb_force": ("flows.conv", "run_neb_force_workflow"),
 }
 
-#: 文档用途：各工作流的提问顺序（与代码/测试一致；answers 不足时会报出具体提问）
+#: 文档用途：各工作流**内部**的提问顺序（与代码/测试一致；answers 不足时会报出具体提问）。
+#:
+#: ⚠️ 命令行只剩 `--no-submit` 一个开关，其余控制全部改为"执行过程中提问"：
+#: 其中一类提问发生在**进入工作流之前**（执行向导层：提交脚本配方 profile、neb 的
+#: 跳过端点/立即返回/恢复次数、aimd_grad 的并行上限、scf 的升级级别、recover 的
+#: 恢复次数与 Slurm 状态、slurm 的细项）。那些提问**不占 answers**——非交互时一律
+#: 通过 `options` 传（见下表 options 列），因此这里的顺序只覆盖工作流内部的提问。
 PROMPT_ORDERS = {
-    "cell": ["协议集 1/2", "自旋 UKS y/n（--spin/--no-spin 可跳过）", "沿用默认 MAG/U y/n",
+    "cell": ["协议集 1/2", "自旋 UKS y/n（spec 可用 options.spin 跳过）", "沿用默认 MAG/U y/n",
              "MAX_ITER", "TRUST_RADIUS", "EPS_SCF (eV)", "MAX_SCF", "SCF 算法 1/2",
              "OT 加速器 1/2", "收敛力阈值 (eV/Å)"],
-    "geo": ["无提问"],
+    "geo": ["无提问（options.legacy_poscar 控制是否覆盖 POSCAR；执行向导会先问一次）"],
     "dos": ["GW 自洽层级 1/2/3 (G0W0/evGW0/evGW)", "QUADRATURE_POINTS",
             "CORR_MOS_OCC", "CORR_MOS_VIRT", "PDOS NLUMO", "PDOS COMPONENTS",
             "是否展开高级选项 y/N", "（高级）EV_GW_ITER", "（高级）ADDED_MOS",
             "（高级）WFC_GPW CUTOFF", "（高级）WFC_GPW REL_CUTOFF",
             "（高级）WFC_GPW EPS_FILTER"],
-    "neb": ["目标元素", "起点序号", "终点序号", "自旋 y/n（--spin/--no-spin 可跳过）",
+    "neb": ["目标元素", "起点序号", "终点序号", "自旋 y/n（spec 可用 options.spin 跳过）",
             "NUMBER_OF_REPLICA", "NSTEPS_IT", "K_SPRING", "插值 1/2", "优化算法 1/2",
-            "（仅 DIIS）最大步数", "CI-NEB y/n（--ci-neb/--no-ci-neb 可跳过）",
+            "（仅 DIIS）最大步数", "CI-NEB y/n（spec 可用 options.ci_neb 跳过）",
             "（仅启用 CI）NSTEPS_IT", "收敛力阈值", "Slurm 墙钟"],
     "neb3": ["优化算法 1/2", "最大步数", "BACKUP_COPIES"],
     "aimd_single": ["是否删原子 y/n", "（删）元素", "（删）个数", "（删）方式 1/2",

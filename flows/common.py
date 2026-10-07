@@ -1,5 +1,4 @@
 import os
-import sys
 import glob
 import re
 import subprocess
@@ -346,14 +345,14 @@ def compute_charge_multiplicity(atoms, kinds, *, parent_charge=0, parent_mult=1,
 
     规则（这是全工具唯一允许决定这三个量的地方）：
       1. q 全部已知时 N = Σq - CHARGE；任一元缺 q 则跳过奇偶校验并提示。
-      2. UKS 关闭（RKS）：N 必须为偶数，否则报错并给出 --spin / --charge 建议，
+      2. UKS 关闭（RKS）：N 必须为偶数，否则报错并给出自旋/净电荷的具体建议，
          绝不再"偷偷加电荷"或写一个被 RKS 忽略的 MULTIPLICITY。
       3. UKS 开启：多重度优先由 Σ(&KIND MAGNETIZATION) + 1 得到（支持删原子后自动
          重算），无任何 MAGNETIZATION 时才沿用母版多重度；
          若与 N 奇偶冲突则 ±1 微调（沿用 +1）——派生值是**估计**，微调属于容差。
-      4. 命令行 --charge / --mult / --spin 优先级最高。
-      5. 显式 --mult 与 N 的奇偶冲突时**报错**而不是静默改数：用户点名的值无法满足
-         就必须大声失败，否则这个开关看起来是坏的（与"RKS+奇数电子报错"同一先例）。
+      4. 显式点名（执行向导的提问，或 spec 的 options.spin/charge/mult）优先级最高。
+      5. 显式 mult 与 N 的奇偶冲突时**报错**而不是静默改数：用户点名的值无法满足
+         就必须大声失败，否则这个控制看起来是坏的（与"RKS+奇数电子报错"同一先例）。
     """
     symbols = _symbols_of(atoms)
     counts: Dict[str, int] = {}
@@ -392,7 +391,7 @@ def compute_charge_multiplicity(atoms, kinds, *, parent_charge=0, parent_mult=1,
 
     if mult_override is not None:
         multiplicity = int(mult_override)
-        source = "命令行 --mult 指定"
+        source = "显式指定（提问 / spec options.mult）"
     elif uks and mag_known:
         multiplicity = int(round(unpaired)) + 1
         source = f"Σ&KIND MAGNETIZATION = {unpaired:g} → MULT = Σ+1"
@@ -401,13 +400,15 @@ def compute_charge_multiplicity(atoms, kinds, *, parent_charge=0, parent_mult=1,
         multiplicity = 1
         source = "当前结构已无任何磁性元素 → 单重态"
         notes.append("母版中的磁性元素已被全部移除，自旋态回落为单重态；"
-                     "如需保留高自旋请用 --mult 指定。")
+                     "如需保留高自旋，请在“自旋多重度 MULTIPLICITY”提问处指定"
+                     "（spec: options.mult）。")
     else:
         multiplicity = int(parent_mult)
         source = "继承母版 MULTIPLICITY"
         if uks and not mag_known:
             notes.append("母版未提供任何 MAGNETIZATION，无法按磁矩重算，沿用母版多重度。"
-                         "如需指定请用 --mult N。")
+                         "如需指定，请在“自旋多重度 MULTIPLICITY”提问处填 N"
+                         "（spec: options.mult）。")
 
     if not uks:
         multiplicity = 1
@@ -416,15 +417,18 @@ def compute_charge_multiplicity(atoms, kinds, *, parent_charge=0, parent_mult=1,
                 f"闭壳层(RKS)要求偶数电子，但 [{label}] 当前为 {n_electrons} 个"
                 f"（Σ价电子={total_valence}, CHARGE={charge}，元素 {','.join(sorted(counts))}）。\n"
                 f"       请任选其一后重跑：\n"
-                f"         · 允许自旋极化：去掉 --no-spin（或让母版 UKS=.TRUE.）\n"
-                f"         · 显式指定净电荷：--charge {charge + 1} 或 --charge {charge - 1}"
+                f"         · 允许自旋极化：在“是否考虑自旋极化 UKS”提问处回答 y"
+                f"（spec: options.spin=true）\n"
+                f"         · 显式指定净电荷：在“净电荷 CHARGE”提问处填 {charge + 1} 或 {charge - 1}"
+                f"（spec: options.charge）"
             )
     elif not valence_known:
         notes.append("元素 " + ",".join(missing) + " 缺少价电子数 q（BASIS_SET/POTENTIAL 无 -qN 后缀），"
-                     "已跳过奇偶校验；必要时请用 --mult/--charge 手工锁定。")
+                     "已跳过奇偶校验；必要时请在“自旋多重度 MULTIPLICITY”/“净电荷 CHARGE”"
+                     "提问处手工锁定（spec: options.mult / options.charge）。")
     elif (n_electrons + multiplicity) % 2 != 1:
-        # 显式 --mult 是**用户请求**：无法满足时必须报错，绝不能静默改数
-        # （静默把 5 写成 6 会让 --mult 看起来是坏的）。派生路径（ΣMAG + 1）只是
+        # 显式多重度是**用户请求**：无法满足时必须报错，绝不能静默改数
+        # （静默把 5 写成 6 会让"指定多重度"看起来是坏的）。派生路径（ΣMAG + 1）只是
         # 估计，同一奇偶规则下的 ±1 微调属于容差，继续自动修正。
         if mult_override is not None:
             parity = "奇数" if n_electrons % 2 else "偶数"
@@ -434,7 +438,8 @@ def compute_charge_multiplicity(atoms, kinds, *, parent_charge=0, parent_mult=1,
             raise ChargeSpinError(
                 f"请求 MULTIPLICITY {multiplicity}，但 [{label}] CHARGE {charge} → "
                 f"{n_electrons} 个电子（{parity}），多重度必须为{need}；"
-                f"请改用 {'/'.join(str(m) for m in legal)} 或调整 --charge。"
+                f"请改用 {'/'.join(str(m) for m in legal)}，或调整“净电荷 CHARGE”"
+                f"（spec: options.charge）。"
             )
         old = multiplicity
         multiplicity += 1
@@ -442,7 +447,8 @@ def compute_charge_multiplicity(atoms, kinds, *, parent_charge=0, parent_mult=1,
                      f"已自动 +1 调整为 {multiplicity}。")
 
     if mult_override is not None and multiplicity == int(mult_override):
-        print(f"  [自旋锁定] MULTIPLICITY 由命令行锁定为 {multiplicity}")
+        print(f"  [自旋锁定] MULTIPLICITY 已按指定值锁定为 {multiplicity}"
+              f"（提问 / spec options.mult）")
 
     return ChargeSpinDecision(
         charge=charge,
@@ -476,32 +482,6 @@ def print_charge_spin_report(decision: ChargeSpinDecision, title="电子/自旋�
     for note in decision.notes:
         print(f"  ⚠️  {note}")
     print("-" * 70)
-
-
-def cli_overrides(argv=None) -> Dict[str, Optional[object]]:
-    """解析全局物理量覆盖开关：--spin / --no-spin / --charge N / --mult N。"""
-    args = list(sys.argv[1:] if argv is None else argv)
-    out: Dict[str, Optional[object]] = {"spin": None, "charge": None, "mult": None}
-    i = 0
-    while i < len(args):
-        a = args[i]
-        try:
-            if a == "--spin":
-                out["spin"] = True
-            elif a == "--no-spin":
-                out["spin"] = False
-            elif a == "--charge" or a == "--mult":
-                if i + 1 >= len(args):
-                    raise ChargeSpinError(f"{a} 后面缺少数值")
-                out[a[2:]] = int(args[i + 1])
-                i += 1
-            elif a.startswith("--charge=") or a.startswith("--mult="):
-                key = a[2:].split("=", 1)[0]
-                out[key] = int(a.split("=", 1)[1])
-        except ValueError:
-            raise ChargeSpinError(f"命令行参数 {a} 的数值无法解析为整数")
-        i += 1
-    return out
 
 
 # =========================================================================

@@ -45,7 +45,7 @@ python tests/_demo_fix_evidence.py
 
 ## 覆盖清单
 
-- `test_cli.py`：命令路由、全局开关解析（`--spin/--no-spin/--charge/--mult`）、异常兜底
+- `test_cli.py`：命令路由、**已取消开关的大声报错**（含"取值不许被当成目录名"）、异常兜底
 - `test_cli_entrypoint.py`：真实 `python cp2kflow.py <cmd>` 子进程——退出码、任意工作目录下可用、缺 POSCAR 时的干净失败
 - `test_dependencies.py`：屏蔽 ASE 后的依赖边界——`help`/`restart`/`convert` 仍可用，`cell` 报错干净（不吐堆栈）
 - `test_slurm.py`：提交脚本改写（有/无引号、长选项 `--time=`/`--job-name=`、缺行补插、缩进保留、无关行不动、墙钟规范化）
@@ -55,9 +55,9 @@ python tests/_demo_fix_evidence.py
   主日志回退选择）、CELL_OPT 内压列、AIMD `&CONSTRAINT` 继承、`--ntasks` 核数推断、
   restart 备份轮转
 - `test_slurmgen.py`：CPU/GPU profile 渲染与字段、路径推导、binary/env 覆盖、
-  profile JSON 覆盖、就地生成 vs 改写、dry-run、脚本结构自检（Linux 上另有 `bash -n`）
+  profile JSON 覆盖、就地生成 vs 改写、只生成不提交（内部 `dry_run`）、脚本结构自检（Linux 上另有 `bash -n`）
 - `test_slurm_jobs.py`：作业层——提交解析 Job ID、`squeue`→`sacct` 状态回退、连续 UNKNOWN 的宽限、
-  超时、失败作业清单、`--max-parallel` 分波、dry-run 不提交
+  超时、失败作业清单、`max_parallel` 分波、只生成不提交（内部 `dry_run`）
 - `test_config.py`：CP2K data 目录探测优先级、UZH/GTH 基组解析、TM 表 JSON 覆盖、POTENTIAL 价电子补全
 - `test_restart.py`：`cp2k_restart.sh` 的 INPUT_FILE / OUTPUT_FILE 改写、最新断点选择、Slurm 日志不被误当主日志
 - `test_cell_opt.py`：`POTENTIAL`/`BASIS_SET` 后缀不被重复追加、`RUN_TYPE` 强制、磁性/Hubbard 注入、陈旧产物的备份与失败退出、电荷/自旋裁决与开关
@@ -99,8 +99,8 @@ python tests/_demo_fix_evidence.py
 | `slurm.read_task_count` | `NPROC_REP` 按脚本真实核数推断：优先 `--ntasks`/`-n`，其次 `--nodes × --ntasks-per-node` |
 | `restart.py` | 固定名 `.bak` 仍是缝合锚点，但上一份备份轮转为时间戳文件而不是被删掉 |
 | `restart.py` | 按 PROJECT 前缀分组断点文件：多项目时让用户选（避免误接力别人的计算）；同项目内优先 `-1.restart`（CP2K 语义上恒为最新）；并提示 `*RESTART.wfn` 与已含 `&EXT_RESTART` 的输入 |
-| `neb/neb.py` | 爬坡像 CI-NEB：`&CI_NEB` 段（存在即启用）+ `NSTEPS_IT`；交互提问或 `--ci-neb`/`--no-ci-neb`/`--ci-steps` 锁定 |
-| `spec.py` | 非交互任务规格：`workflow` + `options` + `answers`；参数用真实函数签名校验，回答不足时报出具体提问。CLI：`spec <file.json>` / `spec --template <workflow>`（YAML 需 PyYAML） |
+| `neb/neb.py` | 爬坡像 CI-NEB：`&CI_NEB` 段（存在即启用）+ `NSTEPS_IT`；交互提问（`spec` 用 `options.ci_neb` / `options.ci_steps` 跳过） |
+| `spec.py` | 非交互任务规格：`workflow` + `options` + `answers`；参数用真实函数签名校验，回答不足时报出具体提问。CLI：`spec <file.json>` / `spec --template [workflow]`（省略 workflow 时提问；YAML 需 PyYAML） |
 | `aimd/utils.py` | 初速度语义修正（**手册核对后才动手**）：`&VELOCITY` 属于 `FORCE_EVAL/SUBSYS`（显式速度数据、无温度关键字），母版继承来的显式初速度默认**丢弃**，改由 `&MD TEMPERATURE` 重新随机生成；需要时可显式保留。另可写 `&GLOBAL/SEED` 让随机初速度可复现 |
 | `aimd/utils.py` | 定压系综判定修正：`NPT_I/NPT_F/NPT_IA/NPE_F/NPE_I` 都给 `&BAROSTAT`；`NPE_*`（恒压不控温）不再被塞进 `&THERMOSTAT`。`&BAROSTAT` 不写 `TYPE`（该段没有此关键字） |
 | `esc.py` | GW/PDOS 参数面板（自洽层级 / 修正轨道数 / 频率积分点数 / PDOS 展开），并修正三处与官方做法不一致的地方，见下 |
@@ -118,7 +118,7 @@ python tests/_demo_fix_evidence.py
 SCF 是否收敛取决于集群上真实跑出的结果，生成器无法预判，因此做成**事后闭环**：
 
 ```
-python cp2kflow.py scf [目录] [--level N] [--no-submit]
+python cp2kflow.py scf [目录] [--no-submit]
 ```
 
 `detect_scf_failure(日志)` → `plan_recovery()` → `apply_level(&SCF, 下一级)` → 时间戳备份 → （可选）重投。
@@ -171,12 +171,15 @@ doc.find("FORCE_EVAL/SUBSYS/COORD").replace_body([...])  # 替换段体
 
 ## 提交与编排（Phase 4）
 
-| 开关 | 作用 |
+命令行只剩 `--no-submit` 一个开关；编排类控制（`neb` 的跳过端点/立即返回、
+`aimd_grad` 的并行上限、`recover` 的恢复次数等）一律在执行过程中提问：
+
+| 控制 | 作用 |
 |---|---|
-| `--no-submit` | **唯一的提交控制开关**：只生成输入/脚本，回显将执行的 sbatch 命令，不提交（默认提交；`--dry-run` 为等价别名） |
-| `--no-wait` | `neb` 提交端点后立即返回，并打印接力命令 |
-| `--skip-endpoints` | `neb` 跳过端点建档/提交/等待，直接用既有 IS/FS 收敛轨迹插值 |
-| `--max-parallel N` | `aimd_grad` 批量提交时每波并行上限；N>0 时分波提交（队列友好） |
+| `--no-submit` | **唯一的提交控制开关**：只生成输入/脚本，回显将执行的 sbatch 命令，不提交（默认提交） |
+| 提问：提交端点后立即返回 | `neb` 提交端点后立即返回，并打印接力提示 |
+| 提问：跳过端点建档/提交/等待 | `neb` 直接用既有 IS/FS 收敛轨迹插值 |
+| 提问：每波并行上限 | `aimd_grad` 批量提交时每波并行上限；N>0 时分波提交（队列友好） |
 
 等待语义（`slurm.wait_for`，替换了原先 neb 的守护循环）：
 
@@ -192,12 +195,13 @@ doc.find("FORCE_EVAL/SUBSYS/COORD").replace_body([...])  # 替换段体
 修改自旋逻辑时只改这一处，并同步 `test_charge_spin.py`。规则见函数 docstring，核心是：
 
 1. `N = Σq - CHARGE`；任一元缺 `-qN` 后缀则跳过奇偶校验并告警（不再猜）。
-2. UKS 关闭时 `N` 必须为偶数，否则报错并给出 `--spin` / `--charge` 的具体建议（不再偷偷加电荷）。
+2. UKS 关闭时 `N` 必须为偶数，否则报错并给出"在自旋极化提问处回答 y" /
+   "把净电荷 CHARGE 填成 N±1"（`spec`: `options.spin` / `options.charge`）的具体建议（不再偷偷加电荷）。
 3. UKS 开启时多重度优先由 `Σ(&KIND MAGNETIZATION) + 1` 推导（删原子后自动下降）；
    磁性原子被删光则回落单重态；母版没有磁矩信息时才沿用母版多重度。
-4. 命令行 `--charge / --mult / --spin` 优先级最高：显式 `--mult` 与 `N` 奇偶冲突时
-   **报错**（不再静默改数），相容时原样写入并打印 `[自旋锁定]` 提示；
-   只有**派生**路径（`ΣMAG + 1`，无 `--mult`）保留 ±1 奇偶微调。
+4. 显式点名的多重度（提问处的值，或 `spec` 的 `options.mult`）优先级最高：
+   与 `N` 奇偶冲突时**报错**（不再静默改数），相容时原样写入并打印 `[自旋锁定]` 提示；
+   只有**派生**路径（`ΣMAG + 1`，没有显式指定）保留 ±1 奇偶微调。
 
 
 ## 新增回归的做法

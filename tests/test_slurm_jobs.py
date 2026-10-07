@@ -78,7 +78,7 @@ class SubmitTests(unittest.TestCase):
 
         self.assertIsNone(job_id)
         self.assertEqual(calls, [])
-        self.assertIn("[dry-run]", buf.getvalue())
+        self.assertIn("[只生成]", buf.getvalue())      # 命令行开关现在叫 --no-submit
         self.assertIn("sbatch cp2k_slurm.sh", buf.getvalue())
 
     def test_missing_sbatch_is_reported(self):

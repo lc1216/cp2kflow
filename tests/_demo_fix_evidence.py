@@ -153,7 +153,7 @@ def demo_phase3_config_slurm():
 
 
 def demo_phase4_job_layer():
-    """Phase 4 证据：dry-run 预览 + 作业状态推进（不需要真实集群）。"""
+    """Phase 4 证据：只生成不提交的预览 + 作业状态推进（不需要真实集群）。"""
     print("=" * 78)
     print("[Phase4] Slurm 作业层：批量提交预览 + 状态推进 + 失败诊断")
     print("=" * 78)
@@ -162,7 +162,7 @@ def demo_phase4_job_layer():
     with workdir("demo-slurm"):
         for name in ("grad_00", "grad_01", "grad_02"):
             write(os.path.join(name, "cp2k_slurm.sh"), SLURM_TEMPLATE)
-        print("   --dry-run 批量提交预览（不会真的提交）:")
+        print("   --no-submit 批量提交预览（不会真的提交）:")
         slurm.submit_many(["grad_00", "grad_01", "grad_02"], dry_run=True)
 
     # 用脚本化的状态序列模拟两个作业：一个跑完，一个失败

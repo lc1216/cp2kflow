@@ -77,10 +77,10 @@ class HelpMenuBudgetTests(unittest.TestCase):
             "长描述应压缩并搬进 docs/commands.md")
 
     def test_menu_shows_only_the_submit_control_switch(self):
-        """提交控制只留 --no-submit；旧的逐命令"开关动物园"不许回到菜单里。
+        """命令行只剩 --no-submit；已取消的开关一个都不许回到菜单里。
 
-        菜单只负责说"默认提交，不想提交加 --no-submit"，其余开关（--profile /
-        --max-parallel / ...）只在一行里点名，完整说明在 docs/commands.md。
+        菜单只负责说"默认提交，不想提交加 --no-submit"和"其余控制在执行过程中提问、
+        脚本/CI 走 spec 的 options"，细节都在 docs/commands.md。
         """
         text = _menu_text()
 
@@ -93,15 +93,19 @@ class HelpMenuBudgetTests(unittest.TestCase):
                      "强制开/关 UKS 自旋极化（省略即交互询问，优先继承母版）",
                      "neb 爬坡像 CI-NEB（默认先做 5 步 IT-NEB）"):
             self.assertNotIn(gone, text, f"帮助菜单不该再逐条解释开关：{gone!r}")
-        # 两个兼容别名不许被广告
+        # 兼容别名随开关一起取消，不许被广告
         self.assertNotIn("--dry-run", text)
         self.assertNotIn("--submit", text)
-        # 被点名的开关只许出现在那一行指针里（出现两次说明旧说明行又回来了）
+        # 已取消的开关必须**一次都不出现**（出现即说明旧清单又回来了）
         for name in ("--profile", "--max-parallel", "--ci-neb", "--npt-virial",
-                     "--scf-fallback", "--level", "--attempts", "--state"):
-            self.assertEqual(text.count(name), 1,
-                             f"{name} 在帮助菜单里出现了 {text.count(name)} 次："
-                             "旧的逐命令开关清单又回来了，细节应只在 docs/commands.md")
+                     "--scf-fallback", "--level", "--attempts", "--state",
+                     "--spin", "--charge", "--mult"):
+            self.assertEqual(text.count(name), 0,
+                             f"已取消的开关 {name} 出现在帮助菜单里 {text.count(name)} 次："
+                             "细节应只在 docs/commands.md")
+        # 菜单必须指明"改为执行过程中提问 + spec 的 options 是非交互通道"
+        self.assertIn("执行过程中提问", text)
+        self.assertIn("spec 的 options", text)
 
     def test_menu_mentions_no_submit_and_entry_shape(self):
         text = _menu_text()

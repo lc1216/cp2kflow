@@ -502,8 +502,8 @@ class NebWorkflowTests(unittest.TestCase):
                  mock.patch.object(slurm, "job_state", side_effect=AssertionError("不应进入等待")):
                 output = run_silently(neb.run_neb_workflow, "neb", no_wait=True)[1]
 
-            self.assertIn("--no-wait", output)
-            self.assertIn("--skip-endpoints", output)
+            self.assertIn("[不等待]", output)
+            self.assertIn("跳过端点", output)          # 提示接力时该回答什么
             self.assertFalse(os.path.exists(os.path.join("neb", "path", "neb.inp")))
 
     def test_skip_endpoints_goes_straight_to_interpolation(self):
@@ -524,7 +524,7 @@ class NebWorkflowTests(unittest.TestCase):
 
             self.assertEqual([os.path.basename(d) for d in submitted], ["path"],
                              "跳过端点后只应提交最终 NEB 作业")
-            self.assertIn("--skip-endpoints", output)
+            self.assertIn("[跳过端点]", output)
             self.assertTrue(os.path.exists(os.path.join("neb", "path", "neb.inp")))
 
 

@@ -1,10 +1,11 @@
-"""CLI 路由回归：可测试的 main()、惰性导入、参数转发、异常兜底。"""
+"""CLI 路由回归：可测试的 main()、惰性导入、已取消开关的大声报错、异常兜底。"""
 
 import contextlib
+import json
 import unittest
 from unittest import mock
 
-from helpers import captured, workdir, write
+from helpers import captured, patched_inputs, workdir, write
 
 from core import recovery
 from core import scf_guard
@@ -16,6 +17,24 @@ from flows.neb import neb
 from flows import opt
 
 import ui
+
+
+#: 已取消的开关 → 该开关是否带取值。
+#: 每条都必须**大声报错退出 1**，而且它的取值绝不能被当成目录名（否则
+#: `neb --profile gpu` 会拿 `gpu` 当目录静默跑下去）。
+REMOVED_SWITCHES = (
+    ("--profile", True), ("--max-parallel", True), ("--poll", True),
+    ("--ci-neb", False), ("--no-ci-neb", False), ("--ci-steps", True),
+    ("--npt-virial", True), ("--scf-fallback", True),
+    ("--level", True), ("--attempts", True), ("--state", True),
+    ("--spin", False), ("--no-spin", False), ("--charge", True), ("--mult", True),
+    ("--print", False), ("--input", True), ("--output", True), ("--job-name", True),
+    ("--no-wait", False), ("--skip-endpoints", False), ("--legacy-poscar", False),
+    ("--dry-run", False), ("--submit", False),
+)
+
+#: 取一个"最容易被误当成目录名"的取值做回归
+REMOVED_SWITCH_VALUE = "gpu"
 
 
 class CliDispatchTests(unittest.TestCase):
@@ -44,67 +63,35 @@ class CliDispatchTests(unittest.TestCase):
 
     def test_neb_directory_argument_is_forwarded(self):
         seen = []
+        # 执行向导会先问：跳过端点 / 立即返回 / 提交配方 / 恢复次数
         with mock.patch.object(neb, "run_neb_workflow", lambda d, **kw: seen.append(d)):
-            cp2kflow.main(["neb", "my_neb_dir"])
-            cp2kflow.main(["neb"])
+            with patched_inputs([""] * 4):
+                cp2kflow.main(["neb", "my_neb_dir"])
+            with patched_inputs([""] * 4):
+                cp2kflow.main(["neb"])
 
         self.assertEqual(seen, ["my_neb_dir", "neb"])
 
-    def test_global_flags_are_not_taken_as_directory(self):
+    def test_neb_prompts_carry_the_orchestration_controls(self):
+        """原来靠 --no-wait/--skip-endpoints/--profile/--scf-fallback 传的值，改为回答提问。"""
         seen = []
-        with mock.patch.object(aimd, "run_aimd_single_workflow",
-                               lambda d, **kw: seen.append((d, kw))):
-            cp2kflow.main(["aimd_single", "--no-spin"])
-            cp2kflow.main(["aimd_single", "my_md", "--charge", "1", "--mult", "7"])
-            cp2kflow.main(["aimd_single", "my_md", "--npt-virial", "X"])
+        with mock.patch.object(neb, "run_neb_workflow", lambda d, **kw: seen.append(kw)):
+            # profile=gpu / 跳过端点=否 / 立即返回=是 / 恢复次数=2
+            with patched_inputs(["", "y", "2", "2"]):
+                cp2kflow.main(["neb"])
+            # 跳过端点=是 → 不再问"立即返回"
+            with patched_inputs(["y", "1", ""]):
+                cp2kflow.main(["neb", "--no-submit"])
 
-        self.assertEqual(seen[0], ("md", {"spin": False, "charge": None, "mult": None,
-                                          "dry_run": False, "profile": "cpu",
-                                          "barostat_virial": None}))
-        self.assertEqual(seen[1], ("my_md", {"spin": None, "charge": 1, "mult": 7,
-                                             "dry_run": False, "profile": "cpu",
-                                             "barostat_virial": None}))
-        # --npt-virial 必须原样透传（大小写由工作流层归一化）
-        self.assertEqual(seen[2][1]["barostat_virial"], "X")
-
-    def test_value_flags_are_not_taken_as_directory(self):
-        """--max-parallel 4 的数值 4 不能被当成目录名。"""
-        seen = []
-        with mock.patch.object(aimd, "run_aimd_grad_workflow",
-                               lambda d, **kw: seen.append((d, kw))):
-            cp2kflow.main(["aimd_grad", "--submit", "--max-parallel", "4"])
-            cp2kflow.main(["aimd_grad", "my_grad", "--max-parallel=8", "--dry-run"])
-
-        self.assertEqual(seen[0][0], "gradient_md")
-        self.assertEqual(seen[0][1]["max_parallel"], 4)
-        self.assertTrue(seen[0][1]["submit"])
-        self.assertEqual(seen[1][0], "my_grad")
-        self.assertEqual(seen[1][1]["max_parallel"], 8)
-        self.assertTrue(seen[1][1]["dry_run"])
-
-    def test_neb_orchestration_flags_are_forwarded(self):
-        seen = []
-        with mock.patch.object(neb, "run_neb_workflow", lambda d, **kw: seen.append((d, kw))):
-            cp2kflow.main(["neb", "--dry-run", "--no-wait"])
-
-        self.assertEqual(seen[0][0], "neb")
-        self.assertTrue(seen[0][1]["dry_run"])
-        self.assertTrue(seen[0][1]["no_wait"])
-        self.assertFalse(seen[0][1]["skip_endpoints"])
-
-    def test_bad_max_parallel_is_reported(self):
-        with captured() as buf:
-            code = cp2kflow.main(["aimd_grad", "--max-parallel", "abc"])
-
-        self.assertEqual(code, 1)
-        self.assertIn("--max-parallel", buf.getvalue())
-
-    def test_bad_override_value_is_reported(self):
-        with captured() as buf:
-            code = cp2kflow.main(["cell", "--charge", "not-a-number"])
-
-        self.assertEqual(code, 1)
-        self.assertIn("ChargeSpinError", buf.getvalue())
+        self.assertEqual(seen[0]["no_wait"], True)
+        self.assertEqual(seen[0]["skip_endpoints"], False)
+        self.assertEqual(seen[0]["profile"], "gpu")
+        self.assertEqual(seen[0]["recover_attempts"], 2)
+        self.assertEqual(seen[1]["skip_endpoints"], True)
+        self.assertFalse(seen[1]["no_wait"])
+        self.assertEqual(seen[1]["profile"], "cpu")
+        self.assertEqual(seen[1]["recover_attempts"], 0)
+        self.assertTrue(seen[1]["dry_run"])
 
     def test_conv_shortcuts_are_routed(self):
         seen = []
@@ -149,31 +136,123 @@ class CliDispatchTests(unittest.TestCase):
             raise KeyboardInterrupt()
 
         with mock.patch.object(opt, "run_geo_opt_workflow", boom):
-            with captured() as buf:
-                code = cp2kflow.main(["geo"])
+            with patched_inputs([""]):        # geo 的"是否覆盖 POSCAR"提问
+                with captured() as buf:
+                    code = cp2kflow.main(["geo"])
 
         self.assertEqual(code, 130)
         self.assertIn("中断", buf.getvalue())
 
 
+class RemovedSwitchTests(unittest.TestCase):
+    """⚠️ 已取消的开关必须**大声报错**，绝不能静默忽略。
+
+    静默忽略是最危险的失败模式：`neb --profile gpu` 里的 `gpu` 会被当成目录名，
+    整个工作流会在错误的目录上跑下去。这里对每个开关都验证：
+      1. 退出码 1；
+      2. **错误信息是唯一输出**（取值 token 没被当成目录名、也没有别的横幅）；
+      3. 消息里点名"已取消"。
+    """
+
+    def _run(self, argv):
+        with captured() as buf:
+            code = cp2kflow.main(argv)
+        return code, buf.getvalue()
+
+    def test_every_removed_switch_errors_loudly(self):
+        for name, takes_value in REMOVED_SWITCHES:
+            # 第二组刻意在开关后面跟一个"像目录名"的取值：即便开关本身不取值，
+            # 这个 token 也绝不能被当成目录名去跑工作流。
+            for argv in ([name] if not takes_value else [name, REMOVED_SWITCH_VALUE],
+                         ["neb", name, REMOVED_SWITCH_VALUE]):
+                with self.subTest(argv=argv):
+                    code, output = self._run(argv)
+                    lines = output.strip().splitlines()
+
+                    self.assertEqual(code, 1, output)
+                    self.assertEqual(len(lines), 1,
+                                     f"错误信息必须是唯一输出（取值没被当成目录名），实际: {output!r}")
+                    self.assertTrue(lines[0].startswith(f"[错误] {name} 已取消"), lines[0])
+
+    def test_equals_form_is_rejected_too(self):
+        for name, takes_value in REMOVED_SWITCHES:
+            if not takes_value:
+                continue
+            argv = ["neb", f"{name}={REMOVED_SWITCH_VALUE}"]
+            with self.subTest(argv=argv):
+                code, output = self._run(argv)
+
+                self.assertEqual(code, 1, output)
+                self.assertEqual(len(output.strip().splitlines()), 1, output)
+                self.assertIn(f"[错误] {name} 已取消", output)
+
+    def test_removed_value_is_never_taken_as_a_directory(self):
+        """最危险的一条：取值走到哪里都不能变成工作目录。"""
+        seen = []
+        with mock.patch.object(neb, "run_neb_workflow", lambda d, **kw: seen.append(d)):
+            for argv in (["neb", "--profile", "gpu"],
+                         ["neb", "--profile=gpu"],
+                         ["neb", "--state", "gpu"],
+                         ["aimd_grad", "--max-parallel", "4"]):
+                with self.subTest(argv=argv):
+                    code, output = self._run(argv)
+
+                    self.assertEqual(code, 1)
+                    self.assertNotIn("目录不存在", output)
+        self.assertEqual(seen, [], "已取消开关的取值绝不能被当成目录名去跑工作流")
+
+    def test_unknown_switch_is_rejected_as_well(self):
+        """未知开关同样不许被静默跳过（否则它的取值也会变成目录名）。"""
+        code, output = self._run(["neb", "--frobnicate", "somedir"])
+
+        self.assertEqual(code, 1)
+        self.assertEqual(len(output.strip().splitlines()), 1, output)
+        self.assertIn("[错误] 未知开关 --frobnicate", output)
+        self.assertIn("--no-submit", output)
+
+    def test_only_no_submit_survives(self):
+        """命令行只剩 --no-submit：它必须照常生效（只生成不提交）。"""
+        seen = []
+        with mock.patch.object(aimd, "run_aimd_single_workflow", lambda d, **kw: seen.append(kw)):
+            with patched_inputs([""]):                     # 提交配方提问
+                code, _ = self._run(["aimd_single", "--no-submit"])
+
+        self.assertEqual(code, 0)
+        self.assertTrue(seen[0]["dry_run"])
+
+    def test_spec_template_flag_is_still_allowed(self):
+        """--template 不算控制开关：它是 spec 的位置参数区分符。"""
+        with captured() as buf:
+            code = cp2kflow.main(["spec", "--template", "cell"])
+
+        self.assertEqual(code, 0, buf.getvalue())
+
+    def test_spec_template_is_rejected_for_other_commands(self):
+        code, output = self._run(["cell", "--template"])
+
+        self.assertEqual(code, 1)
+        self.assertIn("--template 只对 spec 有效", output)
+
+
 class SubmissionControlTests(unittest.TestCase):
     """提交控制收敛为一个开关：默认提交；`--no-submit` 只生成不提交。
 
-    `--dry-run` 是 `--no-submit` 的等价别名，`--submit` 是无副作用的兼容别名。
     这里断言的是**分发层交给工作流的决策**（dry_run/submit），不看工作流内部实现。
+    注意：执行向导会先问若干问题（提交配方等），所以每个用例都要把答案准备好。
     """
 
     _TARGETS = {
-        "neb": ("flows.neb.neb", "run_neb_workflow"),
-        "aimd_single": ("flows.aimd", "run_aimd_single_workflow"),
-        "aimd_grad": ("flows.aimd", "run_aimd_grad_workflow"),
+        "neb": ("flows.neb.neb", "run_neb_workflow", 4),
+        "aimd_single": ("flows.aimd", "run_aimd_single_workflow", 1),
+        "aimd_grad": ("flows.aimd", "run_aimd_grad_workflow", 2),
     }
 
-    def _capture(self, command, argv):
-        module_name, func_name = self._TARGETS[command]
+    def _capture(self, command, argv, answers=None):
+        module_name, func_name, prompt_count = self._TARGETS[command]
         module = __import__(module_name, fromlist=[func_name])
         seen = {}
-        with mock.patch.object(module, func_name, lambda *a, **kw: seen.update(kw)):
+        with mock.patch.object(module, func_name, lambda *a, **kw: seen.update(kw)), \
+             patched_inputs(answers if answers is not None else [""] * prompt_count):
             cp2kflow.main(argv)
         return seen
 
@@ -193,24 +272,12 @@ class SubmissionControlTests(unittest.TestCase):
                 if command == "aimd_grad":
                     self.assertIs(seen["submit"], False, "aimd_grad 批量提交必须被 --no-submit 压住")
 
-    def test_dry_run_is_an_identical_alias_of_no_submit(self):
-        for command in self._TARGETS:
-            with self.subTest(command=command):
-                self.assertEqual(self._capture(command, [command, "--dry-run"]),
-                                 self._capture(command, [command, "--no-submit"]))
+    def test_aimd_grad_max_parallel_comes_from_the_prompt(self):
+        """原来 --max-parallel 8 的位置现在由提问回答（第 2 条提问）。"""
+        seen = self._capture("aimd_grad", ["aimd_grad", "--no-submit"], answers=["", "8"])
 
-    def test_submit_is_accepted_and_changes_nothing(self):
-        for command in self._TARGETS:
-            with self.subTest(command=command):
-                self.assertEqual(self._capture(command, [command, "--submit"]),
-                                 self._capture(command, [command]),
-                                 "--submit 是兼容别名，不得改变任何行为")
-
-    def test_no_submit_wins_over_submit(self):
-        seen = self._capture("aimd_grad", ["aimd_grad", "--submit", "--no-submit"])
-
+        self.assertEqual(seen["max_parallel"], 8)
         self.assertIs(seen["dry_run"], True)
-        self.assertIs(seen["submit"], False)
 
     def test_spec_forwards_no_submit_into_spec_runner(self):
         seen = {}
@@ -230,6 +297,18 @@ class SubmissionControlTests(unittest.TestCase):
 
         self.assertIsNone(seen["dry_run"], "默认不得给 spec 注入 dry_run")
 
+    def test_spec_template_without_workflow_asks(self):
+        """`spec --template` 不给 workflow → 列出可选项并提问（回车 = cell）。"""
+        with patched_inputs([""]):
+            with captured() as buf:
+                code = cp2kflow.main(["spec", "--template"])
+
+        output = buf.getvalue()
+        self.assertEqual(code, 0)
+        self.assertIn("可用 workflow", output)
+        payload = json.loads(output[output.index("{"):])
+        self.assertEqual(payload["workflow"], "cell")
+
     @contextlib.contextmanager
     def _scf_cli(self):
         """装好 scf 分支的桩，yield (submit_task 桩, apply_level 桩)。"""
@@ -247,14 +326,16 @@ class SubmissionControlTests(unittest.TestCase):
             yield submit_task, apply_level
 
     def test_scf_default_submits_after_upgrade(self):
-        with workdir("cli-scf-submit"), self._scf_cli() as (submit_task, apply_level):
+        with workdir("cli-scf-submit"), self._scf_cli() as (submit_task, apply_level), \
+             patched_inputs([""]):            # 是否强制指定升级级别 → 否（按阶梯自动推导）
             cp2kflow.main(["scf", "."])
 
             apply_level.assert_called_once()
             submit_task.assert_called_once_with(".", dry_run=False)
 
     def test_scf_no_submit_upgrades_but_asks_for_no_submission(self):
-        with workdir("cli-scf-nosubmit"), self._scf_cli() as (submit_task, apply_level):
+        with workdir("cli-scf-nosubmit"), self._scf_cli() as (submit_task, apply_level), \
+             patched_inputs([""]):
             cp2kflow.main(["scf", ".", "--no-submit"])
 
             apply_level.assert_called_once()                 # 流程照跑：输入照样升级
@@ -263,11 +344,12 @@ class SubmissionControlTests(unittest.TestCase):
     def test_recover_default_submits_and_no_submit_does_not(self):
         outcome = {"category": "none", "reason": "无需恢复", "message": "无失败",
                    "action": "none", "job_id": None}
-        for argv, expected in ((["recover", ".", "--state", "NODE_FAIL"], True),
-                               (["recover", ".", "--state", "NODE_FAIL", "--no-submit"], False)):
+        for argv, expected in ((["recover", "."], True),
+                               (["recover", ".", "--no-submit"], False)):
             with self.subTest(argv=argv), workdir("cli-recover-submit"):
                 with mock.patch.object(recovery, "recover_directory",
-                                       return_value=dict(outcome)) as recover_directory:
+                                       return_value=dict(outcome)) as recover_directory, \
+                     patched_inputs(["", "y", "NODE_FAIL"]):   # 次数 / 按状态判定=是 / 状态
                     code = cp2kflow.main(argv)
 
                 self.assertEqual(code, 0)

@@ -1,4 +1,8 @@
-"""电荷/自旋单一真相源回归：解析 &KIND 账本 + 多重度判定 + 命令行覆盖。"""
+"""电荷/自旋单一真相源回归：解析 &KIND 账本 + 多重度判定 + 点名值（提问/options）覆盖。
+
+命令行开关已全部取消（只剩提交控制 `--no-submit`），点名值一律来自执行过程中的提问，
+或 `spec` 的 options；因此这里只测裁决函数本身（调用方传进来的 override 参数）。
+"""
 
 import sys
 import unittest
@@ -7,7 +11,6 @@ from helpers import REPO_ROOT  # noqa: F401  （顺带把仓库根加入 sys.pat
 
 from flows.common import (
     ChargeSpinError,
-    cli_overrides,
     compute_charge_multiplicity,
     load_inherited_config,
     parse_kind_blocks,
@@ -151,7 +154,7 @@ class MultiplicityRuleTests(unittest.TestCase):
         self.assertIn("继承母版", d.source)
 
     def test_explicit_mult_conflicting_with_parity_is_refused(self):
-        """语义变更（Fix 1）：显式 --mult 与电子数奇偶冲突时报错，不再静默 +1。
+        """语义变更（Fix 1）：显式点名多重度与电子数奇偶冲突时报错，不再静默 +1。
 
         改前断言：`d = _decide(FULL, mult_override=16)` → `d.multiplicity == 17`
         （旧行为把用户点名的 16 静默改成 17）。改后：抛 ChargeSpinError。
@@ -169,7 +172,7 @@ class MultiplicityRuleTests(unittest.TestCase):
         d = _decide(FULL, mult_override=17)
 
         self.assertEqual(d.multiplicity, 17)
-        self.assertIn("--mult", d.source)
+        self.assertIn("options.mult", d.source)
 
     def test_unknown_q_skips_parity_check_with_note(self):
         # 同时抹掉 -qN 后缀与 MAGNETIZATION：此时多重度只能沿用母版，
@@ -199,8 +202,8 @@ class ClosedShellTests(unittest.TestCase):
             _decide(_drop(FULL, "Li"), spin_override=False)
 
         message = str(ctx.exception)
-        self.assertIn("--charge", message)
-        self.assertIn("--no-spin", message)
+        self.assertIn("净电荷 CHARGE", message)
+        self.assertIn("自旋极化 UKS", message)
 
     def test_explicit_charge_resolves_odd_electron(self):
         d = _decide(_drop(FULL, "Li"), spin_override=False, charge_override=1)
@@ -214,24 +217,6 @@ class ClosedShellTests(unittest.TestCase):
         """历史 bug：非自旋 + 奇数电子曾写成 MULTIPLICITY 2 且 UKS .FALSE.。"""
         with self.assertRaises(ChargeSpinError):
             _decide(_drop(FULL, "Li"), spin_override=False)
-
-
-class CliOverrideTests(unittest.TestCase):
-    def test_flags_are_parsed(self):
-        over = cli_overrides(["cell", "--no-spin", "--charge", "1", "--mult=9"])
-
-        self.assertIs(over["spin"], False)
-        self.assertEqual(over["charge"], 1)
-        self.assertEqual(over["mult"], 9)
-
-    def test_defaults_are_none(self):
-        over = cli_overrides(["neb", "mydir"])
-
-        self.assertEqual(over, {"spin": None, "charge": None, "mult": None})
-
-    def test_bad_number_is_reported(self):
-        with self.assertRaises(ChargeSpinError):
-            cli_overrides(["cell", "--charge", "abc"])
 
 
 if __name__ == "__main__":

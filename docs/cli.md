@@ -1,8 +1,16 @@
 # 命令总览
 
-入口：`python cp2kflow.py <命令> [参数]`（`pip install -e .` 之后也可直接 `cp2kflow <命令>`）。
+入口：`python cp2kflow.py <命令> [目录] [--no-submit]`（`pip install -e .` 之后也可直接 `cp2kflow <命令>`）。
 
-> **细节一律看 [`commands.md`](commands.md)**：每条命令的执行目录、前置条件、参数与开关、产物、
+> **命令行只剩一个开关**：`--no-submit`（提交控制）。其余控制——提交脚本配方 `profile`、
+> 每波并行上限、CI-NEB、NPT 定向 VIRIAL、恢复次数、升级级别、Slurm 状态、自旋/电荷/多重度、
+> `slurm` 的输入输出与作业名……——**全部改为在执行过程中提问**（每项都打印可接受取值，
+> 回车 = 默认值，因此一路回车等于旧版不加开关的默认行为）。
+> 旧脚本里的这些开关**已取消**：出现即大声报错退出 1，绝不会被当成目录名静默吞掉。
+> 脚本 / CI 请走 `spec` 的 `options`（唯一的非交互通道）。
+> 完整对照表见 [`commands.md` 的「开关已取消」与「控制 ↔ 提问 ↔ spec options 对照」](commands.md#开关已取消改成执行过程中提问迁移必读)。
+
+> **细节一律看 [`commands.md`](commands.md)**：每条命令的执行目录、前置条件、会问什么、产物、
 > 常见坑与相关测试都在那里。本文件只留一张速览表，避免两处各写一份长描述后互相矛盾。
 > 帮助菜单的原始快照见 [`cli-help.txt`](cli-help.txt)，或运行 `python cp2kflow.py help`。
 
@@ -26,23 +34,21 @@
 | `spec` | 任意目录（按规格里的 workflow） | 非交互任务规格（脚本/CI 驱动） |
 | `help` | 任意目录 | 帮助菜单 |
 
-## 全局开关
-
-每个开关分别能附加在哪些命令之后（完整描述与适用命令见
-[`commands.md` 的「全局开关」一节](commands.md#全局开关各自属于哪些命令)）：
+## 开关
 
 | 开关 | 一行作用 |
 |---|---|
-| `--spin` / `--no-spin` | 强制开/关 UKS（省略则交互询问，优先继承母版） |
-| `--charge N` / `--mult N` | 强制指定净电荷 / 自旋多重度 |
-| `--profile cpu\|gpu` | 用哪个提交脚本配方（默认 cpu，内置） |
-| `--no-submit` | **唯一的提交控制开关**：只生成输入与脚本，回显 `sbatch`，不提交（默认提交） |
-| `--max-parallel N` | `aimd_grad` 批量提交时每波并行上限 |
-| `--no-wait` / `--skip-endpoints` | `neb` 分段接力 |
-| `--ci-neb` / `--no-ci-neb` / `--ci-steps N` | `neb` 爬坡像 CI-NEB |
-| `--npt-virial X\|Y\|Z\|XY\|XZ\|YZ` | AIMD 定向晶胞松弛（`&BAROSTAT/VIRIAL`，自动切 `NPT_F`） |
-| `--scf-fallback N` | `neb` 端点失败自动分类恢复 |
-| `--level N` / `--attempts N` / `--state STATE` | `scf` 升级级别 / `recover` 恢复次数与 Slurm 状态判定 |
+| `--no-submit` | **命令行唯一保留的开关**：只生成输入与脚本，回显 `sbatch`，不提交（默认提交） |
+
+`help` / `h` / `-h` / `--help` 是命令别名；`spec --template [workflow]` 的 `--template`
+只是区分"规格文件路径"与"生成骨架"的标记（不给 workflow 时提问）。
+
+**已取消的开关**（出现即报错退出 1，替代方式见
+[`commands.md`](commands.md#已取消的开关--替代提问)）：
+`--profile`、`--max-parallel`、`--ci-neb` / `--no-ci-neb` / `--ci-steps`、`--npt-virial`、
+`--scf-fallback`、`--spin` / `--no-spin` / `--charge` / `--mult`、`--no-wait` / `--skip-endpoints`、
+`--level`、`--attempts`、`--state`、`--print` / `--input` / `--output` / `--job-name`、
+`--legacy-poscar`、`--poll`、`--dry-run` / `--submit`。
 
 ## 提交行为的统一约定
 
@@ -50,7 +56,6 @@
 
 - **默认执行到底并提交作业**（`python cp2kflow.py <命令> [目录]`），不问、不看终端类型；
 - `--no-submit` → 永不提交，只打印手动 `sbatch` 命令；
-- `--dry-run` ≡ `--no-submit`、`--submit` 无副作用，两者都是**兼容别名**（不再出现在帮助菜单）。
 - 完整说明见 [`commands.md` 的「提交控制（--no-submit）」一节](commands.md#提交控制--no-submit)。
 
 > `restart` 的位置参数规则、`aimd` 系列的母版继承规则（`&VELOCITY`、`&CONSTRAINT`）等细节点，

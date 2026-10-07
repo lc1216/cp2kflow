@@ -32,11 +32,14 @@ class CliEntrypointTests(unittest.TestCase):
         self.assertEqual(res.returncode, 0, res.stderr)
         self.assertIn("OPT 模块", res.stdout)
 
-    def test_bad_override_is_reported(self):
+    def test_removed_switch_fails_loudly(self):
+        """旧脚本里的 `--charge abc` 必须立刻报错——绝不能让取值变成目录名。"""
         res = run_cli("cell", "--charge", "abc")
 
         self.assertEqual(res.returncode, 1)
-        self.assertIn("ChargeSpinError", res.stdout)
+        self.assertIn("[错误] --charge 已取消", res.stdout)
+        self.assertIn("spec 的 options", res.stdout)
+        self.assertNotIn("目录不存在", res.stdout)
 
     def test_cell_without_poscar_fails_cleanly(self):
         with workdir("cli-cell-missing"):
@@ -51,13 +54,25 @@ class CliEntrypointTests(unittest.TestCase):
         self.assertEqual(res.returncode, 1)
         self.assertIn("OPT 模块", res.stdout)
 
-    def test_slurm_command_prints_script(self):
-        res = run_cli("slurm", "--print", "--input", "aimd.inp", "--job-name", "my_job")
+    def test_unknown_switch_is_rejected(self):
+        res = run_cli("neb", "--frobnicate", "somedir")
 
-        self.assertEqual(res.returncode, 0, res.stderr)
-        self.assertIn("#SBATCH -p debug", res.stdout)
-        self.assertIn("#SBATCH -J my_job", res.stdout)
-        self.assertIn('INPUT_FILE="aimd.inp"', res.stdout)
+        self.assertEqual(res.returncode, 1)
+        self.assertIn("[错误] 未知开关 --frobnicate", res.stdout)
+
+    def test_slurm_command_asks_and_prints_script(self):
+        """原来 `slurm --print --input aimd.inp --job-name my_job`，现在按提问回答。"""
+        with workdir("cli-slurm-print"):
+            # 配方 cpu / 输入 aimd.inp / 输出回车 / 作业名 my_job / 只打印 = y
+            res = run_cli("slurm", cwd=os.getcwd(),
+                          stdin_text="1\naimd.inp\n\nmy_job\ny\n")
+
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("#SBATCH -p debug", res.stdout)
+            self.assertIn("#SBATCH -J my_job", res.stdout)
+            self.assertIn('INPUT_FILE="aimd.inp"', res.stdout)
+            self.assertFalse(os.path.exists(os.path.join(os.getcwd(), "cp2k_slurm.sh")),
+                             "只打印时不该落盘")
 
     def test_slurm_command_generates_file_with_backup(self):
         with workdir("cli-slurm-generate") as root:
@@ -65,7 +80,8 @@ class CliEntrypointTests(unittest.TestCase):
             with open(existing, "w", encoding="utf-8") as fh:
                 fh.write("#!/bin/bash\n#SBATCH -p my-old-queue\n")
 
-            res = run_cli("slurm", "--profile", "gpu", cwd=root)
+            # 配方 gpu（序号 2）/ 输入输出作业名全回车 / 不打印 = 回车
+            res = run_cli("slurm", cwd=root, stdin_text="2\n\n\n\n\n")
 
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("已生成提交脚本", res.stdout)

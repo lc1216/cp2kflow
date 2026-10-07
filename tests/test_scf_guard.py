@@ -4,7 +4,7 @@ import os
 import unittest
 from unittest import mock
 
-from helpers import captured, read, run_silently, workdir, write
+from helpers import captured, patched_inputs, read, run_silently, workdir, write
 
 import cp2kflow
 from core import cp2kinp
@@ -189,10 +189,10 @@ class CliTests(unittest.TestCase):
         write("cp2k_slurm.sh", "#!/bin/bash\nINPUT_FILE=\"cp2k.inp\"\nOUTPUT_FILE=\"cp2k.out\"\n")
 
     def test_no_submit_upgrades_but_never_submits(self):
-        """`--no-submit`（等价旧 --dry-run）：照样升级 &SCF 并留档，但不提交。"""
+        """`--no-submit`：照样升级 &SCF 并留档，但不提交。"""
         with workdir("scf-cli-dry"):
             self._fixture()
-            with mock.patch.object(slurm, "submit") as submit:
+            with mock.patch.object(slurm, "submit") as submit, patched_inputs([""]):
                 _, output = run_silently(cp2kflow.main, ["scf", ".", "--no-submit"])
 
             submit.assert_not_called()
@@ -204,7 +204,7 @@ class CliTests(unittest.TestCase):
     def test_escalates_and_prints_resubmit_command(self):
         with workdir("scf-cli-apply"):
             self._fixture()
-            with mock.patch.object(slurm, "submit") as submit:
+            with mock.patch.object(slurm, "submit") as submit, patched_inputs([""]):
                 _, output = run_silently(cp2kflow.main, ["scf", ".", "--no-submit"])
 
             submit.assert_not_called()          # --no-submit：只升级不提交
@@ -220,8 +220,10 @@ class CliTests(unittest.TestCase):
         with workdir("scf-cli-level"):
             self._fixture()
             # 默认会真的提交，这里把 sbatch 桩掉（本用例只关心升级级别）
-            with mock.patch.object(slurm, "submit", return_value="1"):
-                run_silently(cp2kflow.main, ["scf", ".", "--level", "3"])
+            # 提问：是否强制指定升级级别 = y → 级别 3
+            with mock.patch.object(slurm, "submit", return_value="1"), \
+                 patched_inputs(["y", "3"]):
+                run_silently(cp2kflow.main, ["scf", "."])
             scf = cp2kinp.parse(read("cp2k.inp")).find_deep("SCF")
 
             self.assertEqual(scf.first("OT").arg.upper(), "OFF")

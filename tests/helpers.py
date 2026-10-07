@@ -249,16 +249,21 @@ def find_bash():
     return None
 
 
-def run_cli(*args, cwd=None, extra_env=None):
-    """在子进程里跑真实 CLI，返回 CompletedProcess（utf-8 解码，跨平台一致）。"""
+def run_cli(*args, cwd=None, extra_env=None, stdin_text=None):
+    """在子进程里跑真实 CLI，返回 CompletedProcess（utf-8 解码，跨平台一致）。
+
+    stdin_text 给定时逐行喂给子进程（回答"执行过程中提问"）；不给时把子进程 stdin
+    接到 /dev/null——提问一律走"回车 = 默认值"，绝不会阻塞在真实终端上等输入。
+    """
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
     if extra_env:
         env.update(extra_env)
-    return subprocess.run(
-        [sys.executable, CLI_PATH, *args],
-        cwd=cwd or REPO_ROOT, env=env,
-        capture_output=True, text=True, encoding="utf-8", errors="replace",
-    )
+    common = dict(cwd=cwd or REPO_ROOT, env=env, capture_output=True, text=True,
+                  encoding="utf-8", errors="replace")
+    if stdin_text is None:
+        return subprocess.run([sys.executable, CLI_PATH, *args],
+                              stdin=subprocess.DEVNULL, **common)
+    return subprocess.run([sys.executable, CLI_PATH, *args], input=stdin_text, **common)
 
 
 def blocked_ase_env():
