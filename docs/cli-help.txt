@@ -1,4 +1,4 @@
-﻿*****************************************************************************************************************************************
+*****************************************************************************************************************************************
   ██████╗ ██████╗ ██████╗ ██╗  ██╗███████╗██╗      ██████╗ ██╗    ██╗      v.2026.06.23
  ██╔════╝ ██╔══██╗╚════██╗██║ ██╔╝██╔════╝██║     ██╔═══██╗██║    ██║      Copyright (c) 2026 University of
  ██║      ██████╔╝ █████╔╝█████╔╝ █████╗  ██║     ██║   ██║██║ █╗ ██║      CP2KFLOW Developer Team
@@ -26,13 +26,10 @@
     - python cp2kflow.py aimd_grad   [文件夹] : 梯度累计扣取批量 AIMD (支持 0/1 奇偶模式、阶梯步长累计裁剪、随机种子死锁与 eV 门禁)
 
 【🔄 RESTART 模块 - 原地断点接力大闸】
-   - python cp2kflow.py restart              : 原地独立接力续跑控制 (自适应捞取最新 *.restart 断点树，自动备份历史主日志为 .out.bak，一键衍生 cp2k_restart.sh 并生成手动递交引导)
-   - python cp2kflow.py restart pos          : 位置轨迹时空重叠清洗 (自动扫描当前目录下所有包含 'pos' 的 *.xyz 位置轨迹，精准剔除因续跑导致的重复步 i 冗余帧并独立导出为 *-restart.xyz)
-   - python cp2kflow.py restart frc          : 受力轨迹时空重叠清洗 (自动扫描当前目录下所有包含 'frc' 的 *.xyz 受力轨迹，精准剔除因续跑导致的重复步 i 冗余帧并独立导出为 *-restart.xyz)
-   - python cp2kflow.py restart cell         : 晶胞轨迹时空重叠清洗 (自动扫描当前目录下所有 *.cell 晶胞参数文件，精准剔除第一列 Step 回溯行并独立导出为 *-restart.cell)
-   - python cp2kflow.py restart ener         : 能量轨迹时空重叠清洗 (自动扫描当前目录下所有 *.ener 能量热力学文件，精准剔除第一列 Step Nr. 回溯行并独立导出为 *-restart.ener)
-   - python cp2kflow.py restart out          : 输出日志时空无缝缝合 (自动比对非纯数字主日志与 .bak 备份，基于重叠 Step number 强行切片并无缝拼接为 *-restart.out)
-   - python cp2kflow.py restart md           : AIMD 全能管家一体化排查 : 一键静默扫描上述 pos, frc, cell, ener, out 满足的所有重叠条件，自动完成全套数据矩阵清洗缝合
+   - python cp2kflow.py restart [目录]        : 🤖 断点统一自动识别入口。先打印一行体检测定 (pos/frc/cell/ener 是否重叠、主日志+备份能否缝合、断点个数)，再按序执行所有适用动作：轨迹/日志重叠清洗缝合 -> 断点接力续跑 (归档旧主日志为 .out.bak 并衍生 cp2k_restart.sh)；什么都没探测到时不写任何文件并正常退出
+   - python cp2kflow.py restart [目录] <子命令> : 显式覆盖句柄 (旧习惯脚本零改动)：pos/frc/cell/ener/out = 只跑该模块清洗缝合 (产物仍是 *-restart.xyz|cell|ener|out)；md = 上述清洗一次跑全；continue = 只做断点接力 (等同旧版裸 restart)
+     ⚠️ 行为变更：裸 `restart` 现在会先做清洗再接力，不再等同于 `restart continue`；只想接力请用 `restart continue`。
+     位置参数规则：第一个位置参数命中子命令名 (pos/frc/cell/ener/out/md/continue) 才算子命令，否则一律算目录；故 `restart md`、`restart ./某目录`、`restart ./某目录 md` 都不会误判
 
 【♻️  CONVERT 模块 - 逆向格式转换大闸】
    - python cp2kflow.py convert pdb          : 💡 PDB轨迹逆向提取 CONTCAR : 自动检索含 'pos' 的 *.pdb 变胞优化位置轨迹，强行提取最后一帧并独立安全导出为标准 VASP 格式的 CONTCAR 文件
