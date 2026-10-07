@@ -1,35 +1,86 @@
 #: 命令注册表：`cp2kflow._dispatch` 里每个分支都必须在这里登记。
 #: 防漂移测试（tests/test_clihelp.py）把这张表与 _dispatch 的实际分支逐一比对，
 #: 新增命令却忘了登记时直接失败——避免"帮助菜单里查不到某个命令"。
+#:
+#: 每项 = (在哪个目录执行[菜单用简写], 一行作用)。
+#: 完整手册（执行目录原文/前置条件/参数/产物/常见坑/相关测试）见 docs/commands.md，
+#: 防漂移测试也会检查那份文档覆盖了这里注册的每一条命令。
 COMMANDS = {
     # 结构优化
-    "cell": "全胞变胞晶格优化初始化",
-    "geo": "固定单胞高精度优化校准",
+    "cell": ("结构优化工作目录（需 POSCAR）",
+             "全胞变胞晶格优化初始化（自旋/Hubbard U/MULTIPLICITY 锁死）"),
+    "geo": ("同 cell（母版优先 cell_opt.inp）",
+            "固定单胞高精度优化校准（缝合母版电子步，松弛写 POSCAR.relaxed）"),
     # 电子结构
-    "dos": "纯 Gamma 点 GW-DOS 建档（含 GW/PDOS 面板）",
+    "dos": ("已优化超胞目录（产物落 dos/）",
+            "纯 Gamma 点 GW-DOS 建档（Multiwfn 建档 + 基组缝合 + GW/PDOS 面板）"),
     # 能带寻径
-    "neb": "一体化 NEB 流水线（端点建模→递交→监控→插值）",
-    "neb3": "能带接力重启（提取指定帧全部镜像续跑）",
+    "neb": ("任意目录（产物落 neb/）",
+            "一体化 NEB 流水线（端点建模→递交→守护监控→插值提交）"),
+    "neb3": ("能带工作目录（产物落 path_step_<帧>）",
+             "能带接力重启（提取指定帧全部镜像续跑）"),
     # 动力学
-    "aimd_single": "单点缺陷动力学造样",
-    "aimd_grad": "梯度累计扣取批量 AIMD",
+    "aimd_single": ("结构优化工作目录（产物落 md/）",
+                    "单点缺陷动力学造样（空位剔除 + ASPC 外推 + CSVR 控温 + 自动递交）"),
+    "aimd_grad": ("结构优化工作目录（产物落 gradient_md/ 多个子目录）",
+                  "梯度累计扣取批量 AIMD（0/1 阶梯模式 + 随机种子死锁 + eV 门禁）"),
     # 断点与转换
-    "restart": "断点接力 + 轨迹/日志重叠清洗缝合",
-    "convert": "PDB 轨迹逆向提取（CONTCAR / CELL+XYZ）",
+    "restart": ("断点所在目录（默认当前目录）",
+                "断点接力 + 轨迹/日志重叠清洗缝合（裸命令先清洗再接力）"),
+    "convert": ("含 *pos*.pdb 轨迹的目录",
+                "PDB 轨迹逆向提取（CONTCAR / CELL+XYZ）"),
     # 监控
-    "conv": "收敛与能带监控（含 ASE 平滑拟合势垒/TS）",
+    "conv": ("含 *.out 或 *-BAND*.out 的目录",
+             "收敛与能带监控（含 ASE 平滑拟合势垒/TS 定位）"),
     # 工具
-    "slurm": "生成/更新提交脚本（内置 cpu/gpu profile）",
-    "scf": "SCF 失败诊断与 &SCF 升级重投",
-    "recover": "失败分类与自动恢复（只有 SCF 才改输入）",
-    "spec": "非交互任务规格（脚本/CI 驱动）",
-    "help": "帮助菜单",
+    "slurm": ("目标目录（默认当前目录）",
+              "生成/更新提交脚本 cp2k_slurm.sh（内置 cpu/gpu profile）"),
+    "scf": ("失败作业所在目录",
+            "SCF 失败诊断与 &SCF 阶梯升级重投（原输入时间戳留档）"),
+    "recover": ("失败作业所在目录",
+                "失败分类与自动恢复（只有 SCF 才改输入）"),
+    "spec": ("任意目录（按规格里的 workflow）",
+             "非交互任务规格（脚本/CI 驱动）"),
+    "help": ("任意目录",
+             "帮助菜单（本执行向导；完整手册见 docs/commands.md）"),
 }
+
+#: 菜单分组：只影响打印顺序与分组标题，不影响注册表本身。
+#: 注册了却没写进任何分组的命令会被自动补到最后一组，菜单因此永远漏不掉命令。
+_MENU_GROUPS = (
+    ("【⚙️ OPT 模块 - 结构几何弛豫优化】", ("cell", "geo")),
+    ("【⚛️ ESC 模块 - 高阶电子结构计算】", ("dos",)),
+    ("【🧭 NEB 模块 - 过渡态橡皮筋能带寻径】", ("neb", "neb3")),
+    ("【🔬 AIMD 模块 - 高阶动力学反应模拟】", ("aimd_single", "aimd_grad")),
+    ("【🔄 RESTART 模块 - 原地断点接力大闸】", ("restart",)),
+    ("【♻️  CONVERT 模块 - 逆向格式转换大闸】", ("convert",)),
+    ("【📊 CONV 模块 - 多维数据矩阵监控中心】", ("conv",)),
+    ("【🖥 SLURM / 恢复 / 规格 / 帮助】", ("slurm", "scf", "recover", "spec", "help")),
+)
 
 
 def command_names():
     """供防漂移测试使用的命令名集合。"""
     return set(COMMANDS)
+
+
+def _display_width(text):
+    """按终端显示宽度计（中日韩全角字符算 2 格），用于把菜单列对齐。"""
+    import unicodedata
+    return sum(2 if unicodedata.east_asian_width(ch) in "WF" else 1 for ch in text)
+
+
+def _pad(text, width):
+    return text + " " * max(0, width - _display_width(text))
+
+
+def _row(name, directory, purpose):
+    return f"   {_pad(name, 13)}| {_pad(directory, 44)} | {purpose}"
+
+
+def _command_row(name):
+    directory, purpose = COMMANDS[name]
+    return _row(name, directory, purpose)
 
 
 def print_help_menu():
@@ -44,80 +95,49 @@ def print_help_menu():
     print("*****************************************************************************************************************************************")
     print("使用主入口命令: python cp2kflow.py <提示词/命令> [可选参数]")
     print("")
-    print("【⚙️ OPT 模块 - 结构几何弛豫优化】")
-    print("   - python cp2kflow.py cell                 : 全胞变胞晶格优化初始化 (自适应 UKS 自旋极化、过渡金属 Hubbard U 矩阵绑定与 MULTIPLICITY 锁死)")
-    print("   - python cp2kflow.py geo              : 固定单胞高精度优化校准 (1对1精准缝合置换母版高级电子步与高精 SCF/混合网格参数)")
+    print("【🚀 执行向导】三步走：cd 到「在哪个目录执行」→ 敲命令 → 按提示回答；")
+    print("   每条命令的完整手册（前置条件/参数/产物/常见坑/相关测试）见 docs/commands.md")
+    print(_row("命令", "在哪个目录执行", "一句话作用"))
+    print("   " + "-" * 13 + "+" + "-" * 47 + "+" + "-" * 32)
+
+    printed = set()
+    for title, names in _MENU_GROUPS:
+        rows = [name for name in names if name in COMMANDS]
+        if not rows:
+            continue
+        print(title)
+        for name in rows:
+            printed.add(name)
+            print(_command_row(name))
+
+    rest = [name for name in COMMANDS if name not in printed]
+    if rest:
+        print("【🧩 其他命令】")
+        for name in rest:
+            print(_command_row(name))
+
     print("")
-    print("【⚛️ ESC 模块 - 高阶电子结构计算】")
-    print("   - python cp2kflow.py dos [--profile cpu|gpu] : 超胞纯 Gamma 点 GW-DOS 初始化 (Multiwfn 托管建档 + UZH 基组缝合 + GW/PDOS 参数面板)")
+    print("【🌐 全局物理量覆盖开关 / 提交与编排开关（哪个开关配哪些命令，见 docs/commands.md）】")
+    print("   --spin / --no-spin            : 强制开/关 UKS 自旋极化（省略即交互询问，优先继承母版）")
+    print("   --charge N / --mult N         : 强制指定净电荷 / 初始自旋多重度")
+    print("   --profile cpu|gpu             : 用哪个提交脚本配方（默认 cpu；内置，无需外源 .sh 母版）")
+    print("   --dry-run                     : 只生成输入文件与提交脚本，回显 sbatch 命令，不真正提交")
+    print("   --submit / --max-parallel N   : 批量提交与每波并行上限（aimd_grad；scf / recover 也用 --submit）")
+    print("   --no-wait / --skip-endpoints  : neb 分段接力（先返回，事后跳过端点直接插值）")
+    print("   --ci-neb / --no-ci-neb / --ci-steps N : neb 爬坡像 CI-NEB（默认先做 5 步 IT-NEB）")
+    print("   --npt-virial X|Y|Z|XY|XZ|YZ   : AIMD 只沿指定方向松弛晶胞（自动切换 NPT_F 并提示）")
+    print("   --scf-fallback N              : neb 端点失败自动分类恢复（只有 SCF 未收敛才改输入）")
+    print("   --level N / --attempts N / --state STATE : scf / recover 的升级级别、恢复次数、Slurm 状态判定")
+    print("   slurm 专用 --print/--input/--output/--job-name；spec 专用 --template <workflow>")
     print("")
-    print("【🧭 NEB 模块 - 过渡态橡皮筋能带寻径】")
-    print("   - python cp2kflow.py neb [文件夹]         : 一体化全自动流水线 (端点建模优化自动递交 -> 进程守护监控 -> 收敛后自动插值并提交 NEB)")
-    print("   - python cp2kflow.py neb3 [帧数序号]       : 能带时空拦截与接力重启 (自动提取指定步全部镜像，接力续跑)")
-    print("")
-    print("【🔬 AIMD 模块 - 高阶动力学反应模拟】")
-    print("    [前置依赖说明]: 运行以下动力学命令前，须确保已完成结构优化 (生成 geo_opt.inp 并计算完成)，")
-    print("                   AIMD 模块将自动寻找并读取优化收敛后的结构文件 (geo_opt-1.restart)。")
-    print("    - python cp2kflow.py aimd_single [文件夹] : 单点缺陷动力学特异化造样 (支持定点/随机空位剔除，注入 ASPC 外推机制、CSVR 控温与 Slurm 自动递交)")
-    print("    - python cp2kflow.py aimd_grad   [文件夹] : 梯度累计扣取批量 AIMD (支持 0/1 奇偶模式、阶梯步长累计裁剪、随机种子死锁与 eV 门禁)")
-    print("")
-    print("【🔄 RESTART 模块 - 原地断点接力大闸】")
-    print("   - python cp2kflow.py restart [目录]        : 🤖 断点统一自动识别入口。先打印一行体检测定 (pos/frc/cell/ener 是否重叠、主日志+备份能否缝合、断点个数)，再按序执行所有适用动作：轨迹/日志重叠清洗缝合 -> 断点接力续跑 (归档旧主日志为 .out.bak 并衍生 cp2k_restart.sh)；什么都没探测到时不写任何文件并正常退出")
-    print("   - python cp2kflow.py restart [目录] <子命令> : 显式覆盖句柄 (旧习惯脚本零改动)：pos/frc/cell/ener/out = 只跑该模块清洗缝合 (产物仍是 *-restart.xyz|cell|ener|out)；md = 上述清洗一次跑全；continue = 只做断点接力 (等同旧版裸 restart)")
-    print("     ⚠️ 行为变更：裸 `restart` 现在会先做清洗再接力，不再等同于 `restart continue`；只想接力请用 `restart continue`。")
-    print("     位置参数规则：第一个位置参数命中子命令名 (pos/frc/cell/ener/out/md/continue) 才算子命令，否则一律算目录；故 `restart md`、`restart ./某目录`、`restart ./某目录 md` 都不会误判")
-    print("")
-    print("【♻️  CONVERT 模块 - 逆向格式转换大闸】")
-    print("   - python cp2kflow.py convert pdb          : 💡 PDB轨迹逆向提取 CONTCAR : 自动检索含 'pos' 的 *.pdb 变胞优化位置轨迹，强行提取最后一帧并独立安全导出为标准 VASP 格式的 CONTCAR 文件")
-    print("   - python cp2kflow.py convert pdb_xyz      : 💡 PDB轨迹级联分解为 CELL & XYZ : 自动提取包含非正交点阵矢量的完整晶胞变胞信息与时空原子位置轨迹")
-    print("")
-    print("【📊 CONV 模块 - 多维数据矩阵监控中心】")
-    print("   - python cp2kflow.py conv                 : 基础弛豫收敛监控大表 (受力/位移格栅 + CELL_OPT 内压收敛列)")
-    print("   - python cp2kflow.py conv neb_energy [步数] : 能带能量监控中心 (ASE 平滑拟合势垒/ΔE/TS 定位 + 拓扑审计, 导出 neb_energy.json)")
-    print("   - python cp2kflow.py conv neb_force       : 能带力学受力门禁监控 (跨步提取展现整态能带四大核心力学与位移受力达标收敛状态)")
-    print("   - python cp2kflow.py conv neb_traj [帧数] : 迁移路径时空叠加阴影图 (自适应过滤邻近局域弹性让步, 迁移离子全时空叠加导出平衡态 POSCAR)")
-    print("")
-    print("【🌐 全局物理量覆盖开关 (可附加在 cell / neb / aimd_single / aimd_grad 之后)】")
-    print("   --spin / --no-spin                       : 强制开启/关闭自旋极化 UKS (省略即交互询问, 优先继承母版)")
-    print("   --charge N                               : 强制指定净电荷 CHARGE (默认继承母版)")
-    print("   --mult N                                 : 强制指定初始自旋多重度 MULTIPLICITY")
-    print("   (环境变量 CP2KFLOW_DEBUG=1 打印完整异常堆栈; geo 会将松弛结构写入 POSCAR.relaxed)")
-    print("")
-    print("【🚀 提交与编排开关 (neb / aimd_single / aimd_grad / restart / dos)】")
-    print("   --profile cpu|gpu                         : 用哪个提交脚本配方 (默认 cpu；内置，无需外源 .sh 母版)")
-    print("   --dry-run                                 : 只生成输入文件与提交脚本，回显将执行的 sbatch 命令，不真正提交")
-    print("   --no-wait                                 : 提交端点后立即返回 (配合 --skip-endpoints 事后接力)")
-    print("   --skip-endpoints                          : 跳过端点建档/提交/等待，直接用既有 IS/FS 收敛轨迹插值")
-    print("   --submit / --max-parallel N                : aimd_grad 批量提交 (N 为每波并行上限，队列友好)")
-    print("   --ci-neb / --no-ci-neb [--ci-steps N]      : neb 启用爬坡像 CI-NEB (&CI_NEB, 默认先做 5 步 IT-NEB)")
-    print("   --scf-fallback N                          : neb 作业失败时自动分类并恢复 (只有 SCF 未收敛才改输入重投; 超时/内存只给建议)")
-    print("   --npt-virial X|Y|Z|XY|XZ|YZ                : AIMD 只沿指定方向松弛晶胞 (&BAROSTAT/VIRIAL, 手册限 NPT_F；工具会自动切换到 NPT_F 并提示)")
-    print("")
-    print("【🔁 失败恢复 (scf / recover)】")
-    print("   - python cp2kflow.py scf [目录] [--level N] [--dry-run] [--submit]")
-    print("     读日志诊断 SCF 不收敛 → 按阶梯升级 &SCF 策略（原输入时间戳留档）→ 打印/执行重投命令")
-    print("   - python cp2kflow.py recover [目录] [--attempts N] [--state STATE] [--submit]")
-    print("     失败分类与自动恢复：只有 SCF 未收敛才改输入并重投；超时/内存/磁盘只给建议不改输入；")
-    print("     节点瞬时故障（NODE_FAIL）原样重投。可用 --state 直接按 Slurm 状态判定")
-    print("")
-    print("【📋 SPEC 模块 - 非交互任务规格 (脚本/CI 可驱动)】")
-    print("   - python cp2kflow.py spec <规格.json>      : 按规格文件跑完整工作流，不再逐条提问")
-    print("   - python cp2kflow.py spec --template neb  : 生成骨架 (含可传参数与提问顺序说明)")
-    print("   (规格文件也可用 .yaml，需要环境里有 PyYAML；否则请用 JSON)")
-    print("")
-    print("【🖥 SLURM 模块 - 提交脚本生成器 (不再依赖外源 .sh)】")
-    print("   - python cp2kflow.py slurm [目录]          : 用内置 profile 生成 cp2k_slurm.sh (已有脚本自动时间戳备份)")
-    print("   - python cp2kflow.py slurm --profile gpu   : 生成 GPU 异构版脚本 (gres/switch_mpi/LDFLAGS 已内置)")
-    print("   - python cp2kflow.py slurm --input aimd.inp --output aimd.out --job-name my_job")
-    print("   - python cp2kflow.py slurm --print         : 只打印脚本内容，不落盘")
-    print("   (profile 可用环境变量 CP2KFLOW_SLURM_PROFILES=<json> 覆盖/新增)")
-    print("")
-    print("【⚙️  环境变量 (可选)】")
+    print("【⚙️  环境变量（可选，详见 docs/commands.md）】")
     print("   CP2KFLOW_DATA_DIR / CP2K_DATA_DIR : CP2K data 目录 (基组/势文件, 默认自动探测)")
     print("   CP2KFLOW_MULTIWFN  : Multiwfn 可执行名或绝对路径 (默认 Multiwfn)")
     print("   CP2KFLOW_WALLTIME  : Slurm 默认墙钟时间 (默认 120:00:00)")
     print("   CP2KFLOW_TM_TABLE  : 覆盖过渡金属 MAG/U 默认值的 JSON 文件")
+    print("   CP2KFLOW_SLURM_PROFILES / CP2KFLOW_DEBUG / CP2KFLOW_LEGACY_POSCAR : profile 覆盖 / 异常堆栈 / geo 覆盖 POSCAR")
     print("")
     print("【帮助系统】")
-    print("   - python cp2kflow.py help / -h            : 唤醒此说明菜单")
+    print("   - python cp2kflow.py help / -h            : 打印本执行向导")
+    print("   - 完整命令手册 : docs/commands.md（每条命令的执行目录/前置条件/参数/产物/常见坑/相关测试）")
     print("*****************************************************************************************************************************************")

@@ -54,5 +54,63 @@ class RegistryDriftTests(unittest.TestCase):
         self.assertGreater(len(text.splitlines()), 50)
 
 
+def _menu_text():
+    with captured() as buf:
+        clihelp.print_help_menu()
+    return buf.getvalue()
+
+
+#: 帮助菜单现在是"执行向导"（命令 × 在哪个目录执行 × 一行作用），长描述都在 docs/commands.md。
+#: 实测行数约 62 行（改动前 87 行），离上限还有余量，所以这里按 < 80 断言。
+MENU_LINE_BUDGET = 80
+
+
+class HelpMenuBudgetTests(unittest.TestCase):
+    """菜单必须保持"短"：信息搬进 docs/commands.md，而不是删掉。"""
+
+    def test_menu_is_shorter_than_before(self):
+        line_count = len(_menu_text().splitlines())
+
+        self.assertLess(
+            line_count, MENU_LINE_BUDGET,
+            f"帮助菜单 {line_count} 行，超过 {MENU_LINE_BUDGET} 行预算："
+            "长描述应压缩并搬进 docs/commands.md")
+
+    def test_menu_points_to_commands_reference(self):
+        self.assertIn("docs/commands.md", _menu_text(),
+                      "短菜单必须把读者引向 docs/commands.md 才能查到完整细节")
+
+    def test_menu_keeps_banner_entry_line(self):
+        self.assertIn("python cp2kflow.py <提示词/命令>", _menu_text())
+
+
+class CommandsReferenceTests(unittest.TestCase):
+    """docs/commands.md 是短菜单的完整版：新命令不能只登记进注册表而不写文档。"""
+
+    REFERENCE = REPO_ROOT / "docs" / "commands.md"
+
+    @classmethod
+    def setUpClass(cls):
+        # 文件不存在时也不要在这里抛异常：让 test_reference_file_exists_* 给出可读的失败信息
+        cls.text = cls.REFERENCE.read_text(encoding="utf-8") if cls.REFERENCE.is_file() else ""
+        # 只认"标题行"与"表格行"：命令名必须被它们收录，正文里顺手提一句不算数
+        cls.index_lines = [line for line in cls.text.splitlines()
+                           if line.lstrip().startswith(("#", "|"))]
+
+    def test_reference_file_exists_and_is_chinese(self):
+        self.assertTrue(self.REFERENCE.is_file(), "docs/commands.md 必须存在")
+        self.assertIn("执行目录", self.text)
+
+    def test_reference_documents_every_registered_command(self):
+        missing = []
+        for name in sorted(clihelp.command_names()):
+            pattern = re.compile(r"(?<![\w-])" + re.escape(name) + r"(?![\w-])")
+            if not any(pattern.search(line) for line in self.index_lines):
+                missing.append(name)
+
+        self.assertEqual(missing, [],
+                         f"docs/commands.md 里没有这些命令的标题或表格行: {missing}")
+
+
 if __name__ == "__main__":
     unittest.main()

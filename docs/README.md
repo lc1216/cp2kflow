@@ -3,8 +3,9 @@
 | 文件 | 内容 | 什么时候看 |
 |---|---|---|
 | [`architecture.md`](architecture.md) | 目录结构与模块职责、新增工作流该动哪些文件 | 改动代码前 |
-| [`cli.md`](cli.md) | 命令总览与常用开关 | 想知道某个命令能干什么 |
-| [`cli-help.txt`](cli-help.txt) | 帮助菜单的**原始输出快照**（由 `python cp2kflow.py help` 生成） | 想在编辑器里搜命令 |
+| [`commands.md`](commands.md) | **命令参考手册（执行向导的完整版）**：每条命令的执行目录、前置条件、参数与开关、产物、常见坑、相关测试 | 要跑某条命令 / 改命令行为前 |
+| [`cli.md`](cli.md) | 命令总览与常用开关（简表，细节一律指向 `commands.md`） | 想快速扫一眼有哪些命令 |
+| [`cli-help.txt`](cli-help.txt) | 帮助菜单的**原始输出快照**（由 `python cp2kflow.py help` 生成；只有执行向导，细节看 `commands.md`） | 想在编辑器里搜命令 |
 | [`testing.md`](testing.md) | 测试怎么跑、每个测试文件覆盖什么、**CP2K 关键字事实备忘** | 改 CP2K 输入生成逻辑前**必看** |
 | [`../cp2k_input_params/cp2k-input-reference.md`](../cp2k_input_params/cp2k-input-reference.md) | **CP2K 全部输入参数的层级结构**（2952 个 section / 27425 个 keyword）及其生成与校验方式 | 查某个参数属于哪个段、默认值是什么 |
 | [`../cp2k_input_params/USER_PARAMETERS.md`](../cp2k_input_params/USER_PARAMETERS.md) | **用户决策面清单**：全树 2.7 万参数里，手册只用粗体标出 **386 处 / 324 个名字**（1.4%），本文件按段列出这份清单 + 关键入口子段（说明为手册英文原文） | 判断"这个段里我该关心哪几个" |
