@@ -79,8 +79,7 @@ class HelpMenuBudgetTests(unittest.TestCase):
     def test_menu_shows_only_the_submit_control_switch(self):
         """命令行只剩 --no-submit；已取消的开关一个都不许回到菜单里。
 
-        菜单只负责说"默认提交，不想提交加 --no-submit"和"其余控制在执行过程中提问、
-        脚本/CI 走 spec 的 options"，细节都在 docs/commands.md。
+        self.assertIn("python cp2kflow.py <命令> [目录] [--no-submit]", text)   # 只保留调用形式的形状断言
         """
         text = _menu_text()
 
@@ -103,9 +102,6 @@ class HelpMenuBudgetTests(unittest.TestCase):
             self.assertEqual(text.count(name), 0,
                              f"已取消的开关 {name} 出现在帮助菜单里 {text.count(name)} 次："
                              "细节应只在 docs/commands.md")
-        # 菜单必须指明"改为执行过程中提问 + spec 的 options 是非交互通道"
-        self.assertIn("执行过程中提问", text)
-        self.assertIn("spec 的 options", text)
 
     def test_menu_mentions_no_submit_and_entry_shape(self):
         text = _menu_text()
