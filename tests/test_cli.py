@@ -1,11 +1,17 @@
-"""CLI 路由回归：可测试的 main()、惰性导入、已取消开关的大声报错、异常兜底。"""
+"""CLI 路由回归：可测试的 main()、惰性导入、已取消开关的大声报错、异常兜底。
+
+⚠️ 本文件只测**分发/编排**这一层：执行向导里"按需才问"的配置项
+（CP2K data 目录 / Multiwfn / 自定义 MAG-U 表 / 自定义 profile）由
+`tests/test_runtime_options.py` 单独覆盖，这里一律把它短路（`_prepare_command`），
+这样答案序列只对应编排提问，不受"这台机器探没探测到 data 目录"影响。
+"""
 
 import contextlib
 import json
 import unittest
 from unittest import mock
 
-from helpers import captured, patched_inputs, workdir, write
+from helpers import (RuntimeOptionIsolationMixin, captured, patched_inputs, workdir, write)
 
 from core import recovery
 from core import scf_guard
@@ -37,7 +43,17 @@ REMOVED_SWITCHES = (
 REMOVED_SWITCH_VALUE = "gpu"
 
 
-class CliDispatchTests(unittest.TestCase):
+class CliDispatchTests(RuntimeOptionIsolationMixin, unittest.TestCase):
+    @contextlib.contextmanager
+    def _wizard_short_circuit(self):
+        """关掉"按需才问"的配置向导：本类只关心分发与编排提问。
+
+        向导自身（data 目录 / Multiwfn / 自定义表 / 自定义 profile）的覆盖在
+        `tests/test_runtime_options.py`，那里的断言才是它该有的强度。
+        """
+        with mock.patch.object(cp2kflow, "_prepare_command"):
+            yield
+
     def test_help_returns_zero(self):
         with captured() as buf:
             code = cp2kflow.main(["help"])
@@ -64,7 +80,8 @@ class CliDispatchTests(unittest.TestCase):
     def test_neb_directory_argument_is_forwarded(self):
         seen = []
         # 执行向导会先问：跳过端点 / 立即返回 / 提交配方 / 恢复次数
-        with mock.patch.object(neb, "run_neb_workflow", lambda d, **kw: seen.append(d)):
+        with self._wizard_short_circuit(), \
+             mock.patch.object(neb, "run_neb_workflow", lambda d, **kw: seen.append(d)):
             with patched_inputs([""] * 4):
                 cp2kflow.main(["neb", "my_neb_dir"])
             with patched_inputs([""] * 4):
@@ -75,7 +92,8 @@ class CliDispatchTests(unittest.TestCase):
     def test_neb_prompts_carry_the_orchestration_controls(self):
         """原来靠 --no-wait/--skip-endpoints/--profile/--scf-fallback 传的值，改为回答提问。"""
         seen = []
-        with mock.patch.object(neb, "run_neb_workflow", lambda d, **kw: seen.append(kw)):
+        with self._wizard_short_circuit(), \
+             mock.patch.object(neb, "run_neb_workflow", lambda d, **kw: seen.append(kw)):
             # profile=gpu / 跳过端点=否 / 立即返回=是 / 恢复次数=2
             with patched_inputs(["", "y", "2", "2"]):
                 cp2kflow.main(["neb"])
@@ -104,38 +122,41 @@ class CliDispatchTests(unittest.TestCase):
 
         self.assertEqual(seen, ["energy", "force", "basic"])
 
-    def test_unexpected_workflow_error_is_reported_without_traceback(self):
+    def test_unexpected_workflow_error_always_shows_the_traceback(self):
+        """CP2KFLOW_DEBUG 已取消：未处理异常**总是**打印完整堆栈（栈走 stderr）。
+
+        隐藏环境变量比直接显示栈更糟——用户看不到栈就没法报错，也猜不到还有这么个开关。
+        """
         def boom(**kwargs):
             raise RuntimeError("模拟 Multiwfn 崩溃")
 
-        with mock.patch.object(opt, "run_cell_opt_workflow", boom):
-            with captured() as buf:
+        with self._wizard_short_circuit(), \
+             mock.patch.object(opt, "run_cell_opt_workflow", boom):
+            with captured() as buf, contextlib.redirect_stderr(buf):
                 code = cp2kflow.main(["cell"])
 
         self.assertEqual(code, 1)
         output = buf.getvalue()
         self.assertIn("RuntimeError", output)
         self.assertIn("模拟 Multiwfn 崩溃", output)
-        self.assertNotIn("Traceback (most recent call last)", output)
+        self.assertIn("Traceback (most recent call last)", output)
 
-    def test_debug_env_enables_traceback(self):
-        def boom(**kwargs):
-            raise RuntimeError("模拟 Multiwfn 崩溃")
-
-        with mock.patch.object(opt, "run_cell_opt_workflow", boom), \
+    def test_cancelled_debug_env_var_prints_the_loud_notice(self):
+        """CP2KFLOW_DEBUG=1 不再改变行为，但必须在命令开始时被大声点名。"""
+        with self._wizard_short_circuit(), \
              mock.patch.dict("os.environ", {"CP2KFLOW_DEBUG": "1"}):
-            # traceback.print_exc() 走的是 stderr
-            with captured() as buf, contextlib.redirect_stderr(buf):
-                code = cp2kflow.main(["cell"])
+            with captured() as buf:
+                code = cp2kflow.main(["help"])
 
-        self.assertEqual(code, 1)
-        self.assertIn("Traceback (most recent call last)", buf.getvalue())
+        self.assertEqual(code, 0)
+        self.assertIn("已取消的环境变量 CP2KFLOW_DEBUG", buf.getvalue())
 
     def test_keyboard_interrupt_is_handled(self):
         def boom(**kwargs):
             raise KeyboardInterrupt()
 
-        with mock.patch.object(opt, "run_geo_opt_workflow", boom):
+        with self._wizard_short_circuit(), \
+             mock.patch.object(opt, "run_geo_opt_workflow", boom):
             with patched_inputs([""]):        # geo 的"是否覆盖 POSCAR"提问
                 with captured() as buf:
                     code = cp2kflow.main(["geo"])
@@ -144,7 +165,7 @@ class CliDispatchTests(unittest.TestCase):
         self.assertIn("中断", buf.getvalue())
 
 
-class RemovedSwitchTests(unittest.TestCase):
+class RemovedSwitchTests(RuntimeOptionIsolationMixin, unittest.TestCase):
     """⚠️ 已取消的开关必须**大声报错**，绝不能静默忽略。
 
     静默忽略是最危险的失败模式：`neb --profile gpu` 里的 `gpu` 会被当成目录名，
@@ -155,8 +176,10 @@ class RemovedSwitchTests(unittest.TestCase):
     """
 
     def _run(self, argv):
-        with captured() as buf:
-            code = cp2kflow.main(argv)
+        # 关掉"按需才问"的配置向导：这里要的是"已取消开关的错误信息是唯一输出"
+        with mock.patch.object(cp2kflow, "_prepare_command"):
+            with captured() as buf:
+                code = cp2kflow.main(argv)
         return code, buf.getvalue()
 
     def test_every_removed_switch_errors_loudly(self):
@@ -234,11 +257,13 @@ class RemovedSwitchTests(unittest.TestCase):
         self.assertIn("--template 只对 spec 有效", output)
 
 
-class SubmissionControlTests(unittest.TestCase):
+class SubmissionControlTests(RuntimeOptionIsolationMixin, unittest.TestCase):
     """提交控制收敛为一个开关：默认提交；`--no-submit` 只生成不提交。
 
     这里断言的是**分发层交给工作流的决策**（dry_run/submit），不看工作流内部实现。
-    注意：执行向导会先问若干问题（提交配方等），所以每个用例都要把答案准备好。
+    注意：执行向导会先问若干问题（提交配方等），所以每个用例都要把答案准备好；
+    "按需才问"的配置向导（data 目录 / Multiwfn / 自定义表）由
+    `tests/test_runtime_options.py` 覆盖，这里把它短路以固定答案序列。
     """
 
     _TARGETS = {
@@ -252,6 +277,7 @@ class SubmissionControlTests(unittest.TestCase):
         module = __import__(module_name, fromlist=[func_name])
         seen = {}
         with mock.patch.object(module, func_name, lambda *a, **kw: seen.update(kw)), \
+             mock.patch.object(cp2kflow, "_prepare_command"), \
              patched_inputs(answers if answers is not None else [""] * prompt_count):
             cp2kflow.main(argv)
         return seen

@@ -4,31 +4,137 @@
 --------
 1. **不再硬编码 `/home/user/conda3/cp2k-2025.1/data`**：按优先级自动探测，
    并把探测结果打印出来，换机器/换版本不需要改代码。
-2. 顺序：显式参数 > `CP2KFLOW_DATA_DIR` > `CP2K_DATA_DIR`（CP2K 官方变量）
-   > `$CONDA_PREFIX` 相关布局 > 常见安装路径 glob。
-3. 找不到时抛 `ConfigError`，消息里直接给出"照做即可"的两种修法。
+2. 顺序：显式参数 > 运行时选项 `data_dir` > `$CONDA_PREFIX` 相关布局
+   > 常见安装路径 glob。
+3. 找不到时抛 `ConfigError`，消息里直接给出"照做即可"的修法。
 
-环境变量
---------
-- CP2KFLOW_DATA_DIR : 直接指定 CP2K data 目录（最高优先级）
-- CP2K_DATA_DIR     : CP2K 自带的 data 目录变量（安装脚本一般已设置）
-- CP2KFLOW_MULTIWFN : Multiwfn 可执行名/路径（默认 Multiwfn）
-- CP2KFLOW_TM_TABLE : 覆盖/补充过渡金属 MAG、U 的 JSON 文件路径
-- CP2KFLOW_WALLTIME : Slurm 默认墙钟时间（默认 120:00:00）
+运行时选项（取代已取消的环境变量）
+----------------------------------
+用户可见的 7 个环境变量已**取消**：CLI 在每条命令开始时逐个点名警告并**忽略**它们
+（`CANCELLED_ENV_VARS` 是那张对照表，绝不允许静默吞掉）。逐条对照（权威版见
+`docs/commands.md` 的「运行时选项（已取消环境变量）」）：
+
+- `CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` → CLI 在 `cell`/`geo`/`dos`/`neb`/`aimd_*` 里
+  **自动探测失败时**才问，回车 = 跳过（生成的提交脚本里仍写路径占位）；
+  运行时选项 `data_dir`。
+- `CP2KFLOW_MULTIWFN` → CLI 在 `cell`/`geo`/`dos`/`neb` 里**默认 Multiwfn 不在 PATH 上时**
+  才问；运行时选项 `multiwfn`。
+- `CP2KFLOW_WALLTIME` → 改用 `neb`/`aimd_*` 里既有的 Slurm 墙钟提问（回车 = 默认值）；
+  运行时选项 `walltime`。
+- `CP2KFLOW_TM_TABLE` → CLI 在 `cell`/`dos` 里以 y/N 询问是否用自定义表（默认 N）；
+  运行时选项 `tm_table`。
+- `CP2KFLOW_SLURM_PROFILES` → CLI 在会生成提交脚本的命令（`dos`/`neb`/`neb3`/`aimd_*`/
+  `restart`/`slurm`）里以 y/N 询问（默认 N）；运行时选项 `slurm_profiles`。
+- `CP2KFLOW_DEBUG` → 彻底取消：未处理异常**总是**打印完整堆栈，不需要任何开关。
+- `CP2KFLOW_LEGACY_POSCAR` → 改用 `geo` 里既有的"是否让松弛结构覆盖 POSCAR"提问（默认否），
+  脚本/CI 走 `spec` 的 `options.legacy_poscar`。
+
+`spec` 的 `options` 里直接写运行时选项名即可（`core.spec` 会把它们路由到这里，
+只在本次运行内生效）；脚本里也可以直接调用 `set_runtime_option(name, value)`。
+**本模块一律不读这些环境变量**，因此选项未设置时的行为与旧版"变量没设"时完全一致。
 """
 
 import glob
 import json
 import os
+from dataclasses import dataclass, fields
+from typing import Optional
 
+#: 已取消的用户可见环境变量名（仅用于"大声点名"的迁移提示与报错措辞）。
 DATA_DIR_ENV = "CP2KFLOW_DATA_DIR"
 CP2K_DATA_DIR_ENV = "CP2K_DATA_DIR"
 MULTIWFN_ENV = "CP2KFLOW_MULTIWFN"
 TM_TABLE_ENV = "CP2KFLOW_TM_TABLE"
 WALLTIME_ENV = "CP2KFLOW_WALLTIME"
+SLURM_PROFILES_ENV = "CP2KFLOW_SLURM_PROFILES"
+DEBUG_ENV = "CP2KFLOW_DEBUG"
+LEGACY_POSCAR_ENV = "CP2KFLOW_LEGACY_POSCAR"
+
+#: 已取消的环境变量 → 一句"现在去哪设置"的迁移提示。
+#: CLI 每条命令开始时逐个检查 os.environ：设了就打印一行并**忽略**（绝不静默）。
+CANCELLED_ENV_VARS = {
+    DATA_DIR_ENV: "现在按需在执行过程中询问（自动探测失败时才问，回车 = 跳过，"
+                  "脚本里仍写路径占位）；脚本/CI 请用 spec 的 options.data_dir，"
+                  "或 config.set_runtime_option('data_dir', ...)",
+    CP2K_DATA_DIR_ENV: "本工具不再读取它：CP2K data 目录改由运行时选项 data_dir 提供"
+                       "（spec 的 options.data_dir，或 config.set_runtime_option('data_dir', ...)）",
+    MULTIWFN_ENV: "现在按需在执行过程中询问（默认 Multiwfn 不在 PATH 上时才问）；"
+                  "脚本/CI 请用 spec 的 options.multiwfn，"
+                  "或 config.set_runtime_option('multiwfn', ...)",
+    WALLTIME_ENV: "现在改用各工作流里既有的 Slurm 墙钟提问（回车 = 默认 120:00:00）；"
+                  "脚本/CI 请用 spec 的 options.walltime，"
+                  "或 config.set_runtime_option('walltime', ...)",
+    TM_TABLE_ENV: "现在按需在执行过程中询问（cell/dos 里 y/N 选择自定义表，默认 N）；"
+                  "脚本/CI 请用 spec 的 options.tm_table，"
+                  "或 config.set_runtime_option('tm_table', ...)",
+    SLURM_PROFILES_ENV: "现在按需在执行过程中询问（会生成提交脚本的命令里 y/N 选择，默认 N）；"
+                        "脚本/CI 请用 spec 的 options.slurm_profiles，"
+                        "或 config.set_runtime_option('slurm_profiles', ...)",
+    DEBUG_ENV: "已彻底取消：未处理异常现在**总是**打印完整堆栈，不需要任何开关",
+    LEGACY_POSCAR_ENV: "现在按需在执行过程中询问（geo 的“是否让松弛结构覆盖 POSCAR”，默认否）；"
+                       "脚本/CI 请用 spec 的 options.legacy_poscar",
+}
 
 DEFAULT_MULTIWFN = "Multiwfn"
 DEFAULT_WALLTIME = "120:00:00"
+
+
+# --------------------------------------------------------------------------
+# 运行时选项（取代已取消的环境变量）
+# --------------------------------------------------------------------------
+@dataclass
+class RuntimeOptions:
+    """取代已取消环境变量的运行时选项；None = 未设置（行为与旧版一致）。"""
+    data_dir: Optional[str] = None
+    multiwfn: Optional[str] = None
+    walltime: Optional[str] = None
+    tm_table: Optional[str] = None
+    slurm_profiles: Optional[str] = None
+
+
+_RUNTIME_OPTIONS = RuntimeOptions()
+
+#: 允许的运行时选项名（`spec` 的 options 与 `set_runtime_option` 共用同一张表）。
+RUNTIME_OPTION_NAMES = tuple(field.name for field in fields(RuntimeOptions))
+
+
+def _check_runtime_option_name(name):
+    if name not in RUNTIME_OPTION_NAMES:
+        raise ValueError(f"未知的运行时选项 {name!r}；可用: {', '.join(RUNTIME_OPTION_NAMES)}")
+
+
+def set_runtime_option(name, value):
+    """设置一个运行时选项，返回它**原来的值**（便于调用方用完恢复）。
+
+    value=None 表示清除该选项；名字写错立刻抛 ValueError（绝不静默忽略）。
+    """
+    _check_runtime_option_name(name)
+    previous = getattr(_RUNTIME_OPTIONS, name)
+    setattr(_RUNTIME_OPTIONS, name, value)
+    return previous
+
+
+def runtime_option(name):
+    """读取一个运行时选项（未设置时返回 None）。"""
+    _check_runtime_option_name(name)
+    return getattr(_RUNTIME_OPTIONS, name)
+
+
+def clear_runtime_options():
+    """清空全部运行时选项（测试与长驻进程用）。"""
+    for name in RUNTIME_OPTION_NAMES:
+        setattr(_RUNTIME_OPTIONS, name, None)
+
+
+def runtime_options_snapshot():
+    """返回当前全部运行时选项的字典拷贝（配合 `restore_runtime_options` 恢复现场）。"""
+    return {name: getattr(_RUNTIME_OPTIONS, name) for name in RUNTIME_OPTION_NAMES}
+
+
+def restore_runtime_options(snapshot):
+    """按 `runtime_options_snapshot()` 的结果整体恢复。"""
+    for name, value in dict(snapshot or {}).items():
+        set_runtime_option(name, value)
 
 UZH_BASIS = "BASIS_MOLOPT_UZH"
 UZH_POTENTIAL = "POTENTIAL_UZH"
@@ -36,7 +142,7 @@ GTH_BASIS = "BASIS_MOLOPT"
 GTH_POTENTIAL = "POTENTIAL"
 
 #: 过渡金属初始磁矩（≈未成对电子数）与 Hubbard U [eV] 的默认黄金值。
-#: 可用 CP2KFLOW_TM_TABLE 指向 JSON 覆盖（只覆盖同名元素）。
+#: 可用运行时选项 `tm_table` 指向 JSON 覆盖（只覆盖同名元素）。
 DEFAULT_TM_TABLE = {
     "SC": {"MAG": 1.0, "U": 1.5}, "TI": {"MAG": 1.0, "U": 2.0}, "V":  {"MAG": 2.0, "U": 2.0},
     "CR": {"MAG": 4.0, "U": 2.5}, "MN": {"MAG": 5.0, "U": 3.0}, "FE": {"MAG": 4.0, "U": 3.0},
@@ -61,12 +167,15 @@ class ConfigError(RuntimeError):
 # CP2K data 目录
 # --------------------------------------------------------------------------
 def data_dir_candidates():
-    """按优先级给出候选 data 目录（去重、去空）。"""
+    """按优先级给出候选 data 目录（去重、去空）。
+
+    最高优先级是运行时选项 `data_dir`（交互提问或 `spec` 的 `options.data_dir` 设置）；
+    已取消的环境变量 `CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` **不再被读取**。
+    """
     cands = []
-    for env in (DATA_DIR_ENV, CP2K_DATA_DIR_ENV):
-        value = os.environ.get(env)
-        if value:
-            cands.append(value)
+    explicit = runtime_option("data_dir")
+    if explicit:
+        cands.append(explicit)
     conda = os.environ.get("CONDA_PREFIX")
     if conda:
         cands.extend([
@@ -121,9 +230,12 @@ def resolve_basis_files(protocol="uzh", data_dir=None, candidates=None):
             "未能自动定位 CP2K data 目录（需要包含 "
             f"{basis_name} / {potential_name}）。\n"
             "       修法（任选其一）：\n"
-            f"         · export {DATA_DIR_ENV}=/path/to/cp2k/data\n"
-            f"         · source <cp2k>/tools/toolchain/install/setup  # 让 {CP2K_DATA_DIR_ENV} 生效\n"
-            f"       （当前探测过的候选目录: {data_dir_candidates()[:6]} ...）"
+            "         · 交互运行时在「CP2K data 目录」提问处填 /path/to/cp2k/data\n"
+            "         · 脚本/CI：spec 的 options.data_dir，"
+            "或 config.set_runtime_option(\"data_dir\", \"/path/to/cp2k/data\")\n"
+            "         · 让 CP2K 的安装脚本生效（<cp2k>/tools/toolchain/install/setup）\n"
+            f"       （已取消的环境变量 {DATA_DIR_ENV} / {CP2K_DATA_DIR_ENV} 不再被读取；\n"
+            f"        当前探测过的候选目录: {data_dir_candidates()[:6]} ...）"
         )
 
     basis_path = os.path.join(root, basis_name)
@@ -139,30 +251,35 @@ def resolve_basis_files(protocol="uzh", data_dir=None, candidates=None):
 
 
 # --------------------------------------------------------------------------
-# Multiwfn / 作业参数 / 过渡金属表
+# Multiwfn / 作业参数 / 过渡金属表（一律走运行时选项，不读已取消的环境变量）
 # --------------------------------------------------------------------------
 def multiwfn_command():
-    return os.environ.get(MULTIWFN_ENV) or DEFAULT_MULTIWFN
+    """Multiwfn 可执行名/路径（运行时选项 `multiwfn`，未设置时用默认名）。"""
+    return runtime_option("multiwfn") or DEFAULT_MULTIWFN
 
 
 def default_walltime():
-    return os.environ.get(WALLTIME_ENV) or DEFAULT_WALLTIME
+    """Slurm 默认墙钟时间（运行时选项 `walltime`，未设置时 120:00:00）。"""
+    return runtime_option("walltime") or DEFAULT_WALLTIME
 
 
 def transition_metal_table():
-    """返回一份可安全修改的过渡金属 {元素: {"MAG": .., "U": ..}} 拷贝。"""
+    """返回一份可安全修改的过渡金属 {元素: {"MAG": .., "U": ..}} 拷贝。
+
+    自定义表由运行时选项 `tm_table` 指向的 JSON 覆盖（只覆盖同名元素）。
+    """
     table = {elem: dict(values) for elem, values in DEFAULT_TM_TABLE.items()}
-    override_path = os.environ.get(TM_TABLE_ENV)
+    override_path = runtime_option("tm_table")
     if not override_path:
         return table
     try:
         with open(override_path, "r", encoding="utf-8") as fh:
             override = json.load(fh)
     except (OSError, ValueError) as exc:
-        print(f"  ⚠️  {TM_TABLE_ENV}={override_path} 读取失败（{exc}），沿用内置默认表。")
+        print(f"  ⚠️  自定义 MAG/U 表 {override_path} 读取失败（{exc}），沿用内置默认表。")
         return table
     if not isinstance(override, dict):
-        print(f"  ⚠️  {TM_TABLE_ENV} 内容必须是 {{元素: {{'MAG':..,'U':..}}}} 形式，已忽略。")
+        print(f"  ⚠️  自定义 MAG/U 表内容必须是 {{元素: {{'MAG':..,'U':..}}}} 形式，已忽略。")
         return table
     for elem, values in override.items():
         if isinstance(values, dict):

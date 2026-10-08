@@ -51,7 +51,9 @@ class RegistryDriftTests(unittest.TestCase):
 
         text = buf.getvalue()
         self.assertIn("python cp2kflow.py <提示词/命令>", text)
-        self.assertGreater(len(text.splitlines()), 50)
+        # 环境变量小节整块删除后菜单 45 行；这里只守住"菜单还有实质内容"这条下限，
+        # 行数上限由 HelpMenuBudgetTests 的预算统一把关。
+        self.assertGreater(len(text.splitlines()), 40)
 
 
 def _menu_text():
@@ -61,7 +63,7 @@ def _menu_text():
 
 
 #: 帮助菜单现在是"执行向导"（命令 × 在哪个目录执行 × 一行作用），长描述都在 docs/commands.md。
-#: 实测行数约 54 行（提交控制收敛后从 62 行继续下降），离上限还有余量，所以这里按 < 80 断言。
+#: 实测行数 45 行（环境变量小节整块删除后从 52 行继续下降），离上限还有余量，所以这里按 < 80 断言。
 MENU_LINE_BUDGET = 80
 
 
@@ -116,18 +118,20 @@ class HelpMenuBudgetTests(unittest.TestCase):
     def test_menu_keeps_banner_entry_line(self):
         self.assertIn("python cp2kflow.py <提示词/命令>", _menu_text())
 
-    def test_debug_env_var_is_mentioned_exactly_once(self):
-        """CP2KFLOW_DEBUG 只许出现在环境变量小节。
+    def test_menu_has_no_env_var_section_at_all(self):
+        """环境变量小节整块删除：菜单里不许再出现任何 CP2KFLOW_* 环境变量名。
 
-        历史坑：物理量/提交开关小节末尾曾另有一条独立提示行重复讲
-        `CP2KFLOW_DEBUG=1 打印完整异常堆栈`（同时重复提 POSCAR.relaxed），
-        信息已并入环境变量小节。这条断言守住"重复行不许回来"。
+        用户已决定取消全部用户可见环境变量（改为执行过程中按需提问），菜单是"执行向导"，
+        再广告环境变量就等于把读者引向一条已经废弃的通道。替代方式在 docs/commands.md。
         """
         text = _menu_text()
 
-        self.assertIn("环境变量", text)
-        self.assertEqual(text.count("CP2KFLOW_DEBUG"), 1,
-                         "帮助菜单里 CP2KFLOW_DEBUG 出现了多次：被删掉的旧提示行又回来了")
+        self.assertNotIn("环境变量", text)
+        for name in ("CP2KFLOW_DATA_DIR", "CP2K_DATA_DIR", "CP2KFLOW_MULTIWFN",
+                     "CP2KFLOW_WALLTIME", "CP2KFLOW_TM_TABLE", "CP2KFLOW_SLURM_PROFILES",
+                     "CP2KFLOW_DEBUG", "CP2KFLOW_LEGACY_POSCAR"):
+            self.assertEqual(text.count(name), 0,
+                             f"帮助菜单里不该再出现已取消的环境变量 {name}")
 
 
 class CommandsReferenceTests(unittest.TestCase):

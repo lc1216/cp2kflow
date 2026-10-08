@@ -90,7 +90,8 @@ def build_with_multiwfn(commands, expect_path, label=None, cwd=None):
     与旧实现的关键差别：
       1. 先把旧的 expect_path 归档成 .bak，杜绝"Multiwfn 失败后拿陈旧文件继续做手术"；
       2. 检查返回码，并在产物缺失时给出明确原因（而不是静默继续）；
-      3. Multiwfn 可执行名由 config.multiwfn_command() 决定（可用 CP2KFLOW_MULTIWFN 覆盖）。
+      3. Multiwfn 可执行名由 config.multiwfn_command() 决定（运行时选项 `multiwfn`，
+         已取消的环境变量 CP2KFLOW_MULTIWFN 不再被读取）。
     """
     label = label or config.multiwfn_command()
     stale = backup_file(expect_path, suffix=".bak", overwrite=True)

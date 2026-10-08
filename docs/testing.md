@@ -38,6 +38,8 @@ python tests/_demo_fix_evidence.py
 |---|---|
 | `helpers.workdir()` | 建独立工作目录并 chdir，隔离文件读写 |
 | `helpers.patched_inputs()` | 把交互式 `input()` 换成注入序列，未预期的提问会直接报错 |
+| `helpers.fake_cp2k_data()` | 造一份假 CP2K data 目录，并把它写进**运行时选项** `data_dir`（旧的 `CP2KFLOW_DATA_DIR` 环境变量已取消），退出时恢复原值 |
+| `helpers.RuntimeOptionIsolationMixin` | 混入测试类即可：每个用例前后自动快照/恢复 `core.config` 的运行时选项（模块级全局状态，绝不许跨用例泄漏） |
 | `helpers.fake_multiwfn()` | 替换 `subprocess.run`，按 Multiwfn 的命令行约定把模板写到目标 `.inp`；也可以"故意不写"来验证失败分支 |
 | `helpers.MULTIWFN_CP2K_TEMPLATE` | 复刻 Multiwfn 真实产物（`BASIS_SET ...-q16` + `POTENTIAL GTH-PBE-q16`），用于锁死解析回归 |
 | `helpers.write_cp2k_trajectory()` | 生成 CP2K 风格 `*-1.cell` / `*-pos-1.xyz` |
@@ -46,6 +48,11 @@ python tests/_demo_fix_evidence.py
 ## 覆盖清单
 
 - `test_cli.py`：命令路由、**已取消开关的大声报错**（含"取值不许被当成目录名"）、异常兜底
+  （未处理异常**总是**打印完整堆栈）、已取消的 `CP2KFLOW_DEBUG` 只在大声点名里出现
+- `test_runtime_options.py`：**已取消环境变量 → 运行时选项**这条主线的回归——
+  逐条大声点名并忽略、配置向导"按需才问"（data 目录只在探测失败时 / Multiwfn 只在不在 PATH 上时 /
+  两个自定义 JSON 先问 `y/N` 默认 N / `restart` 只在真的会接力时）、
+  `spec` 的 `options` 驱动全部运行时选项且跑完（含异常）恢复原值
 - `test_cli_entrypoint.py`：真实 `python cp2kflow.py <cmd>` 子进程——退出码、任意工作目录下可用、缺 POSCAR 时的干净失败
 - `test_dependencies.py`：屏蔽 ASE 后的依赖边界——`help`/`restart`/`convert` 仍可用，`cell` 报错干净（不吐堆栈）
 - `test_slurm.py`：提交脚本改写（有/无引号、长选项 `--time=`/`--job-name=`、缺行补插、缩进保留、无关行不动、墙钟规范化）
@@ -78,14 +85,21 @@ python tests/_demo_fix_evidence.py
 |---|---|---|
 | `cp2kinp.py` | CP2K 输入的结构化编辑（往返无损的段/关键字树），Phase 5 起取代逐行状态机 | 标准库 |
 | `slurmgen.py` | 内置提交脚本生成器（CPU/GPU profile），不再依赖外源 .sh 母版 | 标准库 |
-| `config.py` | CP2K data 目录探测、基组/势解析、TM 的 MAG/U 表、Multiwfn 命令、默认墙钟 | 标准库 |
+| `config.py` | CP2K data 目录探测、基组/势解析、TM 的 MAG/U 表、Multiwfn 命令、默认墙钟、**运行时选项 API**（取代已取消的环境变量） | 标准库 |
 | `slurm.py` | 提交脚本改写的**唯一**实现 + 作业层（`submit` / `job_state` / `wait_for` / `submit_many`） | 标准库 |
 | `fsutil.py` | 安全归档、文件选择、结构兜底优先级、job 参数落盘 | 标准库 |
 | `common.py` | ASE 依赖 + 电荷/自旋裁决 + CP2K 输入解析 | numpy/scipy/ase |
 | `cp2kflow.py` | 命令路由，**惰性导入**各工作流（`help`/`restart`/`convert` 不需要 ASE） | 标准库 |
 
-新增环境变量（都可选）：`CP2KFLOW_DATA_DIR`、`CP2KFLOW_MULTIWFN`、`CP2KFLOW_WALLTIME`、
-`CP2KFLOW_TM_TABLE`、`CP2KFLOW_CP2K_BIN`、`CP2KFLOW_SLURM_PROFILES`、`CP2KFLOW_DEBUG`。
+**已取消的用户可见环境变量**（设了只会被逐条点名警告并忽略）：`CP2KFLOW_DATA_DIR`、
+`CP2K_DATA_DIR`、`CP2KFLOW_MULTIWFN`、`CP2KFLOW_WALLTIME`、`CP2KFLOW_TM_TABLE`、
+`CP2KFLOW_SLURM_PROFILES`、`CP2KFLOW_DEBUG`、`CP2KFLOW_LEGACY_POSCAR` ——
+替代通道是执行过程中的按需提问与 `spec` 的 `options`（运行时选项键 `data_dir` /
+`multiwfn` / `walltime` / `tm_table` / `slurm_profiles`，或 `core.config.set_runtime_option`），
+对照表见 [`commands.md`](commands.md#运行时选项已取消环境变量)。
+
+仍然生效的环境变量：`CP2KFLOW_CP2K_BIN`（覆盖提交脚本里的 CP2K 可执行文件路径）、
+`CP2KFLOW_KEEP_TMP`（测试脚手架：跑完保留 `tests/_tmp` 现场）。
 
 ## Phase 6 新增能力
 

@@ -3,18 +3,33 @@
     python cp2kflow.py <命令> [目录] [--no-submit]
 
 其余控制（提交脚本配方 profile / 每波并行上限 / CI-NEB / NPT 定向 VIRIAL /
-恢复次数 / 升级级别 / Slurm 状态 / 自旋·电荷·多重度 …）一律**在执行过程中提问**：
+恢复次数 / 升级级别 / Slurm 状态 / 自旋·电荷·多重度 / CP2K data 目录 / Multiwfn /
+自定义 MAG-U 表 / 自定义 profile …）一律**在执行过程中提问**：
 每次都打印可接受的取值并给出默认值，回车即默认，因此"一路回车"与旧版默认行为一致。
 
-脚本/CI 请走 `spec` 的 options（`docs/commands.md`）——那是唯一的非交互通道。
+用户可见的 7 个环境变量已**取消**（`CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` /
+`CP2KFLOW_MULTIWFN` / `CP2KFLOW_WALLTIME` / `CP2KFLOW_TM_TABLE` /
+`CP2KFLOW_SLURM_PROFILES` / `CP2KFLOW_DEBUG` / `CP2KFLOW_LEGACY_POSCAR`）：
+设了就在命令开始时逐个**大声点名并忽略**，代替它们的是下面的按需提问。
+脚本/CI 请走 `spec` 的 options（含同名运行时选项），那是唯一的非交互通道。
+
+哪些提问"按需才问"（回车 = 保持现状）：
+- **CP2K data 目录**：只在自动探测失败、且这条命令真的需要基组/势文件时才问，
+  回车 = 跳过（脚本里仍写路径占位）；
+- **Multiwfn**：只在默认 `Multiwfn` 不在 PATH 上、且这条命令真的会调 Multiwfn 时才问；
+- **自定义 MAG/U 表（JSON）/ 自定义 profile（JSON）**：先问 y/N（默认 N），答 y 才问路径；
+- **墙钟**：沿用 `neb`/`aimd_*` 里既有的提问，回车 = 默认值。
+未处理异常现在**总是**打印完整堆栈（`CP2KFLOW_DEBUG` 已彻底取消）。
 """
 
 import os
+import shutil
 import sys
 
 # 确保脚本根目录加入 Python 搜索路径
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+from core import config
 from clihelp import print_help_menu
 import ui
 
@@ -60,9 +75,8 @@ REMOVED_FLAGS = {
     "--job-name": '现在 slurm 会询问"作业名"（默认取 profile 的 job_name）' + _LOCAL_HINT,
     "--no-wait": '现在 neb 会询问"提交端点后是否立即返回、不等待收敛"' + _SPEC_HINT,
     "--skip-endpoints": '现在 neb 会询问"是否跳过端点建档/提交/等待"' + _SPEC_HINT,
-    "--legacy-poscar": ('现在 geo 会询问"是否让松弛结构覆盖 POSCAR"；非交互请用环境变量 '
-                        'CP2KFLOW_LEGACY_POSCAR=1，或 spec 的 options.legacy_poscar'
-                        '（docs/commands.md）'),
+    "--legacy-poscar": ('现在 geo 会询问"是否让松弛结构覆盖 POSCAR"；非交互请用 spec 的 '
+                        'options.legacy_poscar（docs/commands.md）'),
     "--dry-run": "请改用 --no-submit（效果完全相同，它是唯一保留的开关）",
     "--submit": "提交本来就是默认行为，现在不需要任何开关",
 }
@@ -109,6 +123,118 @@ def _kept_flags(args):
         elif token == "--template":
             template = True
     return no_submit, template
+
+
+# =========================================================================
+# ⚠️ 已取消的环境变量：设了就大声点名并忽略（绝不静默吞掉）
+# =========================================================================
+def _announce_cancelled_env_vars():
+    """逐个点名已取消的用户可见环境变量；打印后**忽略**它们（不读取、不生效）。"""
+    for name, hint in config.CANCELLED_ENV_VARS.items():
+        if os.environ.get(name):
+            print(f"  ⚠️ 已取消的环境变量 {name}：{hint}")
+
+
+# =========================================================================
+# ⚙️ 命令开始前的配置向导：按需提问（回车 = 保持现状）
+# =========================================================================
+#: 需要 CP2K data 目录（基组/势文件）的命令：自动探测失败时才问。
+DATA_DIR_COMMANDS = frozenset({"cell", "geo", "dos", "neb", "aimd_single", "aimd_grad"})
+#: 会调用 Multiwfn 的命令：默认 Multiwfn 不在 PATH 上时才问。
+MULTIWFN_COMMANDS = frozenset({"cell", "geo", "dos", "neb"})
+#: 会咨询过渡金属 MAG/U 表的命令：y/N 选择自定义表（默认 N）。
+TM_TABLE_COMMANDS = frozenset({"cell", "dos"})
+#: 会现场生成提交脚本的命令：y/N 选择自定义 profile 文件（默认 N）。
+SUBMIT_SCRIPT_COMMANDS = frozenset({"dos", "neb", "neb3", "aimd_single", "aimd_grad", "slurm"})
+
+
+def _multiwfn_found(value=None):
+    """给定的 Multiwfn 名字/路径是否可用（PATH 上找得到，或本身是已存在的文件）。"""
+    value = value or config.multiwfn_command()
+    return bool(value) and (os.path.isfile(value) or shutil.which(value) is not None)
+
+
+def _ask_data_dir():
+    """CP2K data 目录：只在自动探测失败时问；回车 = 跳过（保持未探测到的现状）。"""
+    print("  ⚠️  未能自动探测到 CP2K data 目录（基组/势文件）")
+    print("      💡 回车 = 跳过（保持未探测到的现状，脚本里仍写路径占位）")
+    while True:
+        raw = ui.ask("  -> CP2K data 目录（含 BASIS_MOLOPT / POTENTIAL 的目录）").strip()
+        if not raw:
+            print("     -> 跳过：未设置 data 目录（后续按未探测到的现状继续）")
+            return None
+        path = os.path.abspath(os.path.expanduser(raw))
+        if os.path.isdir(path):
+            break
+        print(f"     ⚠️  目录不存在: {path}（直接回车可跳过）")
+    config.set_runtime_option("data_dir", path)
+    known = ("BASIS_MOLOPT", "POTENTIAL", "BASIS_MOLOPT_UZH", "POTENTIAL_UZH")
+    if not any(os.path.isfile(os.path.join(path, name)) for name in known):
+        print(f"     ⚠️  {path} 里没看到 {' / '.join(known)}；若后续定位基组失败请换一个目录")
+    print(f"     -> 已锁定 data 目录: {path}")
+    return path
+
+
+def _ask_multiwfn():
+    """Multiwfn 可执行名/路径：默认 `Multiwfn` 不在 PATH 上时才问；回车 = 保持默认。"""
+    default = config.DEFAULT_MULTIWFN
+    print(f"  ⚠️  未在 PATH 上找到 Multiwfn 可执行文件（默认名 {default}）")
+    value = ui.ask(f"  -> Multiwfn 可执行名或绝对路径（回车 = 保持 {default}）", default).strip() \
+        or default
+    if value != default:
+        config.set_runtime_option("multiwfn", value)
+        print(f"     -> 已锁定 Multiwfn: {value}")
+        if not _multiwfn_found(value):
+            print(f"     ⚠️  {value} 既不在 PATH 上也不是已存在的文件；调用 Multiwfn 时仍会失败")
+    return value
+
+
+def _ask_json_path(prompt, option, label):
+    """问一个必须存在的 JSON 路径并记进运行时选项；回车 = 跳过（不设置）。"""
+    while True:
+        raw = ui.ask(prompt).strip()
+        if not raw:
+            print(f"     -> 跳过：未设置自定义{label}")
+            return None
+        path = os.path.abspath(os.path.expanduser(raw))
+        if os.path.isfile(path):
+            break
+        print(f"     ⚠️  文件不存在: {path}（直接回车可跳过）")
+    config.set_runtime_option(option, path)
+    print(f"     -> 已锁定自定义{label}: {path}")
+    return path
+
+
+def _ask_tm_table():
+    """自定义过渡金属 MAG/U 表（JSON）：opt-in y/N，默认 N（回车 = 内置默认表）。"""
+    if not ui.ask_yes_no("  -> 是否使用自定义的过渡金属 MAG/U 表（JSON 文件）", default=False):
+        return None
+    return _ask_json_path("     -> 自定义 MAG/U 表 JSON 路径", "tm_table", "MAG/U 表")
+
+
+def _ask_slurm_profiles():
+    """自定义提交脚本 profile（JSON）：opt-in y/N，默认 N（回车 = 内置 cpu/gpu）。"""
+    if not ui.ask_yes_no("  -> 是否使用自定义的提交脚本 profile（JSON 文件）", default=False):
+        return None
+    return _ask_json_path("     -> 自定义 profile JSON 路径", "slurm_profiles", "提交脚本 profile")
+
+
+def _prepare_command(cmd, generates_script=None):
+    """命令开始前的配置向导：只问这条命令真的会用到、而且真的需要的东西。
+
+    顺序固定：CP2K data 目录 → Multiwfn → 自定义 MAG/U 表 → 自定义 profile。
+    每项的默认答案都是"保持现状"，所以"一路回车"与旧版不设环境变量时完全一致。
+    """
+    if cmd in DATA_DIR_COMMANDS and config.find_cp2k_data_dir() is None:
+        _ask_data_dir()
+    if cmd in MULTIWFN_COMMANDS and not _multiwfn_found():
+        _ask_multiwfn()
+    if cmd in TM_TABLE_COMMANDS:
+        _ask_tm_table()
+    if generates_script is None:
+        generates_script = cmd in SUBMIT_SCRIPT_COMMANDS
+    if generates_script:
+        _ask_slurm_profiles()
 
 
 # =========================================================================
@@ -167,12 +293,9 @@ def _ask_recover_options():
 def _ask_legacy_poscar():
     """geo：是否沿用旧行为（松弛结构覆盖 POSCAR）。
 
-    环境变量 CP2KFLOW_LEGACY_POSCAR=1 已经表态时不再提问，脚本/CI 走这条非交互通道。
+    已取消的环境变量 `CP2KFLOW_LEGACY_POSCAR` 不再被读取（设了会在命令开始时被点名警告），
+    脚本/CI 走 `spec` 的 `options.legacy_poscar`。
     """
-    if os.environ.get("CP2KFLOW_LEGACY_POSCAR") == "1":
-        print("  -> [兼容模式] CP2KFLOW_LEGACY_POSCAR=1：松弛结构将覆盖 POSCAR"
-              "（原始结构见 POSCAR.orig）")
-        return True
     return ui.ask_yes_no("  -> 是否沿用旧行为：松弛结构覆盖 POSCAR（原结构归档为 POSCAR.orig）",
                          default=False)
 
@@ -214,6 +337,7 @@ def _generate_slurm_script(positionals):
     from core import slurm
 
     target_dir = positionals[0] if positionals else "."
+    _prepare_command("slurm")
     profile_name = _ask_profile()
     input_file = ui.ask("  -> 输入文件名 INPUT_FILE", default="cp2k.inp").strip() or "cp2k.inp"
     output_default = os.path.splitext(input_file)[0] + ".out"
@@ -240,7 +364,7 @@ def _generate_slurm_script(positionals):
     print(f"   配方 profile = {profile_name} | 输入 = {input_file} | 输出 = {output_file}"
           f" | 作业名 = {job_name}")
     print(f"   CP2K_BIN   = {slurmgen.resolve_cp2k_binary(profile)}")
-    data_dir = profile.cp2k_data_dir or __import__("core.config", fromlist=["config"]).find_cp2k_data_dir()
+    data_dir = profile.cp2k_data_dir or config.find_cp2k_data_dir()
     print(f"   data 目录   = {data_dir or '未探测到（脚本中已给出注释占位）'}")
     print(f"   提交方式   : cd {target_dir} && sbatch {slurm.DEFAULT_SCRIPT}")
     return 0
@@ -265,6 +389,9 @@ def _dispatch(args):
     cmd_arg = args[0].lower()
     positionals = _positionals(args)
     no_submit, template = _kept_flags(args)
+    # 已取消的环境变量：放在开关校验之后（错误信息要保持"唯一输出"），
+    # 但在任何业务逻辑之前——设了就一条一行点名，绝不静默忽略。
+    _announce_cancelled_env_vars()
     if template and cmd_arg != 'spec':
         print("[错误] --template 只对 spec 有效：python cp2kflow.py spec --template [workflow]")
         return 1
@@ -274,15 +401,18 @@ def _dispatch(args):
 
     if cmd_arg == 'cell':
         from flows.opt import run_cell_opt_workflow
-        # 自旋 / 电荷 / 多重度在工作流内部提问
+        # 自旋 / 电荷 / 多重度在工作流内部提问；data 目录 / Multiwfn / 自定义表在向导里按需问
+        _prepare_command("cell")
         run_cell_opt_workflow()
 
     elif cmd_arg == 'geo':
         from flows.opt import run_geo_opt_workflow
+        _prepare_command("geo")
         run_geo_opt_workflow(legacy_poscar=_ask_legacy_poscar())
 
     elif cmd_arg == 'dos':
         from flows import esc
+        _prepare_command("dos")
         esc.run_pdos_workflow(profile=_ask_profile())
 
     elif cmd_arg == 'slurm':
@@ -290,6 +420,7 @@ def _dispatch(args):
 
     elif cmd_arg == 'neb':
         from flows.neb.neb import run_neb_workflow
+        _prepare_command("neb")
         skip_endpoints = ui.ask_yes_no(
             "  -> 是否跳过端点建档/提交/等待，直接用既有 IS/FS 收敛轨迹插值", default=False)
         no_wait = False
@@ -383,16 +514,19 @@ def _dispatch(args):
 
     elif cmd_arg == 'neb3':
         from flows.neb.neb3 import run_neb3_workflow
+        _prepare_command("neb3")
         run_neb3_workflow(positionals[0] if positionals else "-1", profile=_ask_profile())
 
     elif cmd_arg == 'aimd_single':
         from flows.aimd import run_aimd_single_workflow
         # NPT 定向 VIRIAL 与自旋/电荷/多重度在工作流内部提问
+        _prepare_command("aimd_single")
         run_aimd_single_workflow(positionals[0] if positionals else "md",
                                  dry_run=generate_only, profile=_ask_profile())
 
     elif cmd_arg == 'aimd_grad':
         from flows.aimd import run_aimd_grad_workflow
+        _prepare_command("aimd_grad")
         profile = _ask_profile()
         max_parallel = _ask_max_parallel()
         run_aimd_grad_workflow(positionals[0] if positionals else "gradient_md",
@@ -414,8 +548,10 @@ def _dispatch(args):
         if not os.path.isdir(target_dir):
             print(f"[错误] 目录不存在: {target_dir}")
             return 1
-        # 只有真的会生成/改写接力脚本时才问配方（纯清洗、没断点都不问）
-        profile = _ask_profile() if _restart_generates_script(sub_command, target_dir) else "cpu"
+        # 只有真的会生成/改写接力脚本时才问配方与自定义 profile（纯清洗、没断点都不问）
+        generates_script = _restart_generates_script(sub_command, target_dir)
+        _prepare_command("restart", generates_script=generates_script)
+        profile = _ask_profile() if generates_script else "cpu"
         return restart.run_restart_command(sub_command, target_dir, profile=profile)
 
     elif cmd_arg == 'convert':
@@ -455,7 +591,11 @@ def _dispatch(args):
 
 
 def main(argv=None):
-    """CLI 入口：统一兜底异常，避免把原始堆栈直接甩给用户。"""
+    """CLI 入口：统一兜底异常，避免把原始堆栈混进正常输出。
+
+    未处理异常**总是**打印完整堆栈（`CP2KFLOW_DEBUG` 已彻底取消：一个隐藏的环境变量
+    比直接显示栈更糟——栈走 stderr，正常输出仍留在 stdout）。
+    """
     args = list(sys.argv[1:] if argv is None else argv)
     try:
         return _dispatch(args)
@@ -463,12 +603,9 @@ def main(argv=None):
         print("\n[中断] 已取消当前工作流（请检查工作目录内是否有生成的半成品文件）。")
         return 130
     except Exception as exc:
+        import traceback
         print(f"\n[错误] 工作流执行失败: {type(exc).__name__}: {exc}")
-        if os.environ.get("CP2KFLOW_DEBUG") == "1":
-            import traceback
-            traceback.print_exc()
-        else:
-            print("       （设置环境变量 CP2KFLOW_DEBUG=1 可打印完整堆栈）")
+        traceback.print_exc()
         return 1
 
 

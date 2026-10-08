@@ -11,8 +11,8 @@ def run_geo_opt_workflow(legacy_poscar=False):
     """固定单胞高精优化校准。
 
     `legacy_poscar=True` 时松弛结构覆盖 POSCAR（旧行为）。命令行上的开关已取消，
-    改由执行向导提问（非交互走环境变量 CP2KFLOW_LEGACY_POSCAR=1 或 spec 的
-    options.legacy_poscar），因此这里只认参数、不再偷看 sys.argv。
+    改由执行向导提问（非交互走 spec 的 options.legacy_poscar；已取消的环境变量
+    CP2KFLOW_LEGACY_POSCAR 不再被读取），因此这里只认参数、不再偷看 sys.argv。
     """
     print("\n==================================================")
     print("     工作流 4 (geo_opt): 基于 cell_opt 母版高精缝合    ")
@@ -31,7 +31,7 @@ def run_geo_opt_workflow(legacy_poscar=False):
         print(f"  ⚠️  [结构锁定]: 轨迹缺失，自动拉取 {fallback} 作为基底")
             
     # 🛡 数据安全：默认绝不覆盖用户的原始 POSCAR（它同时是 cell_opt 的输入底相）。
-    #   需要旧行为时在执行向导里回答"是"（或设置 CP2KFLOW_LEGACY_POSCAR=1）。
+    #   需要旧行为时在执行向导里回答"是"（非交互走 spec 的 options.legacy_poscar）。
     if legacy_poscar:
         if os.path.exists("POSCAR") and not os.path.exists("POSCAR.orig"):
             shutil.copy2("POSCAR", "POSCAR.orig")

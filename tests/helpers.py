@@ -130,9 +130,27 @@ def run_silently(func, *args, **kwargs):
     return result, buf.getvalue()
 
 
-# --------------------------------------------------------------------------
-# 交互与子进程桩
-# --------------------------------------------------------------------------
+class RuntimeOptionIsolationMixin:
+    """给会动运行时选项的测试类混入：每个用例前后自动快照/恢复运行时选项。
+
+    运行时选项是 `core.config` 里的模块级全局状态（取代了环境变量的角色），
+    任何用例设过都必须还原，否则会顺着测试顺序泄漏到后面的用例里。
+    用法：`class X(RuntimeOptionIsolationMixin, unittest.TestCase)`。
+    """
+
+    def setUp(self):
+        from core import config
+
+        self._runtime_snapshot = config.runtime_options_snapshot()
+        super().setUp()
+
+    def tearDown(self):
+        from core import config
+
+        config.restore_runtime_options(self._runtime_snapshot)
+        super().tearDown()
+
+
 @contextlib.contextmanager
 def patched_inputs(answers):
     it = iter(answers)
@@ -279,7 +297,17 @@ def blocked_ase_env():
 # 假 CP2K data 目录（cell / dos 现在会自动探测数据目录，测试不该依赖真安装）
 # --------------------------------------------------------------------------
 @contextlib.contextmanager
-def fake_cp2k_data(env_var="CP2KFLOW_DATA_DIR"):
+def fake_cp2k_data(option="data_dir"):
+    """给测试一份假的 CP2K data 目录，走**运行时选项**而不是已取消的环境变量。
+
+    进入时把 `core.config` 的 `data_dir` 运行时选项指向 `tests/_tmp/cp2k-data`
+    （该目录含 BASIS_MOLOPT / POTENTIAL 等占位文件），退出时恢复原值；
+    yield 出目录绝对路径——与旧的"设 CP2KFLOW_DATA_DIR"版本用法完全一致。
+
+    环境变量版本已随本次改动取消：`CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` 一律不再被读取。
+    """
+    from core import config
+
     os.makedirs(TMP_ROOT, exist_ok=True)
     root = os.path.join(TMP_ROOT, "cp2k-data")
     os.makedirs(root, exist_ok=True)
@@ -288,15 +316,11 @@ def fake_cp2k_data(env_var="CP2KFLOW_DATA_DIR"):
         if not os.path.exists(path):
             with open(path, "w", encoding="utf-8") as fh:
                 fh.write("# fake data file for tests\n")
-    previous = os.environ.get(env_var)
-    os.environ[env_var] = root
+    previous = config.set_runtime_option(option, root)
     try:
         yield root
     finally:
-        if previous is None:
-            os.environ.pop(env_var, None)
-        else:
-            os.environ[env_var] = previous
+        config.set_runtime_option(option, previous)
 
 
 # --------------------------------------------------------------------------

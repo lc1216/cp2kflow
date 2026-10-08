@@ -46,7 +46,8 @@ LOG_PATTERNS = (
 #: 各类别给用户的一句话建议
 ADVICE = {
     "scf": "用 `cp2kflow scf <目录>`（或 recover）升级 &SCF 策略后重投；原输入会自动时间戳留档",
-    "timeout": "延长墙钟（CP2KFLOW_WALLTIME / 提交脚本 -t）或改为分段 RESTART 续跑；"
+    "timeout": "延长墙钟（执行向导里的 Slurm 墙钟提问 / spec 的 options.walltime / "
+               "提交脚本 -t）或改为分段 RESTART 续跑；"
                "**不要去升级 SCF**，那是另一回事",
     "memory": "降低 MGRID/CUTOFF 或提高 --mem；先看 slurm-*.out 里的峰值内存",
     "disk": "清理工作目录或检查配额（wfn/轨迹文件常是大头）",

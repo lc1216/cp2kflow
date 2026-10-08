@@ -91,9 +91,14 @@
 - **执行目录**：结构优化工作目录（需有 `POSCAR`；会读 `cell_opt.inp` 或 `geo_opt.inp` 作母版，没有则由 Multiwfn 生成）。
 - **前置条件**
   - 当前目录必须有 `POSCAR`（缺失直接报错退出 1）。
-  - 需要 Linux + `bash` + Multiwfn（可执行名由 `CP2KFLOW_MULTIWFN` 指定），本命令靠 Multiwfn 生成母版控制流。
-  - 需要能找到 CP2K data 目录（基组/势文件；`CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR`，默认自动探测）。
+  - 需要 Linux + `bash` + Multiwfn（默认可执行名 `Multiwfn`；不在 PATH 上时执行向导会追问
+    名字或绝对路径），本命令靠 Multiwfn 生成母版控制流。
+  - 需要能找到 CP2K data 目录（基组/势文件）：自动探测；探测失败时执行向导会追问目录
+    （回车 = 跳过）。**已取消的环境变量 `CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` 不再被读取。**
 - **执行过程中会问什么（按顺序；每项都打印可接受取值，回车 = 默认值）**
+  0. **配置向导（进入工作流之前，按需才问，详见「[运行时选项](#运行时选项已取消环境变量)」）**：
+     CP2K data 目录（只在自动探测失败时）→ Multiwfn（只在默认名不在 PATH 上时）→
+     是否使用自定义 MAG/U 表（`y/N`，默认 N，答 `y` 再问 JSON 路径）；
   1. 协议集类型 `[1]` 全新高精 UZH 协议集（`BASIS_MOLOPT_UZH` & `POTENTIAL_UZH`，推荐，默认）/ `[2]` 传统 GTH 常规集；
   2. 是否考虑自旋极化 UKS（`y`/`n`，默认 y）；
   3. 若含过渡金属且开启 UKS：是否沿用默认 MAG/U（`y`/`n`），选 `n` 则逐元素微调初始磁矩与 `U_MINUS_J [eV]`；
@@ -104,7 +109,9 @@
   8. SCF 求解策略 `[1]` OT 轨道变换器 / `[2]` 显式对角化 + Fermi 金属 Smear；选 1 再问 OT 加速器 `[1]` DIIS（默认）/ `[2]` CG（CG 会加 `LINE_SEARCH 2PNT`）；
   9. 变胞收敛标准：直接回车 = 0.05 eV/Å（换算成 `MAX_FORCE/RMS_FORCE/MAX_DR/RMS_DR` 四项门禁），或输入任意力阈值自动换算，输入 `n` 则手填四项。
 - **非交互等价（spec）**：`options` 传 `spin` / `charge` / `mult`（可跳过对应的自旋裁决提问），
-  `answers` 按上面顺序喂答案；提问顺序见 `python cp2kflow.py spec --template cell` 的 `_prompt_order`。
+  另可用运行时选项键 `data_dir` / `multiwfn` / `tm_table` 跳过配置向导（见
+  「[运行时选项](#运行时选项已取消环境变量)」）；`answers` 按上面第 1 条起的顺序喂答案；
+  提问顺序见 `python cp2kflow.py spec --template cell` 的 `_prompt_order`。
 - **产物**
   - `cell_opt.inp`（完全体重写；改写前旧的 `cell_opt.inp` 会先归档为 `cell_opt.inp.bak`，固定名覆盖式归档，防止误用陈旧产物）。
   - `cell_opt.job.json`（记录 workdir/协议集/基组与势文件路径/元素计数/电荷自旋账本，便于事后追责）。
@@ -129,19 +136,22 @@
 - **前置条件**
   - 结构来源优先级：当前目录的弛豫轨迹末帧 → `CONTCAR` → `POSCAR.relaxed` → `POSCAR`（都没有则报错退出 1）。
   - 母版：`cell_opt.inp`；找不到时退而取目录里第一个 `*cell_opt*.inp`，再退而取第一个非 `geo/neb/dos` 的 `*.inp`。
-  - 需要 Multiwfn（用于生成 `tmp_multiwfn.inp` 几何映射元文件）。
+  - 需要 Multiwfn（用于生成 `tmp_multiwfn.inp` 几何映射元文件）；默认名不在 PATH 上时会追问。
 - **执行过程中会问什么（按顺序；回车 = 默认值）**
-  1. 是否沿用旧行为：松弛结构覆盖 `POSCAR`（`y/N`，默认 N；原结构先归档为 `POSCAR.orig`）；
-     设置环境变量 `CP2KFLOW_LEGACY_POSCAR=1` 时**不再提问**，直接按兼容模式走（脚本/CI 通道）。
-  2. 其余无提问：电荷/自旋/多重度原样继承 `cell_opt.inp`，**不做独立裁决**（要改就改母版）。
-- **非交互等价（spec）**：`options.legacy_poscar`（布尔）；`answers` 为空。
+  1. 配置向导（按需才问）：CP2K data 目录（只在自动探测失败时）→ Multiwfn（只在默认名不在 PATH 上时）；
+  2. 是否沿用旧行为：松弛结构覆盖 `POSCAR`（`y/N`，默认 N；原结构先归档为 `POSCAR.orig`）。
+     **已取消的环境变量 `CP2KFLOW_LEGACY_POSCAR` 不再被读取**（设了只会在命令开始时被点名警告），
+     脚本/CI 走 `spec` 的 `options.legacy_poscar=true`。
+  3. 其余无提问：电荷/自旋/多重度原样继承 `cell_opt.inp`，**不做独立裁决**（要改就改母版）。
+- **非交互等价（spec）**：`options.legacy_poscar`（布尔）跳过第 2 条提问，
+  运行时选项键 `data_dir` / `multiwfn` 跳过配置向导；`answers` 为空。
 - **产物**
   - `geo_opt.inp`、`geo_opt.job.json`（记录母版名、结构来源、原子数、晶胞、继承到的电荷/自旋）。
   - `POSCAR.relaxed`（默认；**不动原始 `POSCAR`**）。
   - 临时文件 `tmp_multiwfn.inp` 用完即删，不留在目录里。
 - **常见坑**
   - 默认**绝不覆盖**用户原始 `POSCAR`（它同时是 `cell_opt` 的输入底相）；只有在提问处回答 `y`
-    （或 `CP2KFLOW_LEGACY_POSCAR=1` / `spec` 的 `options.legacy_poscar=true`）才回到旧行为。
+    （或 `spec` 的 `options.legacy_poscar=true`）才回到旧行为（已取消的 `CP2KFLOW_LEGACY_POSCAR=1` 不再生效）。
   - 母版里若没有 `FORCE_EVAL/SUBSYS` 段会报错退出（无法缝合几何）。
 - **相关测试**：`tests/test_geo_opt.py`、`tests/test_cli.py`、`tests/test_spec.py`。
 
@@ -159,14 +169,18 @@
   - 母版 `*.inp`（优先文件名含 `cell_opt`/`geo_opt` 的），用于继承基组/势/电荷/多重度/UKS/`CUTOFF`/`REL_CUTOFF`/`EPS_SCF`/`EPS_DEFAULT` 与全部 `&KIND` 段（含磁矩与 `&DFT_PLUS_U`）。
   - Multiwfn 可用；UZH 数据目录能探测到最好（探测失败会提示并沿用母版里的路径）。
 - **执行过程中会问什么（按顺序；回车 = 默认值）**
-  1. 用哪个提交脚本配方 `profile`（内置 `cpu` 默认 / `gpu`；可用 `CP2KFLOW_SLURM_PROFILES` 扩展自定义名）；
+  0. **配置向导（进入工作流之前，按需才问）**：CP2K data 目录（只在自动探测失败时，回车 = 跳过）
+     → Multiwfn（只在默认名不在 PATH 上时）→ 是否使用自定义 MAG/U 表（`y/N`，默认 N）
+     → 是否使用自定义提交脚本 profile（`y/N`，默认 N，答 `y` 再问 JSON 路径）；
+  1. 用哪个提交脚本配方 `profile`（内置 `cpu` 默认 / `gpu`；自定义名由上面的 profile 向导加入）；
   2. 「GW / PDOS 参数面板」（每项直接回车 = 推荐值）：
      `SELF_CONSISTENCY`（`1` G0W0 / `2` evGW0 默认 / `3` evGW）、`QUADRATURE_POINTS`（默认 30）、`CORR_MOS_OCC`（默认 10）、
      `CORR_MOS_VIRT`（默认 10）、`NLUMO`（默认 100）、`COMPONENTS`（默认 T）；再问是否展开高级选项，逐项可填
      `EV_GW_ITER`、`ADDED_MOS`、`WFC_GPW/CUTOFF`、`WFC_GPW/REL_CUTOFF`、`WFC_GPW/EPS_FILTER`（留空则不写出该关键字）。
   - **不询问**自旋/电荷/多重度：它们一律从母版继承。
 - **非交互等价（spec）**：`options.profile`（提交配方）与 `options.gw_settings`（直接给面板字典，
-  跳过整个面板提问）；`answers` 只用于面板提问。`spec` 的 workflow 名为 `dos`。
+  跳过整个面板提问），运行时选项键 `data_dir` / `multiwfn` / `tm_table` / `slurm_profiles`
+  跳过配置向导；`answers` 只用于面板提问。`spec` 的 workflow 名为 `dos`。
 - **产物**
   - 子目录 `dos/`：`dos/POSCAR`（复制自结构底相）、`dos/dos.inp`、`dos/cp2k_slurm.sh`（动作 `generated`/`rewritten`/`reused`，`INPUT/OUTPUT` 锁定 `dos.inp`/`dos.out`）。
   - `dos/dos.inp` 是原地重写；Multiwfn 建档前会把旧的 `dos/dos.inp` 归档为 `dos/dos.inp.bak`。
@@ -192,6 +206,8 @@
   - `cp2k_slurm.sh` 可选：有就改写（保留自定义），没有就用内置 profile 现场生成。
   - 需要 Slurm 集群（`sbatch`）；本机不是集群时用 `--no-submit` 只生成输入与脚本。
 - **执行过程中会问什么（按顺序；回车 = 默认值）**
+  0. **配置向导（进入工作流之前，按需才问）**：CP2K data 目录（只在自动探测失败时，回车 = 跳过）
+     → Multiwfn（只在默认名不在 PATH 上时）→ 是否使用自定义提交脚本 profile（`y/N`，默认 N）；
   1. 是否跳过端点建档/提交/等待，直接用既有 IS/FS 收敛轨迹插值（`y/N`，默认 N）；
   2. 提交端点后是否立即返回（不等收敛，事后再接力）（`y/N`，默认 N；上一条回答 `y` 时**不再问**）；
   3. 用哪个提交脚本配方 `profile`（默认 `cpu`）；
@@ -203,7 +219,8 @@
   - 位置参数：第 1 个位置参数是工作区根目录（默认 `neb`）。
 - **非交互等价（spec）**：`options.profile`（提交配方）、`options.no_wait`、
   `options.skip_endpoints`、`options.recover_attempts`、`options.ci_neb`、`options.ci_steps`、
-  `options.spin`/`charge`/`mult`（跳过对应裁决提问）；`answers` 只覆盖第 5 条起的工作流内部提问。
+  `options.spin`/`charge`/`mult`（跳过对应裁决提问），运行时选项键 `data_dir` / `multiwfn` /
+  `slurm_profiles` / `walltime`；`answers` 只覆盖第 5 条起的工作流内部提问（含墙钟）。
 - **产物**
   - 端点目录 `neb/IS/`、`neb/FS/`（目录名为大写）：`geo_opt.inp`、`endpoint.job.json`、`cp2k_slurm.sh`。
   - 路径目录 `neb/path/`：`POSCAR`、`neb.inp`、`xyz/reactant.xyz`、`xyz/replica_XX.xyz`、`xyz/product.xyz`、`xyz/POSCAR_overlay`、`cp2k_slurm.sh`。
@@ -225,11 +242,13 @@
 - **执行目录**：能带工作目录（需 `neb.inp` 与 `*-pos-Replica_nr_*.xyz`）；产物落在 `path_step_<帧>`。
 - **前置条件**：当前目录有至少一个含 `Replica_nr` 的位置轨迹 `*.xyz`；母版 `neb.inp`（没有则取第一个 `*.inp`）且能从里面解析出晶胞矢量。
 - **执行过程中会问什么（按顺序；回车 = 默认值）**
+  0. 配置向导（按需才问）：是否使用自定义提交脚本 profile（`y/N`，默认 N）；
   1. 用哪个提交脚本配方 `profile`（默认 `cpu`）；
   2. 重启优化算法 `[1]` MD 阻尼退火 / `[2]` DIIS（默认 1）、最大优化步数（默认 300）、
      历史 `RESTART` 备份份数 `BACKUP_COPIES`（默认 1）。
   - 位置参数：帧序号（默认 `-1` = 最后一帧；非整数会退回 `-1`）。产物目录名 `path_step_<帧>`，`-1` 时为 `path_step_last`。
-- **非交互等价（spec）**：`options.profile` + `options.frame_idx`；`answers` 覆盖第 2 条提问。
+- **非交互等价（spec）**：`options.profile` + `options.frame_idx` + `options.slurm_profiles`；
+  `answers` 覆盖第 2 条提问。
 - **产物**
   - `path_step_<帧>/neb.inp`、`path_step_<帧>/xyz/reactant.xyz`、`replica_XX.xyz`、`product.xyz`、`path_step_<帧>/POSCAR`、`path_step_<帧>/cp2k_slurm.sh`。
   - 每个新帧一个独立目录，不复用、不覆盖旧帧产物。
@@ -255,6 +274,8 @@
 - **执行目录**：已完成结构优化的工作目录（需 `geo_opt.inp`，并会找 `geo_opt-1.restart`）；产物落在目标文件夹（默认 `md/`）。
 - **前置条件**：当前目录有 `geo_opt.inp`；结构来源为轨迹末帧或 `POSCAR.relaxed`/`POSCAR`。
 - **执行过程中会问什么（按顺序；回车 = 默认值）**
+  0. **配置向导（进入工作流之前，按需才问）**：CP2K data 目录（只在自动探测失败时，回车 = 跳过）
+     → 是否使用自定义提交脚本 profile（`y/N`，默认 N）；
   1. 用哪个提交脚本配方 `profile`（默认 `cpu`）；
   2. 是否删原子（`y/n`，默认 n）→ 元素 / 个数 / 方式（随机或指定，随机可给种子死锁）→
      SCF 策略（母版有 OT 时：`[1]` 保持 OT-CG / `[2]` OT-DIIS / `[3]` 关闭 OT 退回对角化+Broyden）→
@@ -264,7 +285,8 @@
      `BAROSTAT TIMECON`（100.0）/ `EPS_SCF`（1.0E-6）/ 是否输出受力轨迹 → Slurm 墙钟。
   - 位置参数：目标文件夹（默认 `md`）。
 - **非交互等价（spec）**：`options.profile`（提交配方）、`options.barostat_virial`
-  （`X`/`Y`/`Z`/`XY`/`XZ`/`YZ`/`XYZ`，跳过 VIRIAL 提问）、`options.spin`/`charge`/`mult`；
+  （`X`/`Y`/`Z`/`XY`/`XZ`/`YZ`/`XYZ`，跳过 VIRIAL 提问）、`options.spin`/`charge`/`mult`，
+  运行时选项键 `data_dir` / `slurm_profiles` / `walltime`；
   `answers` 覆盖第 2 条起的工作流内部提问。
 - **关于 VIRIAL**：回答非 `XYZ` 分量时 AIMD 只沿该方向松弛晶胞（`&BAROSTAT/VIRIAL`）；手册限 `NPT_F`，
   工具会把系综自动切换到 `NPT_F` 并提示，`XYZ` = 各向同性不筛选分量。
@@ -283,6 +305,8 @@
 - **执行目录**：同上（结构优化工作目录）；产物落在目标文件夹（默认 `gradient_md/`）的多个子目录。
 - **前置条件**：与 `aimd_single` 相同（`geo_opt.inp` + 可用的优化结构）。
 - **执行过程中会问什么（按顺序；回车 = 默认值）**
+  0. **配置向导（进入工作流之前，按需才问）**：CP2K data 目录（只在自动探测失败时，回车 = 跳过）
+     → 是否使用自定义提交脚本 profile（`y/N`，默认 N）；
   1. 用哪个提交脚本配方 `profile`（默认 `cpu`）；
   2. 每波并行提交的作业数上限（默认 `0` = 一次全投；`N>0` 时等上一波结束再发下一波，队列友好）；
   3. 目标元素 → 每次扣取个数 → （步长 > 1 时）模式 `0`（从全量向下阶梯）/ `1`（先扣 1 个再阶梯）→
@@ -292,7 +316,8 @@
      打印频率 / 重启频率 / `BACKUP_COPIES` / 是否输出受力轨迹（`*-frc-1.xyz`）→ Slurm 墙钟。
   - 位置参数：目标目录（默认 `gradient_md`）。
 - **非交互等价（spec）**：`options.profile`、`options.max_parallel`、`options.barostat_virial`、
-  `options.spin`/`charge`/`mult`（显式多重度**只锁基准（未扣取）阶段**，后续各阶段按剩余磁矩推导）；
+  `options.spin`/`charge`/`mult`（显式多重度**只锁基准（未扣取）阶段**，后续各阶段按剩余磁矩推导），
+  运行时选项键 `data_dir` / `slurm_profiles` / `walltime`；
   `answers` 覆盖第 3 条起的工作流内部提问。
 - **产物**
   - `gradient_md/grad_<NN>_del<NN>_left<NN>/`：每个阶段一个子目录，内含 `aimd.inp`、`aimd.job.json`、`cp2k_slurm.sh`。
@@ -317,8 +342,9 @@
 - **执行目录**：断点所在目录（默认当前目录）。
 - **前置条件**：接力需要至少一个 `*.restart`；清洗需要存在内部重叠的 `pos`/`frc`/`cell`/`ener` 轨迹，或主日志与 `<主日志>.bak` 具备缝合锚点。
 - **执行过程中会问什么（按顺序；回车 = 默认值）**
-  1. 用哪个提交脚本配方 `profile`（**只有真的会接力**——即探测到 `*.restart` 或 `continue` 子命令——
-     才会问；纯清洗、没断点都不问）；
+  0. 配置向导（**只有真的会接力**——即探测到 `*.restart` 或 `continue` 子命令——才问）：
+     是否使用自定义提交脚本 profile（`y/N`，默认 N）；
+  1. 用哪个提交脚本配方 `profile`（与上一条同样只在真的会接力时才问；纯清洗、没断点都不问）；
   2. 位置参数规则：第一个位置参数**命中子命令名**（`pos`/`frc`/`cell`/`ener`/`out`/`md`/`continue`，大小写不敏感）才算子命令，
     否则一律算目录；故 `restart md`、`restart ./某目录`、`restart ./某目录 md` 都不会误判。子命令也可写在目录之后。
   - 子命令含义：
@@ -327,8 +353,8 @@
     - `md`：上述清洗一次跑全（**不含**接力）。
     - `continue`：只做断点接力（等同旧版裸 `restart`）。
   - 体检测定行的固定格式：`[自动识别] pos 重叠: 有|无 | frc: … | cell: … | ener: … | 主日志+备份可缝合: … | 断点: N 个`。
-- **非交互等价（spec）**：`options.profile`（workflow 名 `restart`）；`answers` 为空
-  （多 PROJECT 选择断点时才需要答案）。
+- **非交互等价（spec）**：`options.profile` + `options.slurm_profiles`（workflow 名 `restart`）；
+  `answers` 为空（多 PROJECT 选择断点时才需要答案）。
 - **产物**
   - 清洗：`*-restart.xyz`（位置/受力轨迹）、`*-restart.cell`、`*-restart.ener`、`*-restart.out`（日志缝合）——一律**另存新文件**，不动原始轨迹。
   - 接力：`cp2k_restart.sh`（`INPUT_FILE` 锁定最新断点，`OUTPUT_FILE` 锁定原主日志，`--job-name cp2k_restart`），
@@ -406,6 +432,7 @@
 - **执行目录**：目标目录（默认当前目录），用内置 profile 生成/更新 `cp2k_slurm.sh`。
 - **前置条件**：无（可离线生成）；CP2K 可执行路径与 data 目录会尽力自动探测，探不到就在脚本里留注释占位。
 - **执行过程中会问什么（按顺序；回车 = 默认值）**
+  0. 是否使用自定义的提交脚本 profile（`y/N`，默认 N；答 `y` 再问必须存在的 JSON 路径）；
   1. 用哪个提交脚本配方 `profile`：`cpu` = MPI+OpenMP 混合并行（`.psmp`，64 任务 × 2 线程，默认）；
      `gpu` = CP2K-GPU 异构（1 MPI 进程 + 16 OpenMP 线程，`gres/gpu:1`，内置 `switch_mpi`/`LDFLAGS`）；
   2. 输入文件名 `INPUT_FILE`（默认 `cp2k.inp`）；
@@ -413,10 +440,12 @@
   4. 作业名 `#SBATCH -J`（默认取 profile 的 `job_name`，内置为 `cp2k`）；
   5. 是否只打印脚本内容、不落盘（`y/N`，默认 N）。
   - 位置参数：目标目录（默认当前目录）。
-  - 环境变量 `CP2KFLOW_SLURM_PROFILES=<json>` 可覆盖/新增 profile（字段见 `core/slurmgen.py` 的 `SlurmProfile`），
-    新增的名字也会出现在配方提问的可选列表里。
+  - 自定义 profile：在第 0 条提问处回答 `y` 并给出 JSON 路径即可覆盖/新增 profile
+    （字段见 `core/slurmgen.py` 的 `SlurmProfile`），新增的名字会出现在配方提问的可选列表里。
+    **已取消的环境变量 `CP2KFLOW_SLURM_PROFILES` 不再被读取**。
 - **非交互等价**：`slurm` **不在** spec 的 workflow 列表里（它只写脚本、不跑工作流），
-  需要脚本/CI 时请用 `CP2KFLOW_SLURM_PROFILES` 定制 profile，或在脚本里直接调用
+  需要脚本/CI 时请用 `spec` 的 `options.slurm_profiles`（驱动其他 workflow 时）
+  或 `config.set_runtime_option("slurm_profiles", path)`，或在脚本里直接调用
   `core.slurmgen` 的函数。
 - **产物**：`<目录>/cp2k_slurm.sh`。已存在时先归档为 `cp2k_slurm.sh.<时间戳>.bak` 再写新脚本（权限 0755）。
 - **常见坑**：配方名不存在会在提问处提示可用名字并要求重答；JSON 里无法识别的字段会警告并忽略。
@@ -482,10 +511,15 @@
   - 可驱动的 workflow：`cell`、`geo`、`dos`、`neb`、`neb3`、`aimd_single`、`aimd_grad`、`restart`、
     `convert_pdb`、`convert_pdb_xyz`、`conv`、`conv_neb_energy`、`conv_neb_force`。
   - 规格顶层字段只允许 `workflow` / `options` / `answers` / `_prompt_order` / `description`。
+  - `options` 里除了工作流参数，还可以直接写**运行时选项**：`data_dir` / `multiwfn` /
+    `walltime` / `tm_table` / `slurm_profiles`（取代已取消的环境变量，只在本次运行内生效，
+    跑完/异常后自动恢复原值）。写错名字照样报错，并会提示可用的运行时选项名。
+    `legacy_poscar` 是 `geo` 的工作流参数（不是运行时选项）。
 - **产物**：取决于被驱动的工作流本身（同各命令）；spec 只负责喂答案。
 - **常见坑**：`answers` 数量不足会立刻抛错并**回显具体那条提问**；顶层出现未知字段直接报错；
-  控制只能通过 `options` 传（如 `{"profile": "gpu", "spin": true}`），命令行开关一律不参与。
-- **相关测试**：`tests/test_spec.py`。
+  控制只能通过 `options` 传（如 `{"profile": "gpu", "spin": true, "data_dir": "/opt/cp2k/data"}`），
+  命令行开关与环境变量一律不参与。
+- **相关测试**：`tests/test_spec.py`、`tests/test_runtime_options.py`。
 
 ### help — 帮助菜单
 
@@ -524,7 +558,12 @@
 | 定向晶胞弛豫 VIRIAL | `aimd_single`、`aimd_grad` 的定压系综（默认 XYZ） | `barostat_virial` |
 | 自旋极化 UKS | `cell`、`neb`、`aimd_single`、`aimd_grad`（默认继承母版） | `spin` |
 | 净电荷 / 自旋多重度 | 同上（默认继承母版 / 由磁矩推导） | `charge` / `mult` |
-| 是否覆盖 POSCAR | `geo`（默认否；`CP2KFLOW_LEGACY_POSCAR=1` 时不再问） | `legacy_poscar` |
+| 是否覆盖 POSCAR | `geo`（默认否） | `legacy_poscar` |
+| CP2K data 目录 | `cell`/`geo`/`dos`/`neb`/`aimd_single`/`aimd_grad`（**只在自动探测失败时**；回车 = 跳过） | `data_dir`（运行时选项） |
+| Multiwfn 可执行名/路径 | `cell`/`geo`/`dos`/`neb`（**只在默认 `Multiwfn` 不在 PATH 上时**） | `multiwfn`（运行时选项） |
+| 自定义 MAG/U 表 | `cell`/`dos`（先问 `y/N`，默认 N；答 `y` 再问 JSON 路径） | `tm_table`（运行时选项） |
+| 自定义提交脚本 profile | `dos`/`neb`/`neb3`/`aimd_single`/`aimd_grad`/`restart`（真的会接力时）/`slurm`（先问 `y/N`，默认 N） | `slurm_profiles`（运行时选项） |
+| Slurm 默认墙钟 | `neb`/`aimd_single`/`aimd_grad`（回车 = 母版或 `120:00:00`） | `walltime`（运行时选项） |
 | `&SCF` 升级级别 | `scf`（默认按阶梯自动推导） | 无（`scf` 不在 spec 的 workflow 列表里） |
 | 自动恢复次数 / Slurm 状态判定 | `recover`（默认 1 / 否 = 读日志） | 无（同上） |
 | 输入/输出文件名、作业名、只打印 | `slurm`（默认 `cp2k.inp` / 同名 `.out` / profile 的 job_name / 否） | 无（同上） |
@@ -547,7 +586,7 @@
 | `--level` | 是否强制指定 `&SCF` 升级级别（`scf`） |
 | `--attempts` / `--state` | 允许的自动恢复次数 / 是否按 Slurm 状态判定（`recover`） |
 | `--print` / `--input` / `--output` / `--job-name` | 只打印 / 输入文件名 / 输出文件名 / 作业名（`slurm`） |
-| `--legacy-poscar` | 是否让松弛结构覆盖 `POSCAR`（`geo`）；非交互用 `CP2KFLOW_LEGACY_POSCAR=1` |
+| `--legacy-poscar` | 是否让松弛结构覆盖 `POSCAR`（`geo`）；非交互用 `spec` 的 `options.legacy_poscar` |
 | `--poll` | 已取消且无替代：端点守护固定每 30 秒轮询一次 |
 | `--dry-run` / `--submit` | 改用 `--no-submit`（`--submit` 直接删掉，提交本就是默认行为） |
 | `--template` | **保留**（只是 `spec` 的标记），但 `spec --template` 不给 workflow 时会提问 |
@@ -565,17 +604,50 @@
    与 `N` 奇偶冲突时抛 `ChargeSpinError`（报出请求值、电子数、奇偶与合法邻近值），
    相容时写入该值并打印一行 `[自旋锁定] MULTIPLICITY 已按指定值锁定为 N`。
 
-## 环境变量
+## 运行时选项（已取消环境变量）
 
-| 变量 | 作用 |
-|---|---|
-| `CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` | CP2K data 目录（基组/势文件，默认自动探测） |
-| `CP2KFLOW_MULTIWFN` | Multiwfn 可执行名或绝对路径（默认 `Multiwfn`） |
-| `CP2KFLOW_WALLTIME` | Slurm 默认墙钟时间（默认 `120:00:00`） |
-| `CP2KFLOW_TM_TABLE` | 覆盖过渡金属 `MAG`/`U` 默认值的 JSON 文件 |
-| `CP2KFLOW_SLURM_PROFILES` | 覆盖/新增 Slurm profile 的 JSON 文件 |
-| `CP2KFLOW_DEBUG=1` | 打印完整异常堆栈 |
-| `CP2KFLOW_LEGACY_POSCAR=1` | 让 `geo` 覆盖 `POSCAR`（不再提问；等价 `spec` 的 `options.legacy_poscar=true`） |
+用户可见的 7 个环境变量**已取消**：设了就在每条命令开始时**逐条大声点名**并**忽略**
+（绝不静默吞掉），它们一律不再被读取。替代通道有两级：
+
+- **交互**：执行向导在**真正需要**的时候才问，且每项的回车都等于"保持现状"；
+- **脚本/CI**：`spec` 的 `options` 里直接写同名键（唯一非交互通道），
+  程序化调用还可以用 `core.config.set_runtime_option(name, value)`。
+
+| 已取消的环境变量 | 以前做什么 | 现在什么时候问（回车 = 现状） | spec options 键 |
+|---|---|---|---|
+| `CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` | 指定 CP2K data 目录（基组/势文件） | `cell`/`geo`/`dos`/`neb`/`aimd_single`/`aimd_grad`：**自动探测失败时**才问；回车 = 跳过（保持未探测到的现状，生成的提交脚本里仍写 `# export CP2K_DATA_DIR="..."` 占位） | `data_dir` |
+| `CP2KFLOW_MULTIWFN` | Multiwfn 可执行名或绝对路径 | `cell`/`geo`/`dos`/`neb`：**默认 `Multiwfn` 不在 PATH 上时**才问；回车 = 保持默认 `Multiwfn` | `multiwfn` |
+| `CP2KFLOW_WALLTIME` | Slurm 默认墙钟时间（默认 `120:00:00`） | 沿用 `neb`/`aimd_single`/`aimd_grad` 里既有的墙钟提问（回车 = 提交脚本/默认值，即 `120:00:00`） | `walltime` |
+| `CP2KFLOW_TM_TABLE` | 覆盖过渡金属 `MAG`/`U` 默认值的 JSON | `cell`/`dos`：先问"是否使用自定义 MAG/U 表"（`y/N`，**默认 N**），答 `y` 再问路径并校验文件存在 | `tm_table` |
+| `CP2KFLOW_SLURM_PROFILES` | 覆盖/新增 Slurm profile 的 JSON | `dos`/`neb`/`neb3`/`aimd_single`/`aimd_grad`/`restart`（真的会接力时）/`slurm`：先问 `y/N`（**默认 N**），答 `y` 再问路径并校验文件存在 | `slurm_profiles` |
+| `CP2KFLOW_DEBUG=1` | 打印完整异常堆栈 | **没有替代提问**：未处理异常现在**总是**打印完整堆栈（栈走 stderr，正常输出仍在 stdout）——隐藏开关比直接显示栈更糟 | 无 |
+| `CP2KFLOW_LEGACY_POSCAR=1` | 让 `geo` 覆盖 `POSCAR`（不再提问） | `geo` 里既有的"是否让松弛结构覆盖 `POSCAR`"提问（`y/N`，默认否） | `legacy_poscar`（工作流参数，不是运行时选项） |
+
+配置向导的**固定顺序**是：CP2K data 目录 → Multiwfn → 自定义 MAG/U 表 → 自定义 profile
+（不适用/不需要的项直接跳过，因此"一路回车"与旧版不设任何环境变量时完全一致）。
+
+`spec` 里的写法（运行时选项只在本次运行内生效，跑完或异常后都会恢复原值）：
+
+```json
+{
+  "workflow": "cell",
+  "options": {"spin": true, "data_dir": "/opt/cp2k/data", "walltime": "48:00:00"},
+  "answers": ["1", "", "", "", "", "", "1", "1", ""]
+}
+```
+
+程序化调用（测试同款）：
+
+```python
+from core import config
+previous = config.set_runtime_option("data_dir", "/opt/cp2k/data")   # 返回原值，便于恢复
+config.set_runtime_option("data_dir", previous)
+config.clear_runtime_options()                                        # 一次性清空
+config.runtime_options_snapshot() / config.restore_runtime_options(...)  # 快照与恢复
+```
+
+**不在本次取消范围内的环境变量**：`CP2KFLOW_CP2K_BIN`（覆盖提交脚本里的 CP2K 可执行文件路径）
+仍然照旧生效；`CP2KFLOW_KEEP_TMP` 是测试脚手架专用（跑完保留 `tests/_tmp` 现场）。
 
 ## 提交行为的统一约定
 

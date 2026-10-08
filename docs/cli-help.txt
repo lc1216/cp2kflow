@@ -39,13 +39,6 @@
 【🚀 提交控制】
    python cp2kflow.py <命令> [目录] [--no-submit]
 
-【⚙️  环境变量（可选，详见 docs/commands.md）】
-   CP2KFLOW_DATA_DIR / CP2K_DATA_DIR : CP2K data 目录 (基组/势文件, 默认自动探测)
-   CP2KFLOW_MULTIWFN  : Multiwfn 可执行名或绝对路径 (默认 Multiwfn)
-   CP2KFLOW_WALLTIME  : Slurm 默认墙钟时间 (默认 120:00:00)
-   CP2KFLOW_TM_TABLE  : 覆盖过渡金属 MAG/U 默认值的 JSON 文件
-   CP2KFLOW_SLURM_PROFILES / CP2KFLOW_DEBUG / CP2KFLOW_LEGACY_POSCAR : profile 覆盖 / 异常堆栈 / geo 覆盖 POSCAR
-
 【帮助系统】
    - python cp2kflow.py help / -h            : 打印本执行向导
    - 完整命令手册 : docs/commands.md（每条命令的执行目录/前置条件/参数/产物/常见坑/相关测试）

@@ -8,7 +8,7 @@ cp2kflow-ui/
 ├── ui.py                # 交互层：提问 / 面板 / **任务提交的单一出口**
 ├── clihelp.py           # 命令注册表 + 帮助菜单渲染
 ├── core/                # 基础设施（纯标准库，不依赖 ASE）
-│   ├── config.py        #   CP2K data 目录探测、基组/势解析、TM 的 MAG/U 表、默认墙钟
+│   ├── config.py        #   CP2K data 目录探测、基组/势解析、TM 的 MAG/U 表、默认墙钟、运行时选项
 │   ├── cp2kinp.py       #   CP2K 输入的结构化编辑（往返无损的段/关键字树）
 │   ├── fsutil.py        #   安全归档、文件选择、结构兜底优先级、参数落盘
 │   ├── slurm.py         #   提交脚本改写的唯一实现 + 作业层（submit/state/wait/submit_many）
@@ -51,15 +51,27 @@ cp2kflow-ui/
 6. 在 `tests/` 加回归测试（照抄同类工作流的测试骨架：`workdir` + `fake_multiwfn`
    + `patched_inputs`）。
 
-## 环境变量（都可选）
+## 运行时选项（已取消环境变量）
 
-| 变量 | 作用 |
-|---|---|
-| `CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` | CP2K data 目录（基组/势文件），默认自动探测 |
-| `CP2KFLOW_MULTIWFN` | Multiwfn 可执行名或绝对路径 |
-| `CP2KFLOW_WALLTIME` | Slurm 默认墙钟时间（默认 120:00:00） |
-| `CP2KFLOW_TM_TABLE` | 覆盖过渡金属 MAG/U 默认值的 JSON |
-| `CP2KFLOW_CP2K_BIN` | 覆盖提交脚本里的 CP2K 可执行文件路径 |
-| `CP2KFLOW_SLURM_PROFILES` | 覆盖/新增提交脚本 profile（JSON） |
-| `CP2KFLOW_KEEP_TMP` | 测试跑完保留 `tests/_tmp` 现场 |
-| `CP2KFLOW_DEBUG=1` | 打印完整异常堆栈 |
+用户可见的 7 个环境变量已**取消**（设了只在命令开始时被逐条点名警告并忽略）：
+`CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR`、`CP2KFLOW_MULTIWFN`、`CP2KFLOW_WALLTIME`、
+`CP2KFLOW_TM_TABLE`、`CP2KFLOW_SLURM_PROFILES`、`CP2KFLOW_DEBUG`、`CP2KFLOW_LEGACY_POSCAR`。
+
+替代通道是 `core/config.py` 的**运行时选项**（模块级 `RuntimeOptions`，只在进程内生效）：
+
+| 运行时选项 | 取代 | 读取方 |
+|---|---|---|
+| `data_dir` | `CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` | `config.data_dir_candidates()`（候选目录第一位） |
+| `multiwfn` | `CP2KFLOW_MULTIWFN` | `config.multiwfn_command()` |
+| `walltime` | `CP2KFLOW_WALLTIME` | `config.default_walltime()`（`core.slurm` 的默认值） |
+| `tm_table` | `CP2KFLOW_TM_TABLE` | `config.transition_metal_table()` |
+| `slurm_profiles` | `CP2KFLOW_SLURM_PROFILES` | `core.slurmgen._json_profiles()` |
+
+API：`set_runtime_option(name, value)`（返回原值）/ `runtime_option(name)` /
+`clear_runtime_options()` / `runtime_options_snapshot()` / `restore_runtime_options(...)`。
+交互提问在 `cp2kflow._prepare_command()`（按需才问，回车 = 现状）；
+非交互通道是 `spec` 的 `options`（同名键，`core.spec` 负责写入与跑完恢复）与直接调用上面的 API。
+`CP2KFLOW_DEBUG` 没有替代选项：未处理异常**总是**打印完整堆栈。
+
+仍然生效的环境变量：`CP2KFLOW_CP2K_BIN`（提交脚本里的 CP2K 可执行路径）、
+`CP2KFLOW_KEEP_TMP`（测试跑完保留 `tests/_tmp` 现场）。

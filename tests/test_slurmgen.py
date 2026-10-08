@@ -14,7 +14,8 @@ from core import config
 from core import slurm
 from core import slurmgen
 
-from helpers import TMP_ROOT, captured, fake_cp2k_data, find_bash, run_silently, workdir, write
+from helpers import (TMP_ROOT, RuntimeOptionIsolationMixin, captured, fake_cp2k_data,
+                     find_bash, run_silently, workdir, write)
 
 BASH = find_bash()
 
@@ -171,7 +172,7 @@ class BashSyntaxTests(unittest.TestCase):
             self.assertEqual(res.returncode, 0, f"{name}: {res.stderr}")
 
 
-class ProfileOverrideTests(unittest.TestCase):
+class ProfileOverrideTests(RuntimeOptionIsolationMixin, unittest.TestCase):
     def test_json_profiles_add_and_override(self):
         with workdir("slurmgen-profile") as root:
             path = os.path.join(root, "profiles.json")
@@ -179,8 +180,8 @@ class ProfileOverrideTests(unittest.TestCase):
                 "cpu": {"partition": "normal", "ntasks_per_node": 32},
                 "test": {"partition": "debug", "walltime": "00:30:00", "ntasks_per_node": 8},
             }))
-            with mock.patch.dict(os.environ, {"CP2KFLOW_SLURM_PROFILES": path}):
-                table = slurmgen.profiles()
+            config.set_runtime_option("slurm_profiles", path)
+            table = slurmgen.profiles()
 
         self.assertEqual(table["cpu"].partition, "normal")
         self.assertEqual(table["cpu"].ntasks_per_node, 32)
@@ -192,12 +193,23 @@ class ProfileOverrideTests(unittest.TestCase):
         with workdir("slurmgen-profile-bad") as root:
             path = os.path.join(root, "profiles.json")
             write(path, json.dumps({"cpu": {"partition": "normal", "not_a_field": 1}}))
-            with mock.patch.dict(os.environ, {"CP2KFLOW_SLURM_PROFILES": path}):
-                with captured() as buf:
-                    table = slurmgen.profiles()
+            config.set_runtime_option("slurm_profiles", path)
+            with captured() as buf:
+                table = slurmgen.profiles()
 
         self.assertEqual(table["cpu"].partition, "normal")
         self.assertIn("not_a_field", buf.getvalue())
+
+    def test_cancelled_env_var_is_ignored(self):
+        """CP2KFLOW_SLURM_PROFILES 已取消：设了也不生效（内置 cpu/gpu 不变）。"""
+        with workdir("slurmgen-profile-cancelled") as root:
+            path = os.path.join(root, "profiles.json")
+            write(path, json.dumps({"myprof": {"partition": "normal"}}))
+            with mock.patch.dict(os.environ, {"CP2KFLOW_SLURM_PROFILES": path}):
+                table = slurmgen.profiles()
+
+        self.assertNotIn("myprof", table)
+        self.assertEqual(sorted(table), ["cpu", "gpu"])
 
     def test_get_profile_falls_back_to_cpu(self):
         with captured() as buf:

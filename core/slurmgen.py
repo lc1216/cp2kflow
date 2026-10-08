@@ -8,7 +8,9 @@ profile（CPU / GPU），按需就地生成，同时保留"已有母版就改写
 
 profile 覆盖
 -----------
-环境变量 `CP2KFLOW_SLURM_PROFILES=<json>` 可覆盖/新增 profile，例如::
+运行时选项 `slurm_profiles` 指向一个 JSON 文件即可覆盖/新增 profile
+（交互运行时由执行向导在"会生成提交脚本"的命令里以 y/N 询问；已取消的环境变量
+`CP2KFLOW_SLURM_PROFILES` 不再被读取），例如::
 
     {
       "cpu": {"partition": "normal", "account": "myproj", "ntasks_per_node": 32},
@@ -28,7 +30,9 @@ from typing import Dict, List, Optional, Sequence, Tuple
 from . import config
 from . import slurm
 
-PROFILES_ENV = "CP2KFLOW_SLURM_PROFILES"
+#: 已取消的环境变量名（保留常量只为兼容与报错措辞；读取走运行时选项 slurm_profiles）。
+PROFILES_ENV = config.SLURM_PROFILES_ENV
+#: ⚠️ 不在本次取消范围内：CP2K 可执行文件路径仍然支持环境变量覆盖。
 BIN_ENV = "CP2KFLOW_CP2K_BIN"
 
 _COMMENT_COLUMN = 33
@@ -78,17 +82,17 @@ DEFAULT_PROFILES: Dict[str, SlurmProfile] = {
 # profile 解析
 # --------------------------------------------------------------------------
 def _json_profiles():
-    path = os.environ.get(PROFILES_ENV)
+    path = config.runtime_option("slurm_profiles")
     if not path:
         return {}
     try:
         with open(path, "r", encoding="utf-8") as fh:
             data = json.load(fh)
     except (OSError, ValueError) as exc:
-        print(f"  ⚠️  {PROFILES_ENV}={path} 读取失败（{exc}），沿用内置 profile。")
+        print(f"  ⚠️  自定义 profile 文件 {path} 读取失败（{exc}），沿用内置 profile。")
         return {}
     if not isinstance(data, dict):
-        print(f"  ⚠️  {PROFILES_ENV} 内容必须是 {{profile名: {{字段: 值}}}}，已忽略。")
+        print(f"  ⚠️  自定义 profile 文件内容必须是 {{profile名: {{字段: 值}}}}，已忽略。")
         return {}
     return data
 
