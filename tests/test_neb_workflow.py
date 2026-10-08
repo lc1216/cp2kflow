@@ -104,9 +104,10 @@ FS_XYZ = """     5
  Cl       5.00000000       0.00000000       0.00000000
 """
 
-#: target_elem / idx_start / idx_target / spin / n_replicas / nsteps_it / k_spring
+#: target_elem / idx_start / idx_target / spin / 净电荷 CHARGE(回车) / 自旋多重度(回车)
+#: / n_replicas / nsteps_it / k_spring
 #: / interp / opt_type / ci_neb / conv / walltime
-NEB_ANSWERS = ["Fe", "1", "2", "", "3", "", "", "", "", "", "", ""]
+NEB_ANSWERS = ["Fe", "1", "2", "", "", "", "3", "", "", "", "", "", "", ""]
 
 #: 失败的端点日志：明确命中 SCF 未收敛签名（唯一允许改输入的类别）
 SCF_FAILED_LOG = " *** SCF run NOT converged ***\n ABORT\n"
@@ -210,7 +211,8 @@ class NebWorkflowTests(unittest.TestCase):
         with workdir("neb-cineb"):
             self._prepare()
             # opt_type=DIIS 路径：多一个"最大步数"提问，CI 走交互并给 7 步
-            answers = ["Fe", "1", "2", "", "3", "", "", "", "2", "500", "y", "7", "", ""]
+            answers = ["Fe", "1", "2", "", "", "", "3", "", "", "",
+                       "2", "500", "y", "7", "", ""]
             self._run(answers=answers)
 
             neb_inp = read(os.path.join("neb", "path", "neb.inp"))
@@ -237,9 +239,9 @@ class NebWorkflowTests(unittest.TestCase):
     def test_ci_neb_forced_by_flag_skips_prompts(self):
         with workdir("neb-cineb-flag"):
             self._prepare()
-            # 两个 CI 相关提问都被开关跳过，因此答案序列回到 11 条
+            # 两个 CI 相关提问都被开关跳过，因此答案序列回到 13 条
             self._run(ci_neb=True, ci_steps=3,
-                      answers=["Fe", "1", "2", "", "3", "", "", "", "", "", ""])
+                      answers=["Fe", "1", "2", "", "", "", "3", "", "", "", "", "", ""])
 
             neb_inp = read(os.path.join("neb", "path", "neb.inp"))
             self.assertIn("&CI_NEB", neb_inp)

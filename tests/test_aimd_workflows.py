@@ -97,8 +97,9 @@ def _prepare_session():
 
 
 #: aimd_single 交互答案：删 1 个 Fe（指定序号 1），其余全默认。
-#: 提问顺序见 spec.PROMPT_ORDERS["aimd_single"]（第 11/12 条是初速度提问）
-AIMD_SINGLE_ANSWERS = ["y", "Fe", "1", "2", "1", "1"] + [""] * 13 + ["n", ""]
+#: 提问顺序见 spec.PROMPT_ORDERS["aimd_single"]（第 6/7 条是净电荷/自旋多重度，
+#: 第 13/14 条是初速度提问）；两个新提问都回车 = 不点名，与改动前等价。
+AIMD_SINGLE_ANSWERS = ["y", "Fe", "1", "2", "1", "", "", "1"] + [""] * 15
 
 
 class AimdSingleSpinTests(unittest.TestCase):
@@ -139,9 +140,10 @@ class AimdSingleSpinTests(unittest.TestCase):
             self.assertRegex(aimd_inp, r"MULTIPLICITY\s+1\b")
 
 
-#: aimd_grad 交互答案：Fe 每次扣 1 => 阶段 0/1/2，然后全默认
-#: 提问顺序见 spec.PROMPT_ORDERS["aimd_grad"]（第 11/12 条是初速度提问）
-AIMD_GRAD_ANSWERS = ["Fe", "1"] + [""] * 16 + ["n", ""]
+#: aimd_grad 交互答案：Fe 每次扣 1 => 阶段 0/1/2，然后全默认。
+#: 提问顺序见 spec.PROMPT_ORDERS["aimd_grad"]（净电荷/自旋多重度在**最后**：
+#: 逐阶段循环之前只问一次，回车 = 不点名）
+AIMD_GRAD_ANSWERS = ["Fe", "1"] + [""] * 19
 
 
 class AimdGradSpinTests(unittest.TestCase):

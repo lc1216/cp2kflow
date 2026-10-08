@@ -140,8 +140,10 @@ class CellOptChargeSpinTests(_NeedsFakeData):
     def test_spin_override_skips_prompt_and_locks_uks(self):
         with workdir("cellopt-spin-flag"):
             write_poscar(symbols=("Fe", "Cl", "Cl"), positions=((0, 0, 0), (1, 0, 0), (0, 1, 0)))
-            # spin=True（提问处已点名）后不再询问自旋，答案序列相应少一项
-            with fake_multiwfn(_write_template), patched_inputs(["1", "y", "", "", "", "", "1", "1", ""]):
+            # spin=True（提问处已点名）后不再询问自旋；净电荷/自旋多重度仍在提问，
+            # 答案序列相应含这两项（都回车 = 继承母版 0 / 由 MAG 推导）
+            with fake_multiwfn(_write_template), \
+                 patched_inputs(["1", "", "", "y", "", "", "", "", "1", "1", ""]):
                 run_silently(cell_opt.run_cell_opt_workflow, spin=True)
 
             out = read("cell_opt.inp")
@@ -151,7 +153,9 @@ class CellOptChargeSpinTests(_NeedsFakeData):
     def test_no_spin_with_odd_electron_count_is_refused(self):
         with workdir("cellopt-odd-rks"):
             write_poscar()  # Fe + Cl → 23 个价电子（奇数）
-            with fake_multiwfn(_write_template), patched_inputs(["1", "y", "", "", "", "", "1", "1", ""]):
+            # spin=False → 不问 UKS、也不问 MAG/U；净电荷 / 自旋多重度仍问（都回车）
+            with fake_multiwfn(_write_template), \
+                 patched_inputs(["1", "", "", "", "", "", "", "1", "1", ""]):
                 with self.assertRaises(ChargeSpinError) as ctx:
                     run_silently(cell_opt.run_cell_opt_workflow, spin=False)
 
@@ -162,7 +166,8 @@ class CellOptChargeSpinTests(_NeedsFakeData):
     def test_no_spin_with_even_electron_count_is_closed_shell(self):
         with workdir("cellopt-even-rks"):
             write_poscar(symbols=("Fe", "Cl", "Cl"), positions=((0, 0, 0), (1, 0, 0), (0, 1, 0)))
-            with fake_multiwfn(_write_template), patched_inputs(["1", "y", "", "", "", "", "1", "1", ""]):
+            with fake_multiwfn(_write_template), \
+                 patched_inputs(["1", "", "", "", "", "", "", "1", "1", ""]):
                 run_silently(cell_opt.run_cell_opt_workflow, spin=False)
 
             out = read("cell_opt.inp")
@@ -173,7 +178,9 @@ class CellOptChargeSpinTests(_NeedsFakeData):
     def test_explicit_charge_resolves_odd_electron_without_spin(self):
         with workdir("cellopt-charge-flag"):
             write_poscar()
-            with fake_multiwfn(_write_template), patched_inputs(["1", "y", "", "", "", "", "1", "1", ""]):
+            # charge=1 由调用方点名 → 不再问 CHARGE，只问自旋多重度（回车 = 由 MAG 推导）
+            with fake_multiwfn(_write_template), \
+                 patched_inputs(["1", "", "", "", "", "", "1", "1", ""]):
                 run_silently(cell_opt.run_cell_opt_workflow, spin=False, charge=1)
 
             out = read("cell_opt.inp")

@@ -491,8 +491,12 @@ MULTIWFN_NEB_TEMPLATE = """&GLOBAL
 """
 
 
-CELL_OPT_ANSWERS_UZH = ["1", "y", "y", "", "", "", "", "1", "1", ""]
-CELL_OPT_ANSWERS_GTH = ["2", "y", "y", "", "", "", "", "1", "1", ""]
+#: cell 的完整交互答案（含 UKS 提问）：
+#: 协议集 / UKS y-n / 净电荷 CHARGE / 自旋多重度 MULTIPLICITY / 沿用默认 MAG-U y-n /
+#: MAX_ITER / TRUST_RADIUS / EPS_SCF / MAX_SCF / SCF 算法 / OT 加速器 / 收敛力
+#: （后两项是 CHARGE / MULTIPLICITY 的回车 = 继承母版 0 / 由 MAG 推导，与改动前等价）
+CELL_OPT_ANSWERS_UZH = ["1", "y", "", "", "y", "", "", "", "", "1", "1", ""]
+CELL_OPT_ANSWERS_GTH = ["2", "y", "", "", "y", "", "", "", "", "1", "1", ""]
 
 
 def write_poscar(path="POSCAR", symbols=("Fe", "Cl"), positions=((0.0, 0.0, 0.0), (1.0, 0.0, 0.0)), cell=5.0):

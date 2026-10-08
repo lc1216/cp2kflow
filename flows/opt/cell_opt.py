@@ -5,7 +5,8 @@ import re
 from core import config
 from core import cp2kinp
 from ..common import (ase_read, ase_write, build_with_multiwfn, KindInfo, parse_kind_blocks,
-                      compute_charge_multiplicity, print_charge_spin_report, write_job_params)
+                      compute_charge_multiplicity, ask_charge_multiplicity,
+                      print_charge_spin_report, write_job_params)
 
 def run_cell_opt_workflow(spin=None, charge=None, mult=None):
     print("\n==================================================")
@@ -61,7 +62,11 @@ def run_cell_opt_workflow(spin=None, charge=None, mult=None):
         consider_spin = bool(spin)
         print(f"\n2. 是否考虑自旋极化 (UKS)? 已按点名值锁定为 "
               f"{'开启' if consider_spin else '关闭'}")
-    
+
+    # 净电荷 / 自旋多重度：紧跟自旋提问（本命令没有"母版电荷"可继承——母版由 Multiwfn
+    # 现场生成、CHARGE 恒为 0，故继承值显示为 0）；回车 = 不点名，行为与改动前一致。
+    charge, mult = ask_charge_multiplicity(charge, mult, parent_charge=0)
+
     if consider_spin and active_tm_configs:  #[cite: 7]
         print("\n--------------------------------------------------------------")
         print(" 📊 检测到当前单胞包含以下过渡金属元素（已自动关联默认黄金值）:")

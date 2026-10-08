@@ -31,8 +31,9 @@ from helpers import (
 from core import spec as core_spec
 
 #: cell 的提问序列（spin 通过 options 给出，故不含"是否自旋"那条）：
-#: 协议集 / MAG-U / MAX_ITER / TRUST_RADIUS / EPS_SCF / MAX_SCF / SCF 算法 / OT 加速器 / 收敛力
-CELL_ANSWERS = ["1", "", "", "", "", "", "1", "1", ""]
+#: 协议集 / 净电荷 CHARGE（回车）/ 自旋多重度 MULTIPLICITY（回车）/
+#: MAG-U / MAX_ITER / TRUST_RADIUS / EPS_SCF / MAX_SCF / SCF 算法 / OT 加速器 / 收敛力
+CELL_ANSWERS = ["1", "", "", "", "", "", "", "", "1", "1", ""]
 
 
 def _writer(cmd, stream, cwd):

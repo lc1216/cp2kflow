@@ -75,6 +75,10 @@ python tests/_demo_fix_evidence.py
 - `test_esc.py`：`dos` 的结构底相优先级（CONTCAR > POSCAR.relaxed > POSCAR）
 - `test_aimd_utils.py`：AIMD 输入改写正常路径 + 模板缺段时给出明确错误
 - `test_charge_spin.py`：`&KIND` 账本解析、多重度规则（含删磁性原子、奇偶修正、闭壳层拒收）、命令行覆盖
+- `test_charge_mult_prompts.py`：净电荷 / 自旋多重度**交互提问**——消费者集合（只有 `cell`/`neb`/
+  `aimd_single`/`aimd_grad`，`geo`/`dos` 签名里没有这两个参数）、回车 = 与改动前逐字节一致、
+  点名值落地（`CHARGE 2` / `MULTIPLICITY 6` + `[自旋锁定]`）、奇偶冲突抛 `ChargeSpinError`、
+  非法输入重问、`spec` 的 `options.charge`/`options.mult` 跳过提问
 - `test_aimd_workflows.py`：`aimd_single` / `aimd_grad` 端到端——删原子后多重度随剩余磁矩下降
 - `test_neb_workflow.py`：`neb` 端到端——端点缺陷态自旋 + 能带输入缝合 + 提交顺序
 - `test_neb3_workflow.py`：`neb3` 接力重启——镜像帧提取（`frame_idx` 生效）、

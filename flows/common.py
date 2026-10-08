@@ -5,6 +5,8 @@ import subprocess
 from dataclasses import dataclass, field
 from typing import Dict, List, Optional, Sequence, Tuple
 
+import ui
+
 from core import config
 from core.fsutil import (DEFAULT_STRUCTURE_ORDER, backup_file, find_structure_file,
                          select_file, write_job_params)
@@ -464,6 +466,91 @@ def compute_charge_multiplicity(atoms, kinds, *, parent_charge=0, parent_mult=1,
         notes=notes,
         per_element=per_element,
     )
+
+
+# -------------------------------------------------------------------------
+# ❓ 执行向导：CHARGE / MULTIPLICITY 提问（compute_charge_multiplicity 的交互前端）
+#
+# 这两个控制的 CLI 开关（`--charge` / `--mult`）已随其余开关一起取消，但控制本身
+# **必须继续可用**——带电/缺陷单胞（Li/Na 脱嵌）除了改母版 `.inp` 或走 `spec` 的
+# `options` 之外，没有别的入口。因此提问放在工作流内部、紧跟"是否考虑自旋极化 UKS"
+# 之后（aimd_* 没有 UKS 提问，放在电荷/自旋裁决之前）。
+#
+# 关键约定：**回车 = 不点名**（返回 None），而不是把提示里那个继承值当成显式请求。
+# 于是"一路回车"与"没有这条提问"逐字节一致：`compute_charge_multiplicity` 走的是
+# 继承/推导分支，不会凭空出现显式锁定提示，也不会把派生值推进"显式点名"的报错路径。
+# 显式点多重的奇偶校验仍由 `compute_charge_multiplicity` 独占：提问只做整数解析，
+# 绝不预判奇偶（冲突要由那一声 `ChargeSpinError` 说出合法邻近值）。
+# -------------------------------------------------------------------------
+def ask_charge_override(parent_charge: int = 0) -> Optional[int]:
+    """净电荷 CHARGE 提问；返回点名值，回车返回 None（= 沿用继承值）。
+
+    提示文本里回显**会被继承的值**（母版 `CHARGE`，没有母版时是 0），回车不是
+    把它变成显式请求，因此零摩擦路径不变。
+    """
+    while True:
+        raw = ui.ask(f"净电荷 CHARGE [回车默认继承母版 {parent_charge}]", echo=False).strip()
+        if not raw:
+            print(f"     -> [电荷] 未点名：沿用母版 CHARGE = {parent_charge}"
+                  "（spec: options.charge）")
+            return None
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            print(f"     ⚠️  净电荷需要整数，收到 {raw!r}，请重新输入"
+                  f"（回车 = 沿用母版 {parent_charge}）")
+            continue
+        print(f"     -> [电荷] 已点名 CHARGE = {value}（奇偶冲突会在裁决时报错）")
+        return value
+
+
+def ask_mult_override() -> Optional[int]:
+    """自旋多重度 MULTIPLICITY 提问；返回点名值，回车返回 None（= 由母版/MAG 推导）。
+
+    只做整数与下界校验，**不预判奇偶**：与电子数冲突时由
+    `compute_charge_multiplicity` 抛 `ChargeSpinError`（列出合法邻近值并拒绝落地），
+    绝不在这里静默改成"就近的合法值"。
+    """
+    while True:
+        raw = ui.ask("自旋多重度 MULTIPLICITY [回车默认由母版/MAG 推导]", echo=False).strip()
+        if not raw:
+            print("     -> [多重度] 未点名：按母版 MULTIPLICITY / ΣMAG 推导"
+                  "（spec: options.mult）")
+            return None
+        try:
+            value = int(raw)
+        except (TypeError, ValueError):
+            print(f"     ⚠️  自旋多重度需要整数，收到 {raw!r}，请重新输入"
+                  "（回车 = 由母版/MAG 推导）")
+            continue
+        if value < 1:
+            print(f"     ⚠️  自旋多重度是 2S+1，必须 ≥ 1，收到 {value}，请重新输入"
+                  "（回车 = 由母版/MAG 推导）")
+            continue
+        print(f"     -> [多重度] 已点名 MULTIPLICITY = {value}（奇偶冲突会在裁决时报错）")
+        return value
+
+
+def ask_charge_multiplicity(charge=None, mult=None, *, parent_charge: int = 0):
+    """执行向导：补齐**没人点名**的 CHARGE / MULTIPLICITY，返回 `(charge, mult)`。
+
+    - 参数为 None（交互路径没点名）→ 提问；回车仍是 None（零摩擦）；
+    - 参数已给（`spec` 的 options / 程序化调用）→ 只回显一行"已按点名值锁定"，
+      **绝不提问**：非交互通道不受影响，答案序列也不会凭空多两项。
+
+    返回值交给 `compute_charge_multiplicity(charge_override=..., mult_override=...)`，
+    它是唯一裁决 CHARGE / MULTIPLICITY / UKS 的地方。
+    """
+    if charge is None:
+        charge = ask_charge_override(parent_charge)
+    else:
+        print(f"  -> 净电荷 CHARGE 已按点名值锁定为 {charge}（提问 / spec options.charge）")
+    if mult is None:
+        mult = ask_mult_override()
+    else:
+        print(f"  -> 自旋多重度 MULTIPLICITY 已按点名值锁定为 {mult}"
+              "（提问 / spec options.mult；奇偶冲突会在裁决时报错）")
+    return charge, mult
 
 
 def print_charge_spin_report(decision: ChargeSpinDecision, title="电子/自旋对账单"):

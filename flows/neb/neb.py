@@ -11,7 +11,8 @@ from core import slurm
 from core import slurmgen
 from ..common import (ase_read, ase_write, find_mic, NEB, parse_cell_from_inp,
                       parse_last_frame_with_explicit_cell, load_inherited_config,
-                      compute_charge_multiplicity, print_charge_spin_report, write_job_params,
+                      compute_charge_multiplicity, ask_charge_multiplicity,
+                      print_charge_spin_report, write_job_params,
                       build_with_multiwfn)
 
 #: 端点守护轮询间隔（秒）；排队拥堵时长时间等待属正常现象
@@ -122,6 +123,10 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
     else:
         consider_spin = bool(spin)
         print(f"  -> 是否考虑自旋极化 (UKS)? 已按点名值锁定为 {'开启' if consider_spin else '关闭'}")
+
+    # 净电荷 / 自旋多重度：紧跟自旋提问；回车 = 不点名，行为与改动前一致。
+    # 继承值来自母版 geo_opt.inp 的 CHARGE（端点删原子后电子数会变，故默认仍是继承值）。
+    charge, mult = ask_charge_multiplicity(charge, mult, parent_charge=cfg.charge)
 
     print("\n[🎯 第二部分: NEB 橡皮筋路径优化参数配置]")
     n_replicas = int(input("  -> 请输入 NEB 路径总图像数 NUMBER_OF_REPLICA [默认 9]: ").strip() or "9")

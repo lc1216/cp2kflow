@@ -225,12 +225,13 @@ def _prepare_workflow_fixture():
                           frames=[FRAME])
 
 
-#: 提问顺序：删原子 y/n(=n) → SCF 策略(1) → STEPS → TIMESTEP → TEMPERATURE → ENSEMBLE
+#: 提问顺序：删原子 y/n(=n) → 净电荷 CHARGE(回车) → 自旋多重度 MULTIPLICITY(回车)
+#:            → SCF 策略(1) → STEPS → TIMESTEP → TEMPERATURE → ENSEMBLE
 #:            → VIRIAL（仅定压系综）→ 初速度沿用 y/n → SEED → 打印/重启/备份/CSVR/
 #:            PRESSURE/BAROSTAT TIMECON/EPS_SCF → 受力 y/n → Slurm 墙钟
-AIMD_NPT_ANSWERS = ["n", "1", "", "", "", "NPT", "X"] + [""] * 11
-AIMD_NPT_LOCKED_ANSWERS = ["n", "1", "", "", "", "NPT"] + [""] * 11
-AIMD_NVT_ANSWERS = ["n", "1", "", "", "", "NVT"] + [""] * 11
+AIMD_NPT_ANSWERS = ["n", "", "", "1", "", "", "", "NPT", "X"] + [""] * 11
+AIMD_NPT_LOCKED_ANSWERS = ["n", "", "", "1", "", "", "", "NPT"] + [""] * 11
+AIMD_NVT_ANSWERS = ["n", "", "", "1", "", "", "", "NVT"] + [""] * 11
 
 
 class InteractiveVirialTests(unittest.TestCase):
@@ -272,7 +273,8 @@ class InteractiveVirialTests(unittest.TestCase):
         with workdir("aimd-npt-reask"):
             _prepare_workflow_fixture()
 
-            answers = ["n", "1", "", "", "", "NPT", "Q", "XY"] + [""] * 12
+            # 净电荷 / 自旋多重度回车，VIRIAL 先给非法值再给 XY
+            answers = ["n", "", "", "1", "", "", "", "NPT", "Q", "XY"] + [""] * 11
             with patched_inputs(answers):
                 _, output = run_silently(aimd_single.run_aimd_single_workflow, "md",
                                          dry_run=True)

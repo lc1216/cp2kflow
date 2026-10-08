@@ -35,8 +35,9 @@ from core import slurm
 from core import slurmgen
 from core import spec as core_spec
 
-#: cell 的提问序列（spin 由 options 给出，故不含"是否自旋"那条）
-CELL_ANSWERS = ["1", "", "", "", "", "", "1", "1", ""]
+#: cell 的提问序列（spin 由 options 给出，故不含"是否自旋"那条；
+#: 第 2/3 条是净电荷 CHARGE / 自旋多重度 MULTIPLICITY，都回车 = 不点名）
+CELL_ANSWERS = ["1", "", "", "", "", "", "", "", "1", "1", ""]
 
 
 def _data_dir(name, files=("BASIS_MOLOPT", "POTENTIAL", "BASIS_MOLOPT_UZH", "POTENTIAL_UZH")):

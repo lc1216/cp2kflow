@@ -8,7 +8,8 @@ from core import config
 from core import slurm
 from core import slurmgen
 from ..common import (ase_read, ase_write, parse_last_frame, find_structure_file,
-                      load_inherited_config, compute_charge_multiplicity, print_charge_spin_report,
+                      load_inherited_config, compute_charge_multiplicity,
+                      ask_charge_multiplicity, print_charge_spin_report,
                       write_job_params)
 from .utils import (rebuild_inp_for_aimd, normalize_barostat_virial, barostat_virial_help,
                     is_constant_pressure_ensemble)
@@ -75,6 +76,10 @@ def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
             
         keep_indices = [i for i in range(len(all_symbols)) if i not in deleted_indices]
         optimized_atoms = optimized_atoms[keep_indices]
+
+    # 净电荷 / 自旋多重度：本命令**没有**"是否考虑自旋极化 UKS"提问（UKS 一律继承母版），
+    # 因此紧接原子剔除之后、在电荷/自旋裁决之前问；回车 = 不点名，行为与改动前一致。
+    charge, mult = ask_charge_multiplicity(charge, mult, parent_charge=cfg.charge)
 
     # ⚛️ 统一裁决：删原子后按剩余过渡金属磁矩重算，而不是只看奇偶
     decision = compute_charge_multiplicity(

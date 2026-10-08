@@ -101,14 +101,19 @@
      是否使用自定义 MAG/U 表（`y/N`，默认 N，答 `y` 再问 JSON 路径）；
   1. 协议集类型 `[1]` 全新高精 UZH 协议集（`BASIS_MOLOPT_UZH` & `POTENTIAL_UZH`，推荐，默认）/ `[2]` 传统 GTH 常规集；
   2. 是否考虑自旋极化 UKS（`y`/`n`，默认 y）；
-  3. 若含过渡金属且开启 UKS：是否沿用默认 MAG/U（`y`/`n`），选 `n` 则逐元素微调初始磁矩与 `U_MINUS_J [eV]`；
-  4. `MAX_ITER`（默认 200）；
-  5. `TRUST_RADIUS`（默认 0.1 Å，写入 `&CELL_OPT/&BFGS`）；
-  6. `EPS_SCF`（单位 eV，默认 `1.0E-5`，自动换算 Hartree，非法输入退化到默认值）；
-  7. `MAX_SCF`（默认 500）；
-  8. SCF 求解策略 `[1]` OT 轨道变换器 / `[2]` 显式对角化 + Fermi 金属 Smear；选 1 再问 OT 加速器 `[1]` DIIS（默认）/ `[2]` CG（CG 会加 `LINE_SEARCH 2PNT`）；
-  9. 变胞收敛标准：直接回车 = 0.05 eV/Å（换算成 `MAX_FORCE/RMS_FORCE/MAX_DR/RMS_DR` 四项门禁），或输入任意力阈值自动换算，输入 `n` 则手填四项。
-- **非交互等价（spec）**：`options` 传 `spin` / `charge` / `mult`（可跳过对应的自旋裁决提问），
+  3. 净电荷 `CHARGE`（提示里给出会被继承的值 `净电荷 CHARGE [回车默认继承母版 0]:`；
+     回车 = 不改动，母版由 Multiwfn 现场生成、`CHARGE` 恒为 0；非整数会重问）；
+  4. 自旋多重度 `MULTIPLICITY`（`自旋多重度 MULTIPLICITY [回车默认由母版/MAG 推导]:`；
+     回车 = 交给 `ΣMAGNETIZATION + 1` / 母版的既有推导；非整数或 `< 1` 会重问）；
+  5. 若含过渡金属且开启 UKS：是否沿用默认 MAG/U（`y`/`n`），选 `n` 则逐元素微调初始磁矩与 `U_MINUS_J [eV]`；
+  6. `MAX_ITER`（默认 200）；
+  7. `TRUST_RADIUS`（默认 0.1 Å，写入 `&CELL_OPT/&BFGS`）；
+  8. `EPS_SCF`（单位 eV，默认 `1.0E-5`，自动换算 Hartree，非法输入退化到默认值）；
+  9. `MAX_SCF`（默认 500）；
+  10. SCF 求解策略 `[1]` OT 轨道变换器 / `[2]` 显式对角化 + Fermi 金属 Smear；选 1 再问 OT 加速器 `[1]` DIIS（默认）/ `[2]` CG（CG 会加 `LINE_SEARCH 2PNT`）；
+  11. 变胞收敛标准：直接回车 = 0.05 eV/Å（换算成 `MAX_FORCE/RMS_FORCE/MAX_DR/RMS_DR` 四项门禁），或输入任意力阈值自动换算，输入 `n` 则手填四项。
+- **非交互等价（spec）**：`options` 传 `spin` / `charge` / `mult`（分别跳过对应的自旋 / 净电荷 /
+  多重度提问，即第 2、3、4 条；`options.charge` / `options.mult` 就是这两条提问的非交互等价），
   另可用运行时选项键 `data_dir` / `multiwfn` / `tm_table` 跳过配置向导（见
   「[运行时选项](#运行时选项已取消环境变量)」）；`answers` 按上面第 1 条起的顺序喂答案；
   提问顺序见 `python cp2kflow.py spec --template cell` 的 `_prompt_order`。
@@ -126,7 +131,7 @@
     必要时在自旋多重度 / 净电荷提问处手工锁定（`spec`: `options.mult` / `options.charge`）。
   - Multiwfn 没能写出目标文件时**中止**（不会拿旧文件继续做手术）；UZH 数据目录探测失败同样报错退出。
   - 模板里的 `RUN_TYPE` 被强制改写为 `CELL_OPT`，所有 `&KPOINTS` 段会被移除（超胞纯 Gamma 策略）。
-- **相关测试**：`tests/test_cell_opt.py`、`tests/test_charge_spin.py`、`tests/test_global_flags.py`、`tests/test_cli.py`、`tests/test_spec.py`。
+- **相关测试**：`tests/test_cell_opt.py`、`tests/test_charge_spin.py`、`tests/test_charge_mult_prompts.py`、`tests/test_global_flags.py`、`tests/test_cli.py`、`tests/test_spec.py`。
 
 ### geo — 固定单胞高精度优化校准
 
@@ -143,6 +148,8 @@
      **已取消的环境变量 `CP2KFLOW_LEGACY_POSCAR` 不再被读取**（设了只会在命令开始时被点名警告），
      脚本/CI 走 `spec` 的 `options.legacy_poscar=true`。
   3. 其余无提问：电荷/自旋/多重度原样继承 `cell_opt.inp`，**不做独立裁决**（要改就改母版）。
+     `geo` 的函数签名里也**没有** `charge` / `mult` 参数，因此不提供这两条提问（也没有对应的
+     `options` 键）：带电体系请先改母版，或在 `cell` 阶段就问出净电荷/多重度。
      data 目录也不问：本命令只从母版继承基组/势文件路径，不解析它们，也不生成提交脚本。
 - **非交互等价（spec）**：`options.legacy_poscar`（布尔）跳过第 2 条提问，
   运行时选项键 `multiwfn` 跳过配置向导；`answers` 为空。
@@ -215,14 +222,19 @@
   2. 提交端点后是否立即返回（不等收敛，事后再接力）（`y/N`，默认 N；上一条回答 `y` 时**不再问**）；
   3. 用哪个提交脚本配方 `profile`（默认 `cpu`）；
   4. 端点失败后的自动恢复次数（默认 `0` = 不自动恢复）；
-  5. 迁移原子种类 → IS 起点序号 / FS 终点空位序号 → 自旋 UKS → `NUMBER_OF_REPLICA`（默认 9）→
+  5. 迁移原子种类 → IS 起点序号 / FS 终点空位序号 → 自旋 UKS →
+     净电荷 `CHARGE`（`净电荷 CHARGE [回车默认继承母版 N]:`，N 取母版 `geo_opt.inp` 的
+     `CHARGE`；回车 = 不点名，端点删原子后仍按继承值/推导走）→ 自旋多重度 `MULTIPLICITY`
+     （`自旋多重度 MULTIPLICITY [回车默认由母版/MAG 推导]:`，回车 = 由剩余磁矩推导）→
+     `NUMBER_OF_REPLICA`（默认 9）→
      `NSTEPS_IT`（默认 3）→ `K_SPRING`（默认 0.05）→ 插值算法 `[1]` IDPP / `[2]` Linear →
      优化算法 `[1]` MD 阻尼退火 / `[2]` DIIS（DIIS 再问最大步数 300）→ 是否 CI-NEB →
      （启用 CI 时）先做多少步 IT-NEB（默认 5）→ 收敛力阈值（eV/Å，默认 0.05）→ Slurm 墙钟。
   - 位置参数：第 1 个位置参数是工作区根目录（默认 `neb`）。
 - **非交互等价（spec）**：`options.profile`（提交配方）、`options.no_wait`、
   `options.skip_endpoints`、`options.recover_attempts`、`options.ci_neb`、`options.ci_steps`、
-  `options.spin`/`charge`/`mult`（跳过对应裁决提问），运行时选项键 `data_dir` / `multiwfn` /
+  `options.spin`/`charge`/`mult`（分别跳过自旋 / 净电荷 / 多重度提问；`options.charge` /
+  `options.mult` 就是第 5 条里那两条提问的非交互等价），运行时选项键 `data_dir` / `multiwfn` /
   `slurm_profiles` / `cp2k_bin` / `walltime`；`answers` 只覆盖第 5 条起的工作流内部提问（含墙钟）。
 - **产物**
   - 端点目录 `neb/IS/`、`neb/FS/`（目录名为大写）：`geo_opt.inp`、`endpoint.job.json`、`cp2k_slurm.sh`。
@@ -236,7 +248,7 @@
     （防止集群持续 `NODE_FAIL` 把工作流拖成死循环）；只有 SCF 未收敛才改输入重投，超时/内存只给建议。
   - NEB 路径作业是"投递后即返回"，本流程不等待它跑完，也**不会**自动重投，只做一次失败分类供参考。
   - 非 Slurm 机器上提交失败会提示加 `--no-submit` 只生成输入，或到登录节点执行。
-- **相关测试**：`tests/test_neb_workflow.py`、`tests/test_global_flags.py`、`tests/test_cli.py`。
+- **相关测试**：`tests/test_neb_workflow.py`、`tests/test_charge_mult_prompts.py`、`tests/test_global_flags.py`、`tests/test_cli.py`。
 
 ### neb3 — 能带接力重启
 
@@ -285,6 +297,9 @@
      → 是否自定义 CP2K 可执行文件路径（`y/N`，默认 N，答 `y` 再问路径）；
   1. 用哪个提交脚本配方 `profile`（默认 `cpu`）；
   2. 是否删原子（`y/n`，默认 n）→ 元素 / 个数 / 方式（随机或指定，随机可给种子死锁）→
+     净电荷 `CHARGE`（`净电荷 CHARGE [回车默认继承母版 N]:`，N 取母版 `geo_opt.inp` 的 `CHARGE`；
+     回车 = 不点名）→ 自旋多重度 `MULTIPLICITY`（`自旋多重度 MULTIPLICITY [回车默认由母版/MAG 推导]:`；
+     回车 = 由剩余磁矩推导；**本命令不提问 UKS**，`UKS` 一律继承母版）→
      SCF 策略（母版有 OT 时：`[1]` 保持 OT-CG / `[2]` OT-DIIS / `[3]` 关闭 OT 退回对角化+Broyden）→
      `STEPS`（默认 10000）→ `TIMESTEP`（默认 1.0 fs）→ `TEMPERATURE`（默认 300 K）→ `ENSEMBLE`（默认 NVT）→
      （定压系综）VIRIAL 分量 → 是否沿用母版显式 `&VELOCITY` → 初速度种子 `&GLOBAL/SEED` →
@@ -292,7 +307,8 @@
      `BAROSTAT TIMECON`（100.0）/ `EPS_SCF`（1.0E-6）/ 是否输出受力轨迹 → Slurm 墙钟。
   - 位置参数：目标文件夹（默认 `md`）。
 - **非交互等价（spec）**：`options.profile`（提交配方）、`options.barostat_virial`
-  （`X`/`Y`/`Z`/`XY`/`XZ`/`YZ`/`XYZ`，跳过 VIRIAL 提问）、`options.spin`/`charge`/`mult`，
+  （`X`/`Y`/`Z`/`XY`/`XZ`/`YZ`/`XYZ`，跳过 VIRIAL 提问）、`options.spin`/`charge`/`mult`
+  （`options.charge` / `options.mult` 是净电荷 / 多重度提问的非交互等价，给了就不问），
   运行时选项键 `data_dir` / `slurm_profiles` / `cp2k_bin` / `walltime`；
   `answers` 覆盖第 2 条起的工作流内部提问。
 - **关于 VIRIAL**：回答非 `XYZ` 分量时 AIMD 只沿该方向松弛晶胞（`&BAROSTAT/VIRIAL`）；手册限 `NPT_F`，
@@ -303,7 +319,7 @@
   - 母版里显式写的 `&SUBSYS/&VELOCITY` **默认丢弃**（改按 `&MD TEMPERATURE` 重新生成初速度）；想复现旧轨道就回答沿用母版，或用 `&GLOBAL/SEED` 复现随机初速度。
   - 母版没有开 OT 时不会再问 SCF 策略（沿用母版的算法）。
   - 交互终端与非交互终端（CI/管道）行为**完全一致**：默认都提交；不想要提交就显式加 `--no-submit`。
-- **相关测试**：`tests/test_aimd_workflows.py`、`tests/test_aimd_npt.py`、`tests/test_aimd_velocity.py`、`tests/test_aimd_utils.py`、`tests/test_global_flags.py`。
+- **相关测试**：`tests/test_aimd_workflows.py`、`tests/test_aimd_npt.py`、`tests/test_aimd_velocity.py`、`tests/test_aimd_utils.py`、`tests/test_charge_mult_prompts.py`、`tests/test_global_flags.py`。
 
 ### aimd_grad — 梯度累计扣取批量 AIMD
 
@@ -321,10 +337,14 @@
      累计扣除上限 → 随机种子（默认 42）→ SCF 策略（母版有 OT 时）→ `TIMESTEP` → 是否按总时长（ps）换算步数 →
      `STEPS`（默认 10000）→ `TEMPERATURE`（300 K）→ `ENSEMBLE`（NVT）→ VIRIAL → 是否沿用母版初速度 → 初速度种子 →
      CSVR `TIMECON` → `PRESSURE` → `BAROSTAT TIMECON` → `EPS_SCF`（eV，默认 `1.0E-5`，自动换算 Hartree，非法输入回退 `3.67E-7`）→
-     打印频率 / 重启频率 / `BACKUP_COPIES` / 是否输出受力轨迹（`*-frc-1.xyz`）→ Slurm 墙钟。
+     打印频率 / 重启频率 / `BACKUP_COPIES` / 是否输出受力轨迹（`*-frc-1.xyz`）→ Slurm 墙钟 →
+     净电荷 `CHARGE`（`净电荷 CHARGE [回车默认继承母版 N]:`；**只在逐阶段循环之前问一次**，
+     点名值对全部阶段生效）→ 自旋多重度 `MULTIPLICITY`
+     （`自旋多重度 MULTIPLICITY [回车默认由母版/MAG 推导]:`；**本命令不提问 UKS**，`UKS` 继承母版）。
   - 位置参数：目标目录（默认 `gradient_md`）。
 - **非交互等价（spec）**：`options.profile`、`options.max_parallel`、`options.barostat_virial`、
-  `options.spin`/`charge`/`mult`（显式多重度**只锁基准（未扣取）阶段**，后续各阶段按剩余磁矩推导），
+  `options.spin`/`charge`/`mult`（显式多重度**只锁基准（未扣取）阶段**，后续各阶段按剩余磁矩推导；
+  `options.charge` / `options.mult` 是净电荷 / 多重度提问的非交互等价，给了就不问），
   运行时选项键 `data_dir` / `slurm_profiles` / `cp2k_bin` / `walltime`；
   `answers` 覆盖第 3 条起的工作流内部提问。
 - **产物**
@@ -336,7 +356,7 @@
   - 磁性元素被扣光时多重度回落到单重态（会提示；要保留高自旋就在自旋多重度提问处指定，
     或 `spec` 的 `options.mult`）。
   - 默认**建档后直接批量提交**；不想提交加 `--no-submit`，分波在并行上限提问处填 `N`（或 `options.max_parallel`）。
-- **相关测试**：`tests/test_aimd_workflows.py`、`tests/test_aimd_npt.py`、`tests/test_global_flags.py`。
+- **相关测试**：`tests/test_aimd_workflows.py`、`tests/test_aimd_npt.py`、`tests/test_charge_mult_prompts.py`、`tests/test_global_flags.py`。
 
 ---
 
@@ -574,8 +594,8 @@
 | 端点失败自动恢复次数 | `neb`（默认 0 = 不自动恢复） | `recover_attempts` |
 | CI-NEB 开关 / 起跑步数 | `neb`（默认否 / 5） | `ci_neb` / `ci_steps` |
 | 定向晶胞弛豫 VIRIAL | `aimd_single`、`aimd_grad` 的定压系综（默认 XYZ） | `barostat_virial` |
-| 自旋极化 UKS | `cell`、`neb`、`aimd_single`、`aimd_grad`（默认继承母版） | `spin` |
-| 净电荷 / 自旋多重度 | 同上（默认继承母版 / 由磁矩推导） | `charge` / `mult` |
+| 自旋极化 UKS | `cell`、`neb`（默认继承母版）；`aimd_single`/`aimd_grad` **不提问**，一律继承母版 UKS | `spin` |
+| 净电荷 / 自旋多重度 | `cell`、`neb`（紧跟 UKS 提问）、`aimd_single`、`aimd_grad`（紧跟删原子；`aimd_grad` 在逐阶段循环之前只问一次）：默认继承母版 `CHARGE` / 由母版·`ΣMAG` 推导，回车 = 不改动 | `charge` / `mult` |
 | 是否覆盖 POSCAR | `geo`（默认否） | `legacy_poscar` |
 | CP2K data 目录 | `cell`/`dos`（自己解析基组/势文件）、`neb`/`neb3`/`aimd_single`/`aimd_grad`/`restart`（真的会接力时）（**只在自动探测失败时**；回车 = 跳过） | `data_dir`（运行时选项） |
 | Multiwfn 可执行名/路径 | `cell`/`geo`/`dos`/`neb`（**只在默认 `Multiwfn` 不在 PATH 上时**） | `multiwfn`（运行时选项） |
@@ -600,7 +620,8 @@
 | `--ci-neb` / `--no-ci-neb` / `--ci-steps` | 是否启用爬坡像 CI-NEB / 先做多少步 IT-NEB（`neb`） |
 | `--npt-virial` | 定向晶胞弛豫 VIRIAL 分量（`aimd_single`/`aimd_grad` 定压系综） |
 | `--scf-fallback` | 端点失败自动恢复次数（`neb`） |
-| `--spin` / `--no-spin` / `--charge` / `--mult` | 是否考虑自旋极化 UKS / 净电荷 / 自旋多重度（`cell`/`neb`/`aimd_single`/`aimd_grad`） |
+| `--spin` / `--no-spin` | 是否考虑自旋极化 UKS（`cell`/`neb`；`aimd_*` 不提问，继承母版 UKS） |
+| `--charge` / `--mult` | 净电荷 `CHARGE` / 自旋多重度 `MULTIPLICITY`（`cell`/`neb`/`aimd_single`/`aimd_grad`，紧跟各自的 UKS 提问；非交互用 `spec` 的 `options.charge` / `options.mult`） |
 | `--no-wait` / `--skip-endpoints` | 提交端点后立即返回 / 跳过端点建档提交等待（`neb`） |
 | `--level` | 是否强制指定 `&SCF` 升级级别（`scf`） |
 | `--attempts` / `--state` | 允许的自动恢复次数 / 是否按 Slurm 状态判定（`recover`） |
@@ -652,10 +673,15 @@
 ```json
 {
   "workflow": "cell",
-  "options": {"spin": true, "data_dir": "/opt/cp2k/data", "walltime": "48:00:00"},
+  "options": {"spin": true, "charge": -1, "mult": 5,
+              "data_dir": "/opt/cp2k/data", "walltime": "48:00:00"},
   "answers": ["1", "", "", "", "", "", "1", "1", ""]
 }
 ```
+
+上面这份 `answers` 比"完全不点名电荷/多重度"时少两项，因为 `options.charge` / `options.mult`
+已经点名：**`options.charge` / `options.mult` 就是净电荷 / 自旋多重度提问的非交互等价**，
+给了就不再问（`answers` 相应少两项）。
 
 生成提交脚本的工作流（如 `dos`/`neb`）还可以用 `options.cp2k_bin` 指定集群上的
 CP2K 可执行文件路径（替代已取消的 `CP2KFLOW_CP2K_BIN`），例如

@@ -8,7 +8,8 @@ from core import config
 from core import slurm
 from core import slurmgen
 from ..common import (ase_read, parse_last_frame, find_structure_file, load_inherited_config,
-                      compute_charge_multiplicity, print_charge_spin_report, write_job_params)
+                      compute_charge_multiplicity, ask_charge_multiplicity,
+                      print_charge_spin_report, write_job_params)
 from .utils import (rebuild_inp_for_aimd, normalize_barostat_virial, barostat_virial_help,
                     is_constant_pressure_ensemble)
 
@@ -187,6 +188,11 @@ def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mul
     walltime_input = input(f"  -> 请输入 Slurm 作业最大运行时间限制 [默认 {default_walltime}]: ").strip()
     chosen_walltime = slurm.normalize_walltime(walltime_input, default_walltime)
     print(f"     => Slurm 计算墙钟时间已设定为: {chosen_walltime}")
+
+    # 净电荷 / 自旋多重度：本命令**没有**"是否考虑自旋极化 UKS"提问（UKS 一律继承母版），
+    # 且裁决发生在下面的逐阶段循环里——只在循环之前问一次（点名值对全部阶段生效，
+    # 派生多重度仍按各阶段剩余磁矩重算）；回车 = 不点名，行为与改动前一致。
+    charge, mult = ask_charge_multiplicity(charge, mult, parent_charge=cfg.charge)
 
     # 生成全局随机打乱抽取序列（全生命周期同种子完全同序）
     elem_indices = [i for i, sym in enumerate(all_symbols) if sym.upper() == matched_elem.upper()]

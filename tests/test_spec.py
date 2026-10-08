@@ -94,17 +94,20 @@ class ValidationTests(unittest.TestCase):
             with fake_cp2k_data(), fake_multiwfn(_multiwfn_writer):
                 write_poscar("POSCAR", cell=5.0)
                 with self.assertRaises(spec.SpecError) as ctx:
+                    # 前三条（协议集 / 净电荷 CHARGE / 自旋多重度）给了答案，
+                    # 第 4 条"是否直接沿用 MAG/U 默认值"故意不给 → 报错必须点出这一条
                     run_silently(spec.run_spec, {"workflow": "cell", "options": {"spin": True},
-                                                 "answers": ["1"]})
+                                                 "answers": ["1", "", ""]})
 
                 self.assertIn("answers 不足", str(ctx.exception))
-                self.assertIn("是否直接沿用", str(ctx.exception))   # 第 2 条提问原文
+                self.assertIn("是否直接沿用", str(ctx.exception))   # 第 4 条提问原文
 
 
 class RunSpecTests(unittest.TestCase):
-    #: cell 的提问序列：协议集 / MAG-U / MAX_ITER / TRUST_RADIUS / EPS_SCF / MAX_SCF
-    #: / SCF 算法 / OT 加速器 / 收敛力   （spin 由 options 锁定，故少一条提问）
-    CELL_ANSWERS = ["1", "", "", "", "", "", "1", "1", ""]
+    #: cell 的提问序列：协议集 / 净电荷 CHARGE（回车）/ 自旋多重度 MULTIPLICITY（回车）
+    #: / MAG-U / MAX_ITER / TRUST_RADIUS / EPS_SCF / MAX_SCF / SCF 算法 / OT 加速器 / 收敛力
+    #: （spin 由 options 锁定，故少一条提问）
+    CELL_ANSWERS = ["1", "", "", "", "", "", "", "", "1", "1", ""]
 
     def test_cell_runs_non_interactively(self):
         with workdir("spec-cell"):
