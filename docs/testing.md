@@ -51,7 +51,9 @@ python tests/_demo_fix_evidence.py
   （未处理异常**总是**打印完整堆栈）、已取消的 `CP2KFLOW_DEBUG` 只在大声点名里出现
 - `test_runtime_options.py`：**已取消环境变量 → 运行时选项**这条主线的回归——
   逐条大声点名并忽略、配置向导"按需才问"（data 目录只在探测失败时 / Multiwfn 只在不在 PATH 上时 /
-  两个自定义 JSON 先问 `y/N` 默认 N / `restart` 只在真的会接力时）、
+  三个自定义项——MAG/U 表、提交脚本 profile、CP2K 可执行文件路径——先问 `y/N` 默认 N /
+  `restart` 只在真的会接力时）、提问集合与真实消费者一致（`geo` 不问 data 目录、
+  `dos` 不问 MAG/U 表、`neb3`/`restart` 在探测失败时问 data 目录）、
   `spec` 的 `options` 驱动全部运行时选项且跑完（含异常）恢复原值
 - `test_cli_entrypoint.py`：真实 `python cp2kflow.py <cmd>` 子进程——退出码、任意工作目录下可用、缺 POSCAR 时的干净失败
 - `test_dependencies.py`：屏蔽 ASE 后的依赖边界——`help`/`restart`/`convert` 仍可用，`cell` 报错干净（不吐堆栈）
@@ -93,13 +95,13 @@ python tests/_demo_fix_evidence.py
 
 **已取消的用户可见环境变量**（设了只会被逐条点名警告并忽略）：`CP2KFLOW_DATA_DIR`、
 `CP2K_DATA_DIR`、`CP2KFLOW_MULTIWFN`、`CP2KFLOW_WALLTIME`、`CP2KFLOW_TM_TABLE`、
-`CP2KFLOW_SLURM_PROFILES`、`CP2KFLOW_DEBUG`、`CP2KFLOW_LEGACY_POSCAR` ——
+`CP2KFLOW_SLURM_PROFILES`、`CP2KFLOW_DEBUG`、`CP2KFLOW_LEGACY_POSCAR`、`CP2KFLOW_CP2K_BIN` ——
 替代通道是执行过程中的按需提问与 `spec` 的 `options`（运行时选项键 `data_dir` /
-`multiwfn` / `walltime` / `tm_table` / `slurm_profiles`，或 `core.config.set_runtime_option`），
+`multiwfn` / `walltime` / `tm_table` / `slurm_profiles` / `cp2k_bin`，
+或 `core.config.set_runtime_option`），
 对照表见 [`commands.md`](commands.md#运行时选项已取消环境变量)。
 
-仍然生效的环境变量：`CP2KFLOW_CP2K_BIN`（覆盖提交脚本里的 CP2K 可执行文件路径）、
-`CP2KFLOW_KEEP_TMP`（测试脚手架：跑完保留 `tests/_tmp` 现场）。
+仍然生效的环境变量：`CP2KFLOW_KEEP_TMP`（测试脚手架：跑完保留 `tests/_tmp` 现场）。
 
 ## Phase 6 新增能力
 

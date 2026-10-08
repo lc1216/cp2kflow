@@ -53,9 +53,10 @@ cp2kflow-ui/
 
 ## 运行时选项（已取消环境变量）
 
-用户可见的 7 个环境变量已**取消**（设了只在命令开始时被逐条点名警告并忽略）：
+用户可见的 8 个环境变量已**取消**（设了只在命令开始时被逐条点名警告并忽略）：
 `CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR`、`CP2KFLOW_MULTIWFN`、`CP2KFLOW_WALLTIME`、
-`CP2KFLOW_TM_TABLE`、`CP2KFLOW_SLURM_PROFILES`、`CP2KFLOW_DEBUG`、`CP2KFLOW_LEGACY_POSCAR`。
+`CP2KFLOW_TM_TABLE`、`CP2KFLOW_SLURM_PROFILES`、`CP2KFLOW_DEBUG`、`CP2KFLOW_LEGACY_POSCAR`、
+`CP2KFLOW_CP2K_BIN`。
 
 替代通道是 `core/config.py` 的**运行时选项**（模块级 `RuntimeOptions`，只在进程内生效）：
 
@@ -66,6 +67,7 @@ cp2kflow-ui/
 | `walltime` | `CP2KFLOW_WALLTIME` | `config.default_walltime()`（`core.slurm` 的默认值） |
 | `tm_table` | `CP2KFLOW_TM_TABLE` | `config.transition_metal_table()` |
 | `slurm_profiles` | `CP2KFLOW_SLURM_PROFILES` | `core.slurmgen._json_profiles()` |
+| `cp2k_bin` | `CP2KFLOW_CP2K_BIN` | `core.slurmgen.resolve_cp2k_binary()` |
 
 API：`set_runtime_option(name, value)`（返回原值）/ `runtime_option(name)` /
 `clear_runtime_options()` / `runtime_options_snapshot()` / `restore_runtime_options(...)`。
@@ -73,5 +75,4 @@ API：`set_runtime_option(name, value)`（返回原值）/ `runtime_option(name)
 非交互通道是 `spec` 的 `options`（同名键，`core.spec` 负责写入与跑完恢复）与直接调用上面的 API。
 `CP2KFLOW_DEBUG` 没有替代选项：未处理异常**总是**打印完整堆栈。
 
-仍然生效的环境变量：`CP2KFLOW_CP2K_BIN`（提交脚本里的 CP2K 可执行路径）、
-`CP2KFLOW_KEEP_TMP`（测试跑完保留 `tests/_tmp` 现场）。
+仍然生效的环境变量：`CP2KFLOW_KEEP_TMP`（测试跑完保留 `tests/_tmp` 现场）。

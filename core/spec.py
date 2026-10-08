@@ -16,12 +16,13 @@
 `ci_steps` / `barostat_virial` / `recover_attempts` / `spin` / `charge` / `mult` /
 `legacy_poscar` … 都在这里传，写错名字会被函数签名校验立刻拒绝。
 
-`options` 里还可以直接写**运行时选项**（取代已取消环境变量的那 5 个）：
-`data_dir` / `multiwfn` / `walltime` / `tm_table` / `slurm_profiles`。
+`options` 里还可以直接写**运行时选项**（取代已取消环境变量的那 6 个）：
+`data_dir` / `multiwfn` / `walltime` / `tm_table` / `slurm_profiles` / `cp2k_bin`。
 它们不是工作流参数，而是转发给 `core.config.set_runtime_option`，**只在本次运行内生效**
 （跑完自动恢复原值），因此同一进程里连跑多份 spec 不会互相污染。已取消的环境变量
 （`CP2KFLOW_DATA_DIR` / `CP2KFLOW_MULTIWFN` / `CP2KFLOW_WALLTIME` / `CP2KFLOW_TM_TABLE` /
-`CP2KFLOW_SLURM_PROFILES` / `CP2KFLOW_DEBUG` / `CP2KFLOW_LEGACY_POSCAR`）**一律不再被读取**。
+`CP2KFLOW_SLURM_PROFILES` / `CP2KFLOW_DEBUG` / `CP2KFLOW_LEGACY_POSCAR` /
+`CP2KFLOW_CP2K_BIN`）**一律不再被读取**。
 
 规格文件用 JSON（标准库，零依赖）；装了 PyYAML 时也接受 YAML。
 
@@ -187,8 +188,8 @@ def resolve_workflow(workflow):
 def build_template(workflow):
     """生成该工作流的 spec 骨架（含全部可传参数与提问顺序说明）。
 
-    除工作流自己的关键字参数外，还列出 5 个运行时选项（`data_dir` / `multiwfn` /
-    `walltime` / `tm_table` / `slurm_profiles`，默认 null = 不设置），
+    除工作流自己的关键字参数外，还列出 6 个运行时选项（`data_dir` / `multiwfn` /
+    `walltime` / `tm_table` / `slurm_profiles` / `cp2k_bin`，默认 null = 不设置），
     它们是已取消环境变量的替代通道。
     """
     func, accepted = resolve_workflow(workflow)
@@ -201,8 +202,8 @@ def build_template(workflow):
     return {
         "workflow": workflow,
         "description": f"{workflow} 非交互任务规格；options 里不需要的键可以删掉"
-                       f"（data_dir/multiwfn/walltime/tm_table/slurm_profiles 是运行时选项，"
-                       f"取代已取消的环境变量）",
+                       f"（data_dir/multiwfn/walltime/tm_table/slurm_profiles/cp2k_bin 是"
+                       f"运行时选项，取代已取消的环境变量）",
         "_prompt_order": PROMPT_ORDERS.get(workflow, ["未收录，answers 不足时会报出具体提问"]),
         "options": options,
         "answers": [],
@@ -239,7 +240,7 @@ def run_spec(spec, echo=True, dry_run=None):
     （如 `cell`，本来就不提交作业）不受影响。规格文件里显式写了的 `dry_run` 优先。
 
     `options` 里的运行时选项（`data_dir` / `multiwfn` / `walltime` / `tm_table` /
-    `slurm_profiles`）会在运行前写进 `core.config`，**运行结束（含异常）后恢复原值**。
+    `slurm_profiles` / `cp2k_bin`）会在运行前写进 `core.config`，**运行结束（含异常）后恢复原值**。
     """
     if not isinstance(spec, dict):
         raise SpecError("spec 顶层必须是 JSON 对象")

@@ -7,17 +7,21 @@
 自定义 MAG-U 表 / 自定义 profile …）一律**在执行过程中提问**：
 每次都打印可接受的取值并给出默认值，回车即默认，因此"一路回车"与旧版默认行为一致。
 
-用户可见的 7 个环境变量已**取消**（`CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` /
+用户可见的 8 个环境变量已**取消**（`CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` /
 `CP2KFLOW_MULTIWFN` / `CP2KFLOW_WALLTIME` / `CP2KFLOW_TM_TABLE` /
-`CP2KFLOW_SLURM_PROFILES` / `CP2KFLOW_DEBUG` / `CP2KFLOW_LEGACY_POSCAR`）：
+`CP2KFLOW_SLURM_PROFILES` / `CP2KFLOW_DEBUG` / `CP2KFLOW_LEGACY_POSCAR` /
+`CP2KFLOW_CP2K_BIN`）：
 设了就在命令开始时逐个**大声点名并忽略**，代替它们的是下面的按需提问。
 脚本/CI 请走 `spec` 的 options（含同名运行时选项），那是唯一的非交互通道。
 
 哪些提问"按需才问"（回车 = 保持现状）：
-- **CP2K data 目录**：只在自动探测失败、且这条命令真的需要基组/势文件时才问，
-  回车 = 跳过（脚本里仍写路径占位）；
+- **CP2K data 目录**：只在自动探测失败、且这条命令真的会用到它时才问——即自己解析基组/势文件的
+  `cell`/`dos`，或会生成提交脚本、脚本里要 `export CP2K_DATA_DIR` 的 `neb`/`neb3`/`aimd_*`/
+  `restart` 接力分支；回车 = 跳过（脚本里仍写路径占位）；
 - **Multiwfn**：只在默认 `Multiwfn` 不在 PATH 上、且这条命令真的会调 Multiwfn 时才问；
-- **自定义 MAG/U 表（JSON）/ 自定义 profile（JSON）**：先问 y/N（默认 N），答 y 才问路径；
+- **自定义 MAG/U 表（JSON）**：只在真的会消费这张表的 `cell` 里问（`geo`/`dos` 都从母版继承）；
+- **自定义 profile（JSON）/ 自定义 CP2K 可执行文件路径**：会生成提交脚本的命令里先问 y/N
+  （默认 N），答 y 才问路径；
 - **墙钟**：沿用 `neb`/`aimd_*` 里既有的提问，回车 = 默认值。
 未处理异常现在**总是**打印完整堆栈（`CP2KFLOW_DEBUG` 已彻底取消）。
 """
@@ -138,13 +142,28 @@ def _announce_cancelled_env_vars():
 # =========================================================================
 # ⚙️ 命令开始前的配置向导：按需提问（回车 = 保持现状）
 # =========================================================================
-#: 需要 CP2K data 目录（基组/势文件）的命令：自动探测失败时才问。
-DATA_DIR_COMMANDS = frozenset({"cell", "geo", "dos", "neb", "aimd_single", "aimd_grad"})
-#: 会调用 Multiwfn 的命令：默认 Multiwfn 不在 PATH 上时才问。
+# 下面四张表是"按命令决定问不问"的**唯一**依据：集合成员必须等于真实的消费者，
+# 多一个就是无谓的摩擦（用户被问了却没人用），少一个就是功能缺口（该用的路径拿不到）。
+#
+#: 真的会消费 CP2K data 目录的命令。两条判据，满足其一即入列：
+#: (a) 工作流自己要解析 BASIS/POTENTIAL 文件 —— `cell`（`flows.opt.cell_opt`）、
+#:     `dos`（`flows.esc`）走 `config.resolve_basis_files()`；
+#: (b) 会现场生成提交脚本、脚本里要 `export CP2K_DATA_DIR` —— `neb`/`neb3`/`aimd_single`/
+#:     `aimd_grad`/`restart`（提交脚本由 `core.slurmgen.render()` 写这条 export）。
+#: `geo` 不在其中：它只从 `cell_opt.inp` 母版继承路径，既不解析基组/势文件也不生成提交脚本。
+#: 独立的 `slurm` 命令也不在其中：它就是**手动**生成脚本本身，data 目录只影响脚本里那行
+#: export，探不到时该命令会当场打印"未探测到（脚本中已给出注释占位）"，用户在脚本里直接改。
+DATA_DIR_COMMANDS = frozenset({"cell", "dos", "neb", "neb3", "aimd_single", "aimd_grad",
+                               "restart"})
+#: 会调用 Multiwfn 的命令（真实消费者：`flows.common.build_with_multiwfn`）：
+#: `cell`/`geo`/`dos`/`neb`；默认 Multiwfn 不在 PATH 上时才问。
 MULTIWFN_COMMANDS = frozenset({"cell", "geo", "dos", "neb"})
-#: 会咨询过渡金属 MAG/U 表的命令：y/N 选择自定义表（默认 N）。
-TM_TABLE_COMMANDS = frozenset({"cell", "dos"})
-#: 会现场生成提交脚本的命令：y/N 选择自定义 profile 文件（默认 N）。
+#: 真的会消费过渡金属 MAG/U 表的命令：只有结构优化路径
+#: （`flows.opt.cell_opt` 调 `config.transition_metal_table()`）。
+#: `dos` 不在其中：它从母版 `&KIND`/`&DFT_PLUS_U` 原样继承，不查这张表。
+TM_TABLE_COMMANDS = frozenset({"cell"})
+#: 会现场生成提交脚本的命令（真实消费者：`core.slurmgen.render()`）：
+#: `dos`/`neb`/`neb3`/`aimd_single`/`aimd_grad`/`slurm`；`restart` 只有真的会接力时才生成。
 SUBMIT_SCRIPT_COMMANDS = frozenset({"dos", "neb", "neb3", "aimd_single", "aimd_grad", "slurm"})
 
 
@@ -219,22 +238,59 @@ def _ask_slurm_profiles():
     return _ask_json_path("     -> 自定义 profile JSON 路径", "slurm_profiles", "提交脚本 profile")
 
 
+def _looks_like_binary_path(value):
+    """像不像一个 CP2K 可执行文件路径/命令名（只做**语法**检查）。
+
+    判据：非空且不含空白字符。**刻意不检查本机是否存在**——CP2K 二进制在集群上，
+    在当前机器上探测它毫无意义（本地有文件也可能不是集群上要用的那个）。
+    """
+    return bool(value) and not any(ch.isspace() for ch in value)
+
+
+def _ask_cp2k_bin():
+    """CP2K 可执行文件路径（运行时选项 `cp2k_bin`）：opt-in y/N，默认 N。
+
+    回车（默认 N）= 沿用 profile / 自动探测的现状，零摩擦。答 y 才问路径：
+    只校验"像个路径"（非空、无空白），不校验本机存在性（二进制在集群上）。
+    已取消的环境变量 `CP2KFLOW_CP2K_BIN` 不再被读取（设了会在命令开始时被点名警告）。
+    """
+    if not ui.ask_yes_no("  -> 是否自定义 CP2K 可执行文件路径", default=False):
+        return None
+    while True:
+        raw = ui.ask("     -> CP2K 可执行文件路径（集群上的路径或命令名，"
+                     "如 /opt/cp2k/exe/local/cp2k.psmp）").strip()
+        if not raw:
+            print("     -> 跳过：未自定义 CP2K 可执行文件路径（沿用 profile / 自动探测）")
+            return None
+        if _looks_like_binary_path(raw):
+            break
+        print(f"     ⚠️  这不像一个可执行文件路径: {raw!r}（不能含空白字符；直接回车可跳过）")
+    config.set_runtime_option("cp2k_bin", raw)
+    print(f"     -> 已锁定 CP2K 可执行文件: {raw}（不在本机校验存在性：二进制在集群上）")
+    return raw
+
+
 def _prepare_command(cmd, generates_script=None):
     """命令开始前的配置向导：只问这条命令真的会用到、而且真的需要的东西。
 
-    顺序固定：CP2K data 目录 → Multiwfn → 自定义 MAG/U 表 → 自定义 profile。
+    顺序固定：CP2K data 目录 → Multiwfn → 自定义 MAG/U 表 → 自定义 profile →
+    自定义 CP2K 可执行文件路径。
     每项的默认答案都是"保持现状"，所以"一路回车"与旧版不设环境变量时完全一致。
     """
-    if cmd in DATA_DIR_COMMANDS and config.find_cp2k_data_dir() is None:
+    if generates_script is None:
+        generates_script = cmd in SUBMIT_SCRIPT_COMMANDS
+    if cmd in DATA_DIR_COMMANDS and (generates_script or cmd != "restart") \
+            and config.find_cp2k_data_dir() is None:
+        # `restart` 只有真的会接力（现场生成 cp2k_restart.sh）时才用得到 data 目录；
+        # 纯清洗 / 没断点时不生成脚本，问了也没人用。放在最后短路：不需要的命令连探测都不做。
         _ask_data_dir()
     if cmd in MULTIWFN_COMMANDS and not _multiwfn_found():
         _ask_multiwfn()
     if cmd in TM_TABLE_COMMANDS:
         _ask_tm_table()
-    if generates_script is None:
-        generates_script = cmd in SUBMIT_SCRIPT_COMMANDS
     if generates_script:
         _ask_slurm_profiles()
+        _ask_cp2k_bin()
 
 
 # =========================================================================

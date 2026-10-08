@@ -78,7 +78,7 @@ class CancelledEnvVarNoticeTests(RuntimeOptionIsolationMixin, unittest.TestCase)
 
     CANCELLED = ("CP2KFLOW_DATA_DIR", "CP2K_DATA_DIR", "CP2KFLOW_MULTIWFN",
                  "CP2KFLOW_WALLTIME", "CP2KFLOW_TM_TABLE", "CP2KFLOW_SLURM_PROFILES",
-                 "CP2KFLOW_DEBUG", "CP2KFLOW_LEGACY_POSCAR")
+                 "CP2KFLOW_DEBUG", "CP2KFLOW_LEGACY_POSCAR", "CP2KFLOW_CP2K_BIN")
 
     def test_one_line_per_variable_and_each_names_itself(self):
         env = {name: "1" for name in self.CANCELLED}
@@ -117,6 +117,21 @@ class CancelledEnvVarNoticeTests(RuntimeOptionIsolationMixin, unittest.TestCase)
         self.assertIn("已取消的环境变量 CP2KFLOW_WALLTIME", buf.getvalue())
         self.assertEqual(config.default_walltime(), "120:00:00",
                          "已取消的 CP2KFLOW_WALLTIME 不得影响默认墙钟")
+
+    def test_cp2k_bin_env_var_is_announced_and_ignored(self):
+        """FIX A 端到端：`CP2KFLOW_CP2K_BIN=/x/y` → 大声点名，且提交脚本里的二进制不受影响。"""
+        profile = slurmgen.get_profile("cpu")
+        with mock.patch.dict(os.environ, {"CP2KFLOW_CP2K_BIN": "/x/y"}):
+            with captured() as buf:
+                code = cp2kflow.main(["help"])
+
+            self.assertIsNone(config.runtime_option("cp2k_bin"))
+            binary = slurmgen.resolve_cp2k_binary(profile)
+
+        self.assertEqual(code, 0)
+        self.assertIn("已取消的环境变量 CP2KFLOW_CP2K_BIN", buf.getvalue())
+        self.assertNotEqual(binary, "/x/y", "已取消的 CP2KFLOW_CP2K_BIN 绝不能生效")
+        self.assertIn("options.cp2k_bin", config.CANCELLED_ENV_VARS["CP2KFLOW_CP2K_BIN"])
 
 
 class WizardPromptTests(RuntimeOptionIsolationMixin, unittest.TestCase):
@@ -166,13 +181,54 @@ class WizardPromptTests(RuntimeOptionIsolationMixin, unittest.TestCase):
     def test_data_dir_is_only_asked_for_commands_that_need_it(self):
         for cmd in sorted(cp2kflow.DATA_DIR_COMMANDS):
             with self.subTest(cmd=cmd):
-                _, prompts = self._prepare(cmd, answers=["", "", ""], data_dir=None)
+                # generates_script=True：restart 只有真的会接力（生成提交脚本）时才算消费者
+                _, prompts = self._prepare(cmd, answers=[""] * 5, data_dir=None,
+                                           generates_script=True if cmd == "restart" else None)
                 self.assertTrue(_asked(prompts, "CP2K data 目录"), f"{cmd} 应该问 data 目录")
 
-        for cmd in ("convert", "conv", "scf", "recover", "slurm", "restart", "spec", "help"):
+        for cmd in ("geo", "convert", "conv", "scf", "recover", "slurm", "spec", "help"):
             with self.subTest(cmd=cmd):
-                _, prompts = self._prepare(cmd, answers=["", "", ""], data_dir=None)
+                _, prompts = self._prepare(cmd, answers=[""] * 5, data_dir=None)
                 self.assertFalse(_asked(prompts, "CP2K data 目录"), f"{cmd} 不该问 data 目录")
+
+    def test_data_dir_commands_are_exactly_the_real_consumers(self):
+        """集合成员 = 真实的 data 目录消费者（多一个就是无谓摩擦，少一个就是功能缺口）。
+
+        `cell`/`dos` 自己解析 BASIS/POTENTIAL；`neb`/`neb3`/`aimd_*`/`restart` 会生成
+        提交脚本、脚本里要 `export CP2K_DATA_DIR`。`geo` 只继承母版路径，不在列。
+        """
+        self.assertEqual(cp2kflow.DATA_DIR_COMMANDS,
+                         frozenset({"cell", "dos", "neb", "neb3", "aimd_single",
+                                    "aimd_grad", "restart"}))
+
+    def test_geo_does_not_ask_for_a_data_dir(self):
+        """geo 不解析基组/势文件（路径从 cell_opt 母版继承）：不该再被问。"""
+        output, prompts = self._prepare("geo", answers=[""] * 5, data_dir=None)
+
+        self.assertNotIn("未能自动探测到 CP2K data 目录", output)
+        self.assertFalse(_asked(prompts, "CP2K data 目录"), prompts)
+
+    def test_neb3_and_restart_ask_for_a_data_dir_only_when_detection_fails(self):
+        """FIX C：两者都要写 `export CP2K_DATA_DIR`，探测失败时才问（零摩擦路径不变）。"""
+        for cmd in ("neb3", "restart"):
+            with self.subTest(cmd=cmd, detected=True):
+                _, prompts = self._prepare(cmd, answers=[""] * 5,
+                                           data_dir=_data_dir(f"wizard-dd-{cmd}-ok"),
+                                           generates_script=True)
+                self.assertFalse(_asked(prompts, "CP2K data 目录"), prompts)
+
+            with self.subTest(cmd=cmd, detected=False):
+                output, prompts = self._prepare(cmd, answers=[""] * 5, data_dir=None,
+                                                generates_script=True)
+                self.assertTrue(_asked(prompts, "CP2K data 目录"), prompts)
+                self.assertIn("回车 = 跳过（保持未探测到的现状，脚本里仍写路径占位）", output)
+
+    def test_restart_does_not_ask_for_a_data_dir_when_it_generates_no_script(self):
+        """纯清洗 / 没断点的 restart 不生成脚本，data 目录没有消费者。"""
+        _, prompts = self._prepare("restart", answers=[""] * 5, data_dir=None,
+                                   generates_script=False)
+
+        self.assertFalse(_asked(prompts, "CP2K data 目录"), prompts)
 
     # ---- Multiwfn ------------------------------------------------------
     def test_multiwfn_prompt_appears_only_when_not_on_path(self):
@@ -240,18 +296,22 @@ class WizardPromptTests(RuntimeOptionIsolationMixin, unittest.TestCase):
         self.assertIn("文件不存在", output)
         self.assertIsNone(config.runtime_option("tm_table"))
 
-    def test_tm_table_is_only_asked_by_cell_and_dos(self):
+    def test_tm_table_is_only_asked_by_cell(self):
+        """只有结构优化路径（cell → cell_opt）真的消费 transition_metal_table()。"""
         for cmd in sorted(cp2kflow.TM_TABLE_COMMANDS):
             with self.subTest(cmd=cmd):
                 _, prompts = self._prepare(cmd, answers=["", ""],
                                            data_dir=_data_dir("wizard-tm-cmd"))
                 self.assertTrue(_asked(prompts, "MAG/U 表"), f"{cmd} 应该问 MAG/U 表")
 
-        for cmd in ("neb", "neb3", "aimd_single", "restart", "slurm", "help"):
+        for cmd in ("geo", "dos", "neb", "neb3", "aimd_single", "restart", "slurm", "help"):
             with self.subTest(cmd=cmd):
                 _, prompts = self._prepare(cmd, answers=["", "", ""],
                                            data_dir=_data_dir("wizard-tm-cmd"))
                 self.assertFalse(_asked(prompts, "MAG/U 表"), f"{cmd} 不该问 MAG/U 表")
+
+    def test_tm_table_commands_are_exactly_the_real_consumers(self):
+        self.assertEqual(cp2kflow.TM_TABLE_COMMANDS, frozenset({"cell"}))
 
     # ---- 自定义 profile --------------------------------------------------
     def test_profile_question_is_asked_only_where_a_script_is_generated(self):
@@ -281,12 +341,77 @@ class WizardPromptTests(RuntimeOptionIsolationMixin, unittest.TestCase):
     def test_profile_yes_extends_the_available_recipes(self):
         profiles = os.path.join(TMP_ROOT, "wizard-profiles.json")
         write(profiles, json.dumps({"myprof": {"partition": "normal"}}))
-        output, _ = self._prepare("neb", answers=["y", profiles],
+        # 答案序列：自定义 profile 提问（y）→ JSON 路径 → 自定义 CP2K 路径提问（回车 = N）
+        output, _ = self._prepare("neb", answers=["y", profiles, ""],
                                   data_dir=_data_dir("wizard-prof-yes"))
 
         self.assertEqual(config.runtime_option("slurm_profiles"), os.path.abspath(profiles))
         self.assertIn("已锁定自定义提交脚本 profile", output)
         self.assertIn("myprof", slurmgen.profiles())
+
+    # ---- 自定义 CP2K 可执行文件路径（最后一个被取消的环境变量） -----------
+    def test_cp2k_bin_prompt_is_opt_in_and_enter_keeps_auto_detection(self):
+        output, prompts = self._prepare("dos", answers=["", ""],
+                                        data_dir=_data_dir("wizard-bin-no"))
+
+        self.assertTrue(_asked(prompts, "CP2K 可执行文件路径"), prompts)
+        self.assertIn("[y/N]", "\n".join(prompts), "opt-in 提问必须显示 y/N（默认 N）")
+        self.assertTrue(any("是否自定义 CP2K 可执行文件路径" in p for p in prompts), prompts)
+        self.assertIsNone(config.runtime_option("cp2k_bin"))
+
+    def test_cp2k_bin_yes_locks_the_path_without_requiring_it_to_exist(self):
+        """答 y 才问路径；只校验"像个路径"，**不要求本机存在**（二进制在集群上）。
+
+        答案序列：自定义 profile 提问（回车 = N）→ 自定义 CP2K 路径提问（y）→ 路径。
+        """
+        output, prompts = self._prepare(
+            "slurm", answers=["", "y", "/opt/cp2k/exe/local/cp2k.psmp"],
+            data_dir=_data_dir("wizard-bin-yes"))
+
+        self.assertEqual(config.runtime_option("cp2k_bin"), "/opt/cp2k/exe/local/cp2k.psmp")
+        self.assertIn("已锁定 CP2K 可执行文件", output)
+        self.assertIn("不在本机校验存在性", output)
+
+        config.clear_runtime_options()
+        output, _ = self._prepare("slurm", answers=["", "y", ""],
+                                  data_dir=_data_dir("wizard-bin-empty"))
+
+        self.assertIsNone(config.runtime_option("cp2k_bin"))
+        self.assertIn("跳过：未自定义 CP2K 可执行文件路径", output)
+
+    def test_cp2k_bin_rejects_values_that_do_not_look_like_a_path(self):
+        output, prompts = self._prepare(
+            "dos", answers=["", "y", "/opt/my cp2k/bin", "/opt/cp2k/bin/cp2k.psmp"],
+            data_dir=_data_dir("wizard-bin-bad"))
+
+        self.assertIn("这不像一个可执行文件路径", output)
+        self.assertEqual(config.runtime_option("cp2k_bin"), "/opt/cp2k/bin/cp2k.psmp")
+
+    def test_cp2k_bin_is_only_asked_where_a_script_is_generated(self):
+        for cmd in sorted(cp2kflow.SUBMIT_SCRIPT_COMMANDS):
+            with self.subTest(cmd=cmd):
+                _, prompts = self._prepare(cmd, answers=["", "", ""],
+                                           data_dir=_data_dir("wizard-bin-cmd"))
+                self.assertTrue(_asked(prompts, "CP2K 可执行文件路径"),
+                                f"{cmd} 应该问 CP2K 可执行文件路径")
+
+        # restart 只有真的会生成/改写接力脚本时才问
+        _, prompts = self._prepare("restart", answers=["", "", ""],
+                                   data_dir=_data_dir("wizard-bin-cmd"),
+                                   generates_script=False)
+        self.assertFalse(_asked(prompts, "CP2K 可执行文件路径"), prompts)
+
+        _, prompts = self._prepare("restart", answers=["", "", ""],
+                                   data_dir=_data_dir("wizard-bin-cmd"),
+                                   generates_script=True)
+        self.assertTrue(_asked(prompts, "CP2K 可执行文件路径"), prompts)
+
+        for cmd in ("cell", "geo", "convert", "conv", "scf", "recover", "help"):
+            with self.subTest(cmd=cmd):
+                _, prompts = self._prepare(cmd, answers=["", "", ""],
+                                           data_dir=_data_dir("wizard-bin-cmd"))
+                self.assertFalse(_asked(prompts, "CP2K 可执行文件路径"),
+                                 f"{cmd} 不该问 CP2K 可执行文件路径")
 
     def test_all_enter_answers_change_nothing(self):
         """零摩擦路径：一路回车 = 旧版不设任何环境变量时的行为。"""
@@ -297,11 +422,12 @@ class WizardPromptTests(RuntimeOptionIsolationMixin, unittest.TestCase):
         self.assertIsNone(config.runtime_option("multiwfn"))
         self.assertIsNone(config.runtime_option("tm_table"))
         self.assertIsNone(config.runtime_option("slurm_profiles"))
+        self.assertIsNone(config.runtime_option("cp2k_bin"))
         self.assertIn("未能自动探测到 CP2K data 目录", output)   # 只是问了，没改任何东西
 
 
 class SpecRuntimeOptionChannelTests(RuntimeOptionIsolationMixin, unittest.TestCase):
-    """`spec` 的 options 是唯一的非交互通道：5 个运行时选项都必须能从这里驱动。"""
+    """`spec` 的 options 是唯一的非交互通道：6 个运行时选项都必须能从这里驱动。"""
 
     def test_options_route_runtime_keys_into_config_and_restore_after(self):
         seen = {}
@@ -321,14 +447,34 @@ class SpecRuntimeOptionChannelTests(RuntimeOptionIsolationMixin, unittest.TestCa
                     "walltime": "24:00:00",
                     "tm_table": "/tmp/tm.json",
                     "slurm_profiles": "/tmp/profiles.json",
+                    "cp2k_bin": "/tmp/cp2k.psmp",
                 }})
 
         self.assertEqual(seen["profile"], "gpu")               # 工作流参数照旧透传
         self.assertEqual(seen["_runtime"], {
             "data_dir": "/tmp/dd", "multiwfn": "/opt/Multiwfn", "walltime": "24:00:00",
-            "tm_table": "/tmp/tm.json", "slurm_profiles": "/tmp/profiles.json"})
+            "tm_table": "/tmp/tm.json", "slurm_profiles": "/tmp/profiles.json",
+            "cp2k_bin": "/tmp/cp2k.psmp"})
         for name in config.RUNTIME_OPTION_NAMES:               # 跑完恢复原值
             self.assertIsNone(config.runtime_option(name))
+
+    def test_spec_cp2k_bin_drives_the_submit_script_binary(self):
+        """`options.cp2k_bin` 的消费者是 slurmgen：用替身工作流核对透传效果。"""
+        seen = {}
+
+        def recorder(**kwargs):
+            seen["option"] = config.runtime_option("cp2k_bin")
+            seen["binary"] = slurmgen.resolve_cp2k_binary(slurmgen.get_profile("cpu"))
+
+        with mock.patch.object(core_spec, "resolve_workflow",
+                               lambda workflow: (recorder, set())):
+            with captured():
+                core_spec.run_spec({"workflow": "x",
+                                    "options": {"cp2k_bin": "/cluster/cp2k.psmp"}})
+
+        self.assertEqual(seen["option"], "/cluster/cp2k.psmp")
+        self.assertEqual(seen["binary"], "/cluster/cp2k.psmp")
+        self.assertIsNone(config.runtime_option("cp2k_bin"), "跑完必须恢复原值")
 
     def test_runtime_options_are_restored_even_when_the_workflow_raises(self):
         def boom(**kwargs):

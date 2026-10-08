@@ -4,18 +4,21 @@
 
 > **命令行只剩一个开关**：`--no-submit`（提交控制）。其余控制——提交脚本配方 `profile`、
 > 每波并行上限、CI-NEB、NPT 定向 VIRIAL、恢复次数、升级级别、Slurm 状态、自旋/电荷/多重度、
-> `slurm` 的输入输出与作业名、CP2K data 目录 / Multiwfn / 自定义 MAG-U 表 / 自定义 profile……——
+> `slurm` 的输入输出与作业名、CP2K data 目录 / Multiwfn / 自定义 MAG-U 表 / 自定义 profile /
+> 自定义 CP2K 可执行文件路径……——
 > **全部改为在执行过程中提问**（每项都打印可接受取值，回车 = 默认值，因此一路回车等于旧版
 > 不加开关、不设环境变量的默认行为）。"按需才问"的那几项（data 目录只在自动探测失败时、
-> Multiwfn 只在不在 PATH 上时、两个自定义 JSON 先问 `y/N` 默认 N）见
+> Multiwfn 只在不在 PATH 上时、三个自定义项先问 `y/N` 默认 N）见
 > [`commands.md` 的「运行时选项（已取消环境变量）」](commands.md#运行时选项已取消环境变量)。
 > 旧脚本里的这些开关**已取消**：出现即大声报错退出 1，绝不会被当成目录名静默吞掉。
 >
-> **用户可见的 7 个环境变量也已取消**（`CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` /
+> **用户可见的 8 个环境变量也已取消**（`CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` /
 > `CP2KFLOW_MULTIWFN` / `CP2KFLOW_WALLTIME` / `CP2KFLOW_TM_TABLE` /
-> `CP2KFLOW_SLURM_PROFILES` / `CP2KFLOW_DEBUG` / `CP2KFLOW_LEGACY_POSCAR`）：设了只会被
+> `CP2KFLOW_SLURM_PROFILES` / `CP2KFLOW_DEBUG` / `CP2KFLOW_LEGACY_POSCAR` /
+> `CP2KFLOW_CP2K_BIN`）：设了只会被
 > 逐条点名警告并忽略。脚本 / CI 请走 `spec` 的 `options`（唯一的非交互通道，运行时选项
-> 写同名键，如 `options.data_dir`；程序化调用可用 `core.config.set_runtime_option`）。
+> 写同名键，如 `options.data_dir` / `options.cp2k_bin`；程序化调用可用
+> `core.config.set_runtime_option`）。
 > 完整对照表见 [`commands.md` 的「开关已取消」与「控制 ↔ 提问 ↔ spec options 对照」](commands.md#开关已取消改成执行过程中提问迁移必读)。
 
 > **细节一律看 [`commands.md`](commands.md)**：每条命令的执行目录、前置条件、会问什么、产物、

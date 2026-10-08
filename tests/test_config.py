@@ -1,6 +1,6 @@
 """配置层回归：CP2K data 目录自动探测、基组解析、TM 表、价电子补全、Multiwfn 命令。
 
-⚠️ 用户可见的 7 个环境变量已取消：这里的覆盖测试一律改用新的运行时选项 API
+⚠️ 用户可见的 8 个环境变量已取消：这里的覆盖测试一律改用新的运行时选项 API
 （`config.set_runtime_option` / `runtime_option` / `clear_runtime_options`），
 并额外守住"设了已取消的环境变量也不再被读取"这条底线。
 """
@@ -43,7 +43,7 @@ class RuntimeOptionTests(RuntimeOptionIsolationMixin, unittest.TestCase):
     def test_option_names_are_exactly_the_migrated_controls(self):
         self.assertEqual(
             set(config.RUNTIME_OPTION_NAMES),
-            {"data_dir", "multiwfn", "walltime", "tm_table", "slurm_profiles"},
+            {"data_dir", "multiwfn", "walltime", "tm_table", "slurm_profiles", "cp2k_bin"},
             "运行时选项必须与'取消环境变量'迁移清单一一对应（CP2KFLOW_DEBUG 已彻底取消，"
             "legacy_poscar 走 spec 的 options）")
 
@@ -64,12 +64,12 @@ class RuntimeOptionTests(RuntimeOptionIsolationMixin, unittest.TestCase):
         self.assertEqual(config.runtime_option("multiwfn"), "/opt/Multiwfn")
 
     def test_cancelled_env_vars_are_listed_for_the_loud_notice(self):
-        """7 个已取消的变量都必须在那张"大声点名"的对照表里（一个都不能漏）。"""
+        """8 个已取消的变量都必须在那张"大声点名"的对照表里（一个都不能漏）。"""
         self.assertEqual(
             set(config.CANCELLED_ENV_VARS),
             {"CP2KFLOW_DATA_DIR", "CP2K_DATA_DIR", "CP2KFLOW_MULTIWFN", "CP2KFLOW_WALLTIME",
              "CP2KFLOW_TM_TABLE", "CP2KFLOW_SLURM_PROFILES", "CP2KFLOW_DEBUG",
-             "CP2KFLOW_LEGACY_POSCAR"})
+             "CP2KFLOW_LEGACY_POSCAR", "CP2KFLOW_CP2K_BIN"})
         for name, hint in config.CANCELLED_ENV_VARS.items():
             self.assertTrue(hint.strip(), f"{name} 的迁移提示不能为空")
 

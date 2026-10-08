@@ -19,7 +19,9 @@ profile 覆盖
     }
 
 其余可覆盖项见 `SlurmProfile`；路径类（CP2K_BIN / data 目录 / source 行）默认由
-`config.py` 的自动探测结果推导。
+`config.py` 的自动探测结果推导，其中 CP2K 可执行文件路径由运行时选项 `cp2k_bin` 覆盖
+（交互运行时由执行向导在"会生成提交脚本"的命令里以 y/N 询问；已取消的环境变量
+`CP2KFLOW_CP2K_BIN` 不再被读取）。
 """
 
 import json
@@ -32,8 +34,8 @@ from . import slurm
 
 #: 已取消的环境变量名（保留常量只为兼容与报错措辞；读取走运行时选项 slurm_profiles）。
 PROFILES_ENV = config.SLURM_PROFILES_ENV
-#: ⚠️ 不在本次取消范围内：CP2K 可执行文件路径仍然支持环境变量覆盖。
-BIN_ENV = "CP2KFLOW_CP2K_BIN"
+#: 已取消的环境变量名（保留常量只为兼容与报错措辞；读取走运行时选项 cp2k_bin）。
+BIN_ENV = config.CP2K_BIN_ENV
 
 _COMMENT_COLUMN = 33
 
@@ -138,8 +140,11 @@ def cp2k_root(data_dir=None):
 
 
 def resolve_cp2k_binary(profile, data_dir=None):
-    """按 环境变量 → profile → 常见布局 → PATH 的顺序定位 cp2k 可执行文件。"""
-    override = os.environ.get(BIN_ENV) or profile.cp2k_bin
+    """按 运行时选项 `cp2k_bin` → profile → 常见布局 → PATH 的顺序定位 cp2k 可执行文件。
+
+    已取消的环境变量 `CP2KFLOW_CP2K_BIN` **不再被读取**（设了只会在命令开始时被点名警告）。
+    """
+    override = config.runtime_option("cp2k_bin") or profile.cp2k_bin
     if override:
         return override
     root = cp2k_root(data_dir or profile.cp2k_data_dir)

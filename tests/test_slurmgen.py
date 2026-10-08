@@ -78,11 +78,28 @@ class RenderTests(unittest.TestCase):
         self.assertIn('srun "$CP2K_BIN" -i "$INPUT_FILE" -o "$OUTPUT_FILE"', text)
         self.assertNotIn("mpirun", text)
 
-    def test_binary_env_override(self):
+    def test_binary_runtime_option_override(self):
+        """CP2K 可执行文件路径由运行时选项 `cp2k_bin` 覆盖（取代已取消的环境变量）。"""
+        previous = config.set_runtime_option("cp2k_bin", "/opt/cp2k/bin/cp2k.psmp")
+        try:
+            text = slurmgen.render(slurmgen.get_profile("cpu"), "a.inp", "a.out")
+        finally:
+            config.set_runtime_option("cp2k_bin", previous)
+
+        self.assertIn('CP2K_BIN="/opt/cp2k/bin/cp2k.psmp"', text)
+
+    def test_cancelled_binary_env_var_is_ignored(self):
+        """CP2KFLOW_CP2K_BIN 已取消：设了也不生效（只在大声点名里出现）。"""
         with mock.patch.dict(os.environ, {"CP2KFLOW_CP2K_BIN": "/opt/cp2k/bin/cp2k.psmp"}):
             text = slurmgen.render(slurmgen.get_profile("cpu"), "a.inp", "a.out")
 
-        self.assertIn('CP2K_BIN="/opt/cp2k/bin/cp2k.psmp"', text)
+        self.assertNotIn("/opt/cp2k/bin/cp2k.psmp", text)
+
+    def test_profile_binary_wins_over_auto_detection(self):
+        """profile 自己的 `cp2k_bin` 仍照旧优先于自动探测（运行时选项未设置时）。"""
+        profile = replace(slurmgen.get_profile("cpu"), cp2k_bin="/cluster/cp2k.psmp")
+
+        self.assertEqual(slurmgen.resolve_cp2k_binary(profile), "/cluster/cp2k.psmp")
 
     def test_no_data_dir_gives_commented_placeholder(self):
         with mock.patch.object(config, "find_cp2k_data_dir", return_value=None):

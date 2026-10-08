@@ -64,12 +64,14 @@ class CliEntrypointTests(unittest.TestCase):
         """原来 `slurm --print --input aimd.inp --job-name my_job`，现在按提问回答。
 
         第 1 条是"是否使用自定义的提交脚本 profile（JSON）"（回车 = N，用内置 cpu/gpu），
+        第 2 条是"是否自定义 CP2K 可执行文件路径"（回车 = N），
         接下来才是配方 / 输入 / 输出 / 作业名 / 只打印。
         """
         with workdir("cli-slurm-print"):
-            # 自定义 profile = 否 / 配方 cpu / 输入 aimd.inp / 输出回车 / 作业名 my_job / 只打印 = y
+            # 自定义 profile = 否 / 自定义 CP2K 路径 = 否 / 配方 cpu / 输入 aimd.inp /
+            # 输出回车 / 作业名 my_job / 只打印 = y
             res = run_cli("slurm", cwd=os.getcwd(),
-                          stdin_text="\n1\naimd.inp\n\nmy_job\ny\n")
+                          stdin_text="\n\n1\naimd.inp\n\nmy_job\ny\n")
 
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("#SBATCH -p debug", res.stdout)
@@ -84,8 +86,9 @@ class CliEntrypointTests(unittest.TestCase):
             with open(existing, "w", encoding="utf-8") as fh:
                 fh.write("#!/bin/bash\n#SBATCH -p my-old-queue\n")
 
-            # 自定义 profile = 否 / 配方 gpu（序号 2）/ 输入输出作业名全回车 / 不打印 = 回车
-            res = run_cli("slurm", cwd=root, stdin_text="\n2\n\n\n\n\n")
+            # 自定义 profile = 否 / 自定义 CP2K 路径 = 否 / 配方 gpu（序号 2）/
+            # 输入输出作业名全回车 / 不打印 = 回车
+            res = run_cli("slurm", cwd=root, stdin_text="\n\n2\n\n\n\n\n")
 
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("已生成提交脚本", res.stdout)
@@ -100,14 +103,18 @@ class CliEntrypointTests(unittest.TestCase):
         with workdir("cli-cancelled-env"):
             res = run_cli("slurm", cwd=os.getcwd(),
                           extra_env={"CP2KFLOW_DATA_DIR": os.path.join(TMP_ROOT, "nope"),
-                                     "CP2KFLOW_WALLTIME": "24:00:00"},
-                          stdin_text="\n1\naimd.inp\n\n\ny\n")
+                                     "CP2KFLOW_WALLTIME": "24:00:00",
+                                     "CP2KFLOW_CP2K_BIN": "/x/y"},
+                          stdin_text="\n\n1\naimd.inp\n\n\ny\n")
 
             self.assertEqual(res.returncode, 0, res.stderr)
             self.assertIn("已取消的环境变量 CP2KFLOW_DATA_DIR", res.stdout)
             self.assertIn("已取消的环境变量 CP2KFLOW_WALLTIME", res.stdout)
+            self.assertIn("已取消的环境变量 CP2KFLOW_CP2K_BIN", res.stdout)
             self.assertNotIn("24:00:00", res.stdout, "已取消的墙钟变量不得生效")
             self.assertIn("#SBATCH -t 120:00:00", res.stdout, "墙钟应回到内置默认值")
+            self.assertNotIn('CP2K_BIN="/x/y"', res.stdout,
+                             "已取消的 CP2KFLOW_CP2K_BIN 不得生效")
 
 
 if __name__ == "__main__":

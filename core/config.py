@@ -10,11 +10,13 @@
 
 运行时选项（取代已取消的环境变量）
 ----------------------------------
-用户可见的 7 个环境变量已**取消**：CLI 在每条命令开始时逐个点名警告并**忽略**它们
+用户可见的 8 个环境变量已**取消**：CLI 在每条命令开始时逐个点名警告并**忽略**它们
 （`CANCELLED_ENV_VARS` 是那张对照表，绝不允许静默吞掉）。逐条对照（权威版见
 `docs/commands.md` 的「运行时选项（已取消环境变量）」）：
 
-- `CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` → CLI 在 `cell`/`geo`/`dos`/`neb`/`aimd_*` 里
+- `CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` → CLI 在真的会消费 data 目录的命令里
+  （自己解析基组/势文件的 `cell`/`dos`，以及会生成提交脚本、脚本里要
+  `export CP2K_DATA_DIR` 的 `neb`/`neb3`/`aimd_*`/`restart` 接力分支）
   **自动探测失败时**才问，回车 = 跳过（生成的提交脚本里仍写路径占位）；
   运行时选项 `data_dir`。
 - `CP2KFLOW_MULTIWFN` → CLI 在 `cell`/`geo`/`dos`/`neb` 里**默认 Multiwfn 不在 PATH 上时**
@@ -28,6 +30,8 @@
 - `CP2KFLOW_DEBUG` → 彻底取消：未处理异常**总是**打印完整堆栈，不需要任何开关。
 - `CP2KFLOW_LEGACY_POSCAR` → 改用 `geo` 里既有的"是否让松弛结构覆盖 POSCAR"提问（默认否），
   脚本/CI 走 `spec` 的 `options.legacy_poscar`。
+- `CP2KFLOW_CP2K_BIN` → CLI 在会生成提交脚本的命令里以 y/N 询问（默认 N，回车 = 沿用
+  profile / 自动探测）；运行时选项 `cp2k_bin`。
 
 `spec` 的 `options` 里直接写运行时选项名即可（`core.spec` 会把它们路由到这里，
 只在本次运行内生效）；脚本里也可以直接调用 `set_runtime_option(name, value)`。
@@ -49,6 +53,7 @@ WALLTIME_ENV = "CP2KFLOW_WALLTIME"
 SLURM_PROFILES_ENV = "CP2KFLOW_SLURM_PROFILES"
 DEBUG_ENV = "CP2KFLOW_DEBUG"
 LEGACY_POSCAR_ENV = "CP2KFLOW_LEGACY_POSCAR"
+CP2K_BIN_ENV = "CP2KFLOW_CP2K_BIN"
 
 #: 已取消的环境变量 → 一句"现在去哪设置"的迁移提示。
 #: CLI 每条命令开始时逐个检查 os.environ：设了就打印一行并**忽略**（绝不静默）。
@@ -73,6 +78,10 @@ CANCELLED_ENV_VARS = {
     DEBUG_ENV: "已彻底取消：未处理异常现在**总是**打印完整堆栈，不需要任何开关",
     LEGACY_POSCAR_ENV: "现在按需在执行过程中询问（geo 的“是否让松弛结构覆盖 POSCAR”，默认否）；"
                        "脚本/CI 请用 spec 的 options.legacy_poscar",
+    CP2K_BIN_ENV: "以前覆盖提交脚本里的 CP2K 可执行文件路径；现在按需在执行过程中询问"
+                  "（会生成提交脚本的命令里先问 y/N，默认 N，答 y 再问路径）；"
+                  "脚本/CI 请用 spec 的 options.cp2k_bin，"
+                  "或 config.set_runtime_option('cp2k_bin', ...)",
 }
 
 DEFAULT_MULTIWFN = "Multiwfn"
@@ -90,6 +99,7 @@ class RuntimeOptions:
     walltime: Optional[str] = None
     tm_table: Optional[str] = None
     slurm_profiles: Optional[str] = None
+    cp2k_bin: Optional[str] = None
 
 
 _RUNTIME_OPTIONS = RuntimeOptions()
