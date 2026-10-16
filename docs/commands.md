@@ -697,8 +697,32 @@ config.clear_runtime_options()                                        # 一次�
 config.runtime_options_snapshot() / config.restore_runtime_options(...)  # 快照与恢复
 ```
 
-**环境变量只剩测试脚手架这一个**：`CP2KFLOW_KEEP_TMP`（跑完保留 `tests/_tmp` 现场）。
+**用户可见的环境变量只剩测试脚手架这一个**：`CP2KFLOW_KEEP_TMP`（跑完保留 `tests/_tmp` 现场）。
 用户可见的 8 个环境变量全部已取消，设了只会被逐条点名警告并忽略。
+（另有一组**仅供离线回归**的队列命令注入钩子，见下一节——它们不是用户开关，也不进 CLI 帮助。）
+
+### 测试注入钩子：`FLOW_SBATCH_CMD` / `FLOW_SQUEUE_CMD` / `FLOW_SACCT_CMD`
+
+`core/slurm.py` 里的三条队列命令**不写死**，而是在**每次调用时**读环境变量，未设置（或空串）
+时回落到同名默认值；三种读法各自走一个访问器，测试可以只 monkeypatch 访问器、也可以只设环境变量：
+
+| 环境变量 | 默认值 | 访问器 | 谁在用它 |
+|---|---|---|---|
+| `FLOW_SBATCH_CMD` | `sbatch` | `core.slurm.sbatch_command()` | `submit()` / `submit_many()` / `build_submit_args()` / `available()` 实际执行的命令 |
+| `FLOW_SQUEUE_CMD` | `squeue` | `core.slurm.squeue_command()` | `job_state()` 第一步：在队列里按 Job ID 查状态 |
+| `FLOW_SACCT_CMD` | `sacct` | `core.slurm.sacct_command()` | `job_state()` 出队后的复核、`job_report()` |
+
+- **用途只有一个：离线回归 / 离线样例**。把命令指向一个 stub（例如
+  `FLOW_SBATCH_CMD="<python> -c \"print('Submitted batch job 4242')\""`），测试就能走
+  **真实的提交代码路径**，断言 `cwd=work_dir`、Job ID 解析、退出码处理、
+  `squeue → sacct` 状态回落，而不是把 `slurm.submit` 整个 mock 掉
+  （那样 `cwd=work_dir` 这类契约根本没被覆盖）；
+- **不是用户开关**：它们不出现在命令行、`help` 菜单与命令注册表里，也不参与
+  "已取消的环境变量"点名——这三个是**故意保留**的测试通道：设了就生效，既不警告也不忽略；
+- 值允许带参数（按平台拆分：POSIX 用 `shlex`，Windows 保留反斜杠并剥掉成对的外层引号）；
+  未设置时行为与改动前**逐字一致**（`--no-submit` / `dry_run=True` 依旧在真实派发之前拦截）；
+- 守住这些契约的测试：`tests/test_slurm_injection.py`
+  （`tests/test_slurm_jobs.py` 继续用假 `_run` 覆盖编排与状态分支，两者互补）。
 
 ## 提交行为的统一约定
 

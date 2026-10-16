@@ -11,6 +11,10 @@
   - wait_for()    : 取代 neb 里那个"字符串包含即算在跑 + 立刻判死"的守护循环
                     （连续 grace 次查不到才算结束，避免提交瞬间的竞态误判）
   - submit_many() : 目录批量提交，可选 --max-parallel 分波，避免一次灌爆队列
+  - 队列命令可注入: sbatch/squeue/sacct 在**调用时**读 FLOW_SBATCH_CMD / FLOW_SQUEUE_CMD /
+                    FLOW_SACCT_CMD（默认仍是同名二进制），离线回归可以把它们指向 stub，
+                    从而走**真实提交路径**（断言 cwd / Job ID / 退出码 / 状态判定），
+                    而不是把 slurm.submit 整个 mock 掉
 
 用法::
 
@@ -23,6 +27,7 @@
 
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import time
@@ -36,6 +41,14 @@ SBATCH_CMD = "sbatch"
 SQUEUE_CMD = "squeue"
 SACCT_CMD = "sacct"
 SCANCEL_CMD = "scancel"
+
+#: 队列命令注入钩子（仅供离线回归/离线样例使用，**不是**用户可见开关，也不进 CLI 帮助）：
+#: 每次调用时才读环境变量，未设置或空串则回落到上面的同名默认值。
+#: 把命令指向一个 stub，测试就能走**真实提交路径**并断言 cwd / Job ID / 退出码，
+#: 而不是把 `slurm.submit` 整个 mock 掉（那样 `cwd=work_dir` 这类契约根本没被覆盖）。
+ENV_SBATCH_CMD = "FLOW_SBATCH_CMD"
+ENV_SQUEUE_CMD = "FLOW_SQUEUE_CMD"
+ENV_SACCT_CMD = "FLOW_SACCT_CMD"
 
 #: 仍在队列里（排队或运行）的状态
 ACTIVE_STATES = {
@@ -210,13 +223,55 @@ def _run(cmd, cwd=None):
         return None
 
 
+def _strip_outer_quotes(token):
+    if len(token) >= 2 and token[0] == token[-1] and token[0] in "\"'":
+        return token[1:-1]
+    return token
+
+
+def _split_command(command, posix=None):
+    """把命令字符串拆成 argv（注入的命令允许带参数，如 `python -c "..."`）。
+
+    POSIX 直接用标准 `shlex.split`；Windows 上不能用 POSIX 语义——它会把
+    `D:\\anaconda\\envs\\ml\\python.exe` 的反斜杠当转义吃掉——改为保留原样，
+    再剥掉成对的外层引号。默认按平台选择，`posix=` 供测试显式验证另一条分支
+    （Linux CI 上走的就是 POSIX 分支）。
+    """
+    if posix is None:
+        posix = os.name != "nt"
+    if posix:
+        return shlex.split(command, posix=True)
+    return [_strip_outer_quotes(token) for token in shlex.split(command, posix=False)]
+
+
+def _command_from_env(env_var, default):
+    """读一处队列命令：环境变量优先，未设置/空串时用默认值。"""
+    return os.environ.get(env_var) or default
+
+
+def sbatch_command():
+    """当前的 sbatch 命令（调用时读 `FLOW_SBATCH_CMD`，默认 `sbatch`）。"""
+    return _command_from_env(ENV_SBATCH_CMD, SBATCH_CMD)
+
+
+def squeue_command():
+    """当前的 squeue 命令（调用时读 `FLOW_SQUEUE_CMD`，默认 `squeue`）。"""
+    return _command_from_env(ENV_SQUEUE_CMD, SQUEUE_CMD)
+
+
+def sacct_command():
+    """当前的 sacct 命令（调用时读 `FLOW_SACCT_CMD`，默认 `sacct`）。"""
+    return _command_from_env(ENV_SACCT_CMD, SACCT_CMD)
+
+
 def available():
-    """sbatch 是否可用。"""
-    return shutil.which(SBATCH_CMD) is not None
+    """sbatch 是否可用（按注入后的命令名探测）。"""
+    argv = _split_command(sbatch_command())
+    return bool(argv) and shutil.which(argv[0]) is not None
 
 
 def build_submit_args(script_name=DEFAULT_SCRIPT, dependency=None, array=None):
-    args = [SBATCH_CMD]
+    args = _split_command(sbatch_command())
     if dependency:
         deps = dependency if isinstance(dependency, (list, tuple)) else [dependency]
         deps = [str(d) for d in deps if d]
@@ -244,7 +299,7 @@ def submit(work_dir=".", script_name=DEFAULT_SCRIPT, *, dependency=None, array=N
 
     res = _run(args, cwd=work_dir)
     if res is None:
-        print(f"❌ 无法执行 {SBATCH_CMD}（当前环境不是 Slurm 集群或未加载作业系统）。")
+        print(f"❌ 无法执行 {sbatch_command()}（当前环境不是 Slurm 集群或未加载作业系统）。")
         print("   如只想生成输入文件，请加 --no-submit；或在登录节点执行本命令。")
         return None
     if res.returncode != 0:
@@ -305,13 +360,13 @@ def job_state(job_id):
         return UNKNOWN_STATE
     job_id = str(job_id)
 
-    res = _run([SQUEUE_CMD, "-h", "-j", job_id, "-o", "%T"])
+    res = _run(_split_command(squeue_command()) + ["-h", "-j", job_id, "-o", "%T"])
     if res is not None and res.returncode == 0:
         text = (res.stdout or "").strip()
         if text:
             return text.splitlines()[0].strip().upper()
 
-    res = _run([SACCT_CMD, "-n", "-X", "-j", job_id, "-o", "State"])
+    res = _run(_split_command(sacct_command()) + ["-n", "-X", "-j", job_id, "-o", "State"])
     if res is not None and res.returncode == 0:
         text = (res.stdout or "").strip()
         if text:
@@ -332,8 +387,8 @@ def job_report(job_id):
     """给出一行人类可读的作业结局（用于失败诊断）。"""
     if job_id in (None, "", "UNKNOWN"):
         return f"Job {job_id}: 无有效 Job ID"
-    res = _run([SACCT_CMD, "-n", "-X", "-j", str(job_id),
-                "-o", "JobID%18,State%12,ExitCode%10,Elapsed%12"])
+    res = _run(_split_command(sacct_command()) + ["-n", "-X", "-j", str(job_id),
+                                                  "-o", "JobID%18,State%12,ExitCode%10,Elapsed%12"])
     if res is None or not (res.stdout or "").strip():
         state = job_state(job_id)
         return f"Job {job_id}: {state}（sacct 无记录，可能是本地脚本或记录已过期）"
