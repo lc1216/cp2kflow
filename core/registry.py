@@ -320,7 +320,7 @@ COMMANDS = (
         handler="restart",
         wizard=(WIZARD_DATA_DIR, WIZARD_PROFILES, WIZARD_CP2K_BIN),
         data_dir_requires_generated_script=True,
-        # 只衍生 cp2k_restart.sh 并打印 `👉 sbatch ...`，不代为提交。
+        # 只衍生 cp2k_restart.sh 并打印 `👉 提交命令 ...`，不代为提交。
         can_submit=False,
         spec_workflows=(SpecWorkflow(
             "restart",
