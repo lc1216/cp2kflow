@@ -9,7 +9,7 @@
 每个处理器都是一段完整的"小工作流"（解析位置参数 → 诊断/改写 → 提交/打印）。
 它们留在入口文件里会把"命令是怎么被派出去的"淹没在细节里。
 
-依赖 `ui` / `clihelp` / `wizard`（提问），以及根目录的 `slurmgen` / `flows.*`
+依赖 `ui` / `clihelp` / `wizard`（提问），以及根目录的 `slurmgen` / `spec` / `flows.*`
 ——后者全部是**函数内惰性 import**，所以没装 ASE 的机器上 `slurm` / `scf` /
 `recover` / `spec` / `restart` / `convert` / `conv` / `help` 全都照样能用。
 
@@ -149,7 +149,7 @@ def _cmd_recover(entry, positionals, generate_only, template):
 
 def _cmd_spec(entry, positionals, generate_only, template):
     """`spec <规格.json>` / `spec --template [workflow]`：非交互通道。"""
-    from core import spec as spec_module
+    import spec as spec_module
     if template:
         workflow = positionals[0] if positionals else wizard._ask_workflow_name()
         return spec_module.print_template(workflow)

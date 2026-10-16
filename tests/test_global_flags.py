@@ -28,7 +28,7 @@ from helpers import (
     write_poscar,
 )
 
-from core import spec as core_spec
+import spec
 
 #: cell 的提问序列（spin 通过 options 给出，故不含"是否自旋"那条）：
 #: 协议集 / 净电荷 CHARGE（回车）/ 自旋多重度 MULTIPLICITY（回车）/
@@ -54,16 +54,16 @@ class SpecOptionPassthroughTests(unittest.TestCase):
         def recorder(*args, **kwargs):
             seen.update(kwargs)
 
-        real_resolve = core_spec.resolve_workflow
+        real_resolve = spec.resolve_workflow
 
         def fake_resolve(name):
             _func, accepted = real_resolve(name)          # 真实签名：options 仍会被校验
             return recorder, accepted
 
-        with mock.patch.object(core_spec, "resolve_workflow", fake_resolve):
+        with mock.patch.object(spec, "resolve_workflow", fake_resolve):
             with contextlib.redirect_stdout(io.StringIO()):
-                core_spec.run_spec({"workflow": workflow, "options": options,
-                                    "answers": []})
+                spec.run_spec({"workflow": workflow, "options": options,
+                               "answers": []})
         return seen
 
     def test_all_four_workflows_receive_spin_charge_mult(self):
@@ -133,8 +133,8 @@ class CellHonoursOverridesTests(unittest.TestCase):
             write_poscar("POSCAR", cell=5.0)
             with fake_multiwfn(_writer), contextlib.redirect_stdout(buf):
                 try:
-                    core_spec.run_spec({"workflow": "cell", "options": options,
-                                        "answers": answers or CELL_ANSWERS})
+                    spec.run_spec({"workflow": "cell", "options": options,
+                                   "answers": answers or CELL_ANSWERS})
                 except Exception as exc:                      # 与 cp2kflow.main 的兜底一致
                     print(f"\n[错误] 工作流执行失败: {type(exc).__name__}: {exc}")
                     code = 1
@@ -194,9 +194,9 @@ class CellHonoursOverridesTests(unittest.TestCase):
             write_poscar("POSCAR", cell=5.0)
             with fake_multiwfn(_writer), contextlib.redirect_stdout(buf):
                 try:
-                    core_spec.run_spec({"workflow": "cell",
-                                        "options": {"spin": False, "mult": 5},
-                                        "answers": CELL_ANSWERS})
+                    spec.run_spec({"workflow": "cell",
+                                   "options": {"spin": False, "mult": 5},
+                                   "answers": CELL_ANSWERS})
                 except Exception as exc:
                     print(f"\n[错误] 工作流执行失败: {type(exc).__name__}: {exc}")
             text = read("cell_opt.inp") if os.path.exists("cell_opt.inp") else ""

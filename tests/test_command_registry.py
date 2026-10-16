@@ -12,7 +12,7 @@
    （旧版那四张平行表一旦回来就报错），路由代码里也不许再有手写比较。
 4. `OneRowPlusOneModuleTests`：挂一条**表中原本不存在**的命令（只有一行表 +
    一个探针模块 `tests/_synthetic_flow.py`），真实 CLI 必须立刻能路由、能问对问题、
-   能出现在菜单里——全程不改 `cp2kflow.py` / `clihelp.py` / `core/spec.py` 一行。
+   能出现在菜单里——全程不改 `cp2kflow.py` / `clihelp.py` / 根目录 `spec.py` 一行。
 """
 
 import importlib
@@ -28,7 +28,7 @@ import cp2kflow
 import wizard
 from core import config
 from core import registry
-from core import spec
+import spec
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 COMMANDS_DOC = REPO_ROOT / "docs" / "commands.md"
@@ -329,8 +329,8 @@ class NoSecondRegistrationPointTests(unittest.TestCase):
 
     #: 旧版散落在四个消费者里的平行清单：一旦回来，就说明又出现了第二个登记点。
     FORBIDDEN_PARALLEL_TABLES = (
-        r"WORKFLOW_TARGETS\s*=\s*\{",           # core/spec.py 的手写 workflow 字典
-        r"PROMPT_ORDERS\s*=\s*\{",              # core/spec.py 的手写提问顺序字典
+        r"WORKFLOW_TARGETS\s*=\s*\{",           # 根目录 spec.py 的手写 workflow 字典
+        r"PROMPT_ORDERS\s*=\s*\{",              # 根目录 spec.py 的手写提问顺序字典
         r"\bCOMMANDS\s*=\s*\{",                 # clihelp.py 的手写菜单字典
         r"DATA_DIR_COMMANDS\s*=\s*frozenset\(",
         r"MULTIWFN_COMMANDS\s*=\s*frozenset\(",

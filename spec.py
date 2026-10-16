@@ -44,6 +44,18 @@
 可驱动的 workflow 名单、各自的落点（模块+函数）与提问顺序**都由命令注册表
 `core/registry.py` 派生**（见 `WORKFLOW_TARGETS` / `PROMPT_ORDERS`），
 所以"某条命令能不能被 spec 驱动"只需要在注册表那一行声明一次。
+
+为什么在仓库根目录（不在 `core/`）
+----------------------------------
+本模块做的是**编排**（读规格文件 → 解析注册表里的 workflow → 运行它），不是纯计算：
+`resolve_workflow()` 用 `importlib.import_module()` 动态加载注册表声明的 `flows.*`。
+把它留在 `core/` 会让基础设施层"静态上不 import `flows`、运行期却仍然依赖 `flows`"，
+那条通路只能靠"已知例外"注释遮住、静态守卫扫不到。放在仓库根（与 `handlers.py` /
+`wizard.py` 同级的入口层）之后，`core/` 里再没有任何 `import_module`，
+`core → flows` 的最后一条通路消失——`tests/test_layering.py` 常驻守着这两条。
+
+注册表的**声明式数据**（`SpecWorkflow` / `workflow_targets()` / `prompt_orders()`）
+仍留在 `core/registry.py`（Level 0 数据），本模块只读它。
 """
 
 import builtins
@@ -53,8 +65,8 @@ import json
 import os
 import sys
 
-from . import config
-from . import registry
+from core import config
+from core import registry
 
 TOP_LEVEL_KEYS = {"workflow", "options", "answers", "_prompt_order", "description"}
 

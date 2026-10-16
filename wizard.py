@@ -322,7 +322,7 @@ def _restart_generates_script(sub_command, target_dir):
 
 def _ask_workflow_name():
     """`spec --template` 没给 workflow 时，列出可选项并询问（回车 = cell）。"""
-    from core import spec as spec_module
+    import spec as spec_module
 
     names = sorted(spec_module.WORKFLOW_TARGETS)
     print("  可用 workflow: " + " / ".join(names))

@@ -15,7 +15,7 @@ from helpers import (RuntimeOptionIsolationMixin, captured, patched_inputs, work
 
 from flows import recovery
 from flows import scf_guard
-from core import spec as core_spec
+import spec
 from flows import aimd
 from flows import conv
 import cp2kflow
@@ -310,7 +310,7 @@ class SubmissionControlTests(RuntimeOptionIsolationMixin, unittest.TestCase):
 
     def test_spec_forwards_no_submit_into_spec_runner(self):
         seen = {}
-        with mock.patch.object(core_spec, "run_spec_file",
+        with mock.patch.object(spec, "run_spec_file",
                                lambda path, **kw: seen.update(kw, path=path)):
             cp2kflow.main(["spec", "job.json"])
             cp2kflow.main(["spec", "job.json", "--no-submit"])
@@ -320,7 +320,7 @@ class SubmissionControlTests(RuntimeOptionIsolationMixin, unittest.TestCase):
 
     def test_spec_does_not_force_dry_run_by_default(self):
         seen = {}
-        with mock.patch.object(core_spec, "run_spec_file",
+        with mock.patch.object(spec, "run_spec_file",
                                lambda path, **kw: seen.update(kw)):
             cp2kflow.main(["spec", "job.json"])
 

@@ -49,7 +49,7 @@ from helpers import (
 )
 
 import ui
-from core import spec as core_spec
+import spec
 from flows import esc
 from flows.aimd import aimd_grad, aimd_single
 from flows.common import ChargeSpinError, ask_charge_multiplicity
@@ -536,9 +536,9 @@ class ExplicitValuesTests(unittest.TestCase):
         with workdir("cm-spec-cell"):
             write_poscar("POSCAR", cell=5.0)
             with fake_cp2k_data(), fake_multiwfn(_cell_writer), captured() as buf:
-                core_spec.run_spec({"workflow": "cell",
-                                    "options": {"spin": True, "charge": 2, "mult": 6},
-                                    "answers": ["1", "", "", "", "", "", "1", "1", ""]})
+                spec.run_spec({"workflow": "cell",
+                               "options": {"spin": True, "charge": 2, "mult": 6},
+                               "answers": ["1", "", "", "", "", "", "1", "1", ""]})
             text = read("cell_opt.inp")
 
         output = buf.getvalue()

@@ -33,7 +33,7 @@ import cp2kflow
 import wizard
 from core import config
 import slurmgen
-from core import spec as core_spec
+import spec
 
 #: cell 的提问序列（spin 由 options 给出，故不含"是否自旋"那条；
 #: 第 2/3 条是净电荷 CHARGE / 自旋多重度 MULTIPLICITY，都回车 = 不点名）
@@ -439,10 +439,10 @@ class SpecRuntimeOptionChannelTests(RuntimeOptionIsolationMixin, unittest.TestCa
             seen["_runtime"] = {name: config.runtime_option(name)
                                 for name in config.RUNTIME_OPTION_NAMES}
 
-        with mock.patch.object(core_spec, "resolve_workflow",
+        with mock.patch.object(spec, "resolve_workflow",
                                lambda workflow: (recorder, {"profile"})):
             with captured():
-                core_spec.run_spec({"workflow": "x", "options": {
+                spec.run_spec({"workflow": "x", "options": {
                     "profile": "gpu",
                     "data_dir": "/tmp/dd",
                     "multiwfn": "/opt/Multiwfn",
@@ -468,11 +468,11 @@ class SpecRuntimeOptionChannelTests(RuntimeOptionIsolationMixin, unittest.TestCa
             seen["option"] = config.runtime_option("cp2k_bin")
             seen["binary"] = slurmgen.resolve_cp2k_binary(slurmgen.get_profile("cpu"))
 
-        with mock.patch.object(core_spec, "resolve_workflow",
+        with mock.patch.object(spec, "resolve_workflow",
                                lambda workflow: (recorder, set())):
             with captured():
-                core_spec.run_spec({"workflow": "x",
-                                    "options": {"cp2k_bin": "/cluster/cp2k.psmp"}})
+                spec.run_spec({"workflow": "x",
+                               "options": {"cp2k_bin": "/cluster/cp2k.psmp"}})
 
         self.assertEqual(seen["option"], "/cluster/cp2k.psmp")
         self.assertEqual(seen["binary"], "/cluster/cp2k.psmp")
@@ -482,30 +482,30 @@ class SpecRuntimeOptionChannelTests(RuntimeOptionIsolationMixin, unittest.TestCa
         def boom(**kwargs):
             raise RuntimeError("工作流炸了")
 
-        with mock.patch.object(core_spec, "resolve_workflow", lambda workflow: (boom, set())):
+        with mock.patch.object(spec, "resolve_workflow", lambda workflow: (boom, set())):
             with self.assertRaises(RuntimeError):
-                core_spec.run_spec({"workflow": "x", "options": {"data_dir": "/tmp/dd"}})
+                spec.run_spec({"workflow": "x", "options": {"data_dir": "/tmp/dd"}})
 
         self.assertIsNone(config.runtime_option("data_dir"))
 
     def test_non_string_runtime_option_is_rejected(self):
-        with mock.patch.object(core_spec, "resolve_workflow",
+        with mock.patch.object(spec, "resolve_workflow",
                                lambda workflow: (lambda **kw: None, set())):
-            with self.assertRaises(core_spec.SpecError) as ctx:
-                core_spec.run_spec({"workflow": "x", "options": {"data_dir": 123}})
+            with self.assertRaises(spec.SpecError) as ctx:
+                spec.run_spec({"workflow": "x", "options": {"data_dir": 123}})
 
         self.assertIn("必须是字符串", str(ctx.exception))
 
     def test_unknown_option_error_names_the_runtime_channel(self):
-        with self.assertRaises(core_spec.SpecError) as ctx:
-            core_spec.run_spec({"workflow": "cell", "options": {"data_dirr": "/x"}})
+        with self.assertRaises(spec.SpecError) as ctx:
+            spec.run_spec({"workflow": "cell", "options": {"data_dirr": "/x"}})
 
         message = str(ctx.exception)
         self.assertIn("不接受这些参数", message)
         self.assertIn("data_dir", message)
 
     def test_template_lists_the_runtime_options(self):
-        template = core_spec.build_template("cell")
+        template = spec.build_template("cell")
 
         for name in config.RUNTIME_OPTION_NAMES:
             self.assertIn(name, template["options"])
@@ -521,9 +521,9 @@ class SpecRuntimeOptionChannelTests(RuntimeOptionIsolationMixin, unittest.TestCa
             write_poscar("POSCAR", cell=5.0)
             with fake_multiwfn(self._writer) as calls:
                 with captured():
-                    core_spec.run_spec({"workflow": "cell",
-                                        "options": dict({"spin": True}, **options),
-                                        "answers": answers or CELL_ANSWERS})
+                    spec.run_spec({"workflow": "cell",
+                                   "options": dict({"spin": True}, **options),
+                                   "answers": answers or CELL_ANSWERS})
             text = read("cell_opt.inp") if os.path.exists("cell_opt.inp") else ""
         return text, calls
 
@@ -562,10 +562,10 @@ class SpecRuntimeOptionChannelTests(RuntimeOptionIsolationMixin, unittest.TestCa
             seen["walltime"] = config.default_walltime()
             seen["normalized"] = slurmgen.normalize_walltime("48")
 
-        with mock.patch.object(core_spec, "resolve_workflow",
+        with mock.patch.object(spec, "resolve_workflow",
                                lambda workflow: (recorder, set())):
             with captured():
-                core_spec.run_spec({"workflow": "x", "options": {
+                spec.run_spec({"workflow": "x", "options": {
                     "slurm_profiles": profiles_path,
                     "walltime": "48:00:00",
                 }})
@@ -582,10 +582,10 @@ class SpecRuntimeOptionChannelTests(RuntimeOptionIsolationMixin, unittest.TestCa
         def recorder(legacy_poscar=False):
             seen["legacy_poscar"] = legacy_poscar
 
-        with mock.patch.object(core_spec, "resolve_workflow",
+        with mock.patch.object(spec, "resolve_workflow",
                                lambda workflow: (recorder, {"legacy_poscar"})):
             with captured():
-                core_spec.run_spec({"workflow": "geo", "options": {"legacy_poscar": True}})
+                spec.run_spec({"workflow": "geo", "options": {"legacy_poscar": True}})
 
         self.assertIs(seen["legacy_poscar"], True)
 

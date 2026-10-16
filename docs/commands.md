@@ -94,7 +94,7 @@
 
 **加一条命令 = 注册表加一行 + 新写一个工作流模块**（模块对外暴露
 `run_<name>_workflow(...)`，与既有工作流同款约定），`cp2kflow.py` / `clihelp.py` /
-`core/spec.py` 一行都不用改。本手册要补一节——防漂移测试
+根目录 `spec.py` 一行都不用改。本手册要补一节——防漂移测试
 `tests/test_command_registry.py` 会逐条检查"路由 / 菜单 / spec / 本文件 / 向导"五边一致。
 
 字段速览（每个字段的完整含义见 `core/registry.py` 的模块 docstring）：

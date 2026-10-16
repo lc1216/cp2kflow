@@ -8,6 +8,7 @@ cp2kflow-ui/
 ├── cli_args.py          # 入口层支撑：命令行开关表面 + 已取消开关报错 + 已取消环境变量点名
 ├── wizard.py            # 入口层支撑：命令开始前的配置向导 + 执行过程中的编排提问
 ├── handlers.py          # 入口层支撑：需要专门编排的具名处理器（slurm/scf/recover/spec/restart/…）
+├── spec.py              # 入口层支撑：非交互任务规格（读规格 → 解析注册表 workflow → 运行它）
 ├── ui.py                # 交互层 + **调度层**：提问 / 面板 / 任务提交的单一出口 / 作业层原语
 │                        #   （submit / submit_many / job_state / query_job_state / job_check /
 │                        #    wait_for / JobVerdict / WaitResult / 可注入的队列命令）
@@ -17,8 +18,7 @@ cp2kflow-ui/
 │   ├── registry.py      #   命令注册表：名字/别名/菜单行/落点/提问/开关的**唯一真相源**
 │   ├── config.py        #   CP2K data 目录探测、基组/势解析、TM 的 MAG/U 表、默认墙钟、运行时选项
 │   ├── cp2kinp.py       #   CP2K 输入的结构化编辑（往返无损的段/关键字树）
-│   ├── fsutil.py        #   安全归档、文件选择、结构兜底优先级、参数落盘
-│   └── spec.py          #   非交互任务规格（workflow + options + answers）
+│   └── fsutil.py        #   安全归档、文件选择、结构兜底优先级、参数落盘
 ├── flows/               # 工作流（需要 ASE/numpy/scipy）
 │   ├── common.py        #   ASE 依赖 + 电荷/自旋裁决 + CP2K 输入解析
 │   ├── scf_guard.py     #   CP2K 的 SCF 失败诊断 → &SCF 升级阶梯（领域知识，故在领域层）
@@ -38,6 +38,9 @@ cp2kflow-ui/
 
 1. **`core/` 不许 import `flows/`、`ase`、`ui`、`slurmgen`**——这样 `help` / `slurm` /
    `restart` / `scf` / `spec` 在没装 ASE 的机器上照样能跑（有测试钉住）。
+   `core/` 里也**一个 `import_module` 都不许有**：动态加载 `flows.*` 的非交互编排
+   （`spec.py`）属于入口层的编排，不属于基础设施层——它要是留在 `core/`，静态上
+   干净的 `core/` 会在运行期照样依赖 `flows`，那条通路是静态守卫扫不到的。
    `core` 也不知道 Slurm 存在：队列命令（sbatch/squeue/sacct）一个字都不许出现，
    作业层原语只在 `ui.py` 里定义——两条红线由 `tests/test_layering.py` 常驻守着。
 2. **`flows/` 之间不互相 import**：需要共用的逻辑下沉到 `flows/common.py`
@@ -62,7 +65,7 @@ cp2kflow-ui/
 2. 交互提问走 `ui.ask*()`，提交走 `ui.submit_task()`；
 3. 在 `core/registry.py` 的 `COMMANDS` 表里加**一行** `Command(...)`：名字/别名、菜单那一行、
    落点 `(模块, 函数)`、会问哪些问题、能不能提交。路由 / 菜单 / spec / 执行向导四边全部
-   从这一行派生，`cp2kflow.py` / `clihelp.py` / `core/spec.py` **一行都不用改**；
+   从这一行派生，`cp2kflow.py` / `clihelp.py` / 根目录 `spec.py` **一行都不用改**；
 4. 只有"位置参数规则 / 子命令 / 就地诊断升级 / 生成脚本 / 打印菜单"这类命令才需要在
    `handlers.py` 里加一个具名处理器，并在那一行的 `handler=` 里点名它；
 5. 在 `docs/commands.md` 里补一节（防漂移测试会检查"路由 / 菜单 / spec / 文档 / 向导"五边一致）；
@@ -90,7 +93,7 @@ cp2kflow-ui/
 API：`set_runtime_option(name, value)`（返回原值）/ `runtime_option(name)` /
 `clear_runtime_options()` / `runtime_options_snapshot()` / `restore_runtime_options(...)`。
 交互提问在 `wizard._prepare_command()`（按需才问，回车 = 现状）；
-非交互通道是 `spec` 的 `options`（同名键，`core.spec` 负责写入与跑完恢复）与直接调用上面的 API。
+非交互通道是 `spec` 的 `options`（同名键，根目录 `spec.py` 负责写入与跑完恢复）与直接调用上面的 API。
 `CP2KFLOW_DEBUG` 没有替代选项：未处理异常**总是**打印完整堆栈。
 
 仍然生效的环境变量：`CP2KFLOW_KEEP_TMP`（测试跑完保留 `tests/_tmp` 现场）。

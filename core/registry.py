@@ -6,7 +6,7 @@
 
 1. `cp2kflow._dispatch` 里 `cmd_arg == 'xxx'` 的 `elif` 分支链（路由）；
 2. `clihelp.COMMANDS`（菜单里那一行：在哪个目录执行 + 一行作用）；
-3. `core/spec.py` 的 `WORKFLOW_TARGETS` 与 `PROMPT_ORDERS`（非交互通道 + 提问顺序）；
+3. 根目录 `spec.py` 的 `WORKFLOW_TARGETS` 与 `PROMPT_ORDERS`（非交互通道 + 提问顺序）；
 4. `docs/commands.md`（人看的完整手册）。
 
 四份平行清单必然漂移：改了三处忘一处，用户就会遇到"菜单里有、路由报错"或者
@@ -18,11 +18,12 @@
 放在 `core/` 的最底层：本模块**只依赖标准库**，不 import 任何工程内模块，
 因此谁都可以安全 import 它而没有循环：
 
-* 入口层 `cp2kflow.py` / `clihelp.py` → `core.registry`（向下依赖，方向正确）；
-* 同为基础设施层的 `core/spec.py` → `from . import registry`（同包内，无环）。
+* 入口层 `cp2kflow.py` / `clihelp.py` / `handlers.py` / `wizard.py` / `spec.py`
+  → `core.registry`（向下依赖，方向正确）。
 
-反过来把表放进 `clihelp`（帮助层，Level 2）会让 `core/spec.py`（Level 0/1）
-反向 import 入口层，依赖方向就反了——这正是它没有留在 `clihelp.COMMANDS` 的原因。
+反过来把表放进 `clihelp`（帮助层）会让同样是入口层的 `spec.py`（非交互编排）与
+`wizard.py` 反向 import 帮助层，依赖方向就反了——这正是它没有留在
+`clihelp.COMMANDS` 的原因。
 
 怎么用（加一条命令）
 --------------------
@@ -479,13 +480,13 @@ def workflow_names():
 
 
 def workflow_targets():
-    """`{workflow 名: (模块, 函数)}`——`core.spec.WORKFLOW_TARGETS` 的来源。"""
+    """`{workflow 名: (模块, 函数)}`——`spec.WORKFLOW_TARGETS` 的来源。"""
     return {w.name: w.resolve_target(e)
             for e in COMMANDS for w in e.spec_workflows}
 
 
 def prompt_orders():
-    """`{workflow 名: [提问顺序说明]}`——`core.spec.PROMPT_ORDERS` 的来源。"""
+    """`{workflow 名: [提问顺序说明]}`——`spec.PROMPT_ORDERS` 的来源。"""
     return {w.name: list(w.prompt_order)
             for e in COMMANDS for w in e.spec_workflows}
 

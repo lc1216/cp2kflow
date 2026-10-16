@@ -23,7 +23,7 @@ cp2kflow = "cp2kflow:main"
 
 [tool.setuptools]
 # 根目录只留**入口层**文件（入口 + 它的支撑模块）与脚本层：实现全部收在 core/ 与 flows/ 两个包里
-py-modules = ["cli_args", "clihelp", "cp2kflow", "handlers", "slurmgen", "ui", "wizard"]
+py-modules = ["cli_args", "clihelp", "cp2kflow", "handlers", "spec", "slurmgen", "ui", "wizard"]
 packages = ["core", "flows", "flows.opt", "flows.aimd", "flows.neb"]
 
 [tool.pytest.ini_options]
