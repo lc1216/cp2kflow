@@ -18,7 +18,6 @@ import numpy as np
 from ase import Atoms
 from ase.io import write as ase_write
 
-from core import slurm
 from flows.aimd import aimd_grad, aimd_single
 from flows.neb import neb
 import ui
@@ -95,8 +94,8 @@ class DaemonWiringTests(unittest.TestCase):
             _prepare_neb()
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
-                 mock.patch.object(slurm, "submit", side_effect=lambda d, **kw: "12345"), \
-                 mock.patch.object(slurm, "job_state", return_value="COMPLETED"), \
+                 mock.patch.object(ui, "submit", side_effect=lambda d, **kw: "12345"), \
+                 mock.patch.object(ui, "job_state", return_value="COMPLETED"), \
                  mock.patch.object(neb, "check_opt_convergence", return_value=True), \
                  mock.patch.object(ui, "daemonize", side_effect=self._spy_daemonize(seen)):
                 run_silently(neb.run_neb_workflow, "neb")
@@ -141,7 +140,7 @@ class DaemonWiringTests(unittest.TestCase):
             _prepare_neb()
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
-                 mock.patch.object(slurm, "job_state", return_value="COMPLETED"), \
+                 mock.patch.object(ui, "job_state", return_value="COMPLETED"), \
                  mock.patch.object(neb, "check_opt_convergence", return_value=True), \
                  mock.patch.object(ui, "_fork", mock.Mock()) as fork:
                 run_silently(neb.run_neb_workflow, "neb", dry_run=True)
@@ -162,8 +161,8 @@ class SharedImplementationTests(unittest.TestCase):
             _prepare_neb()
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
-                 mock.patch.object(slurm, "submit", side_effect=lambda d, **kw: "12345"), \
-                 mock.patch.object(slurm, "job_state", return_value="COMPLETED"), \
+                 mock.patch.object(ui, "submit", side_effect=lambda d, **kw: "12345"), \
+                 mock.patch.object(ui, "job_state", return_value="COMPLETED"), \
                  mock.patch.object(neb, "check_opt_convergence", return_value=True):
                 _, workflow_out = run_silently(neb.run_neb_workflow, "neb")
             workflow_files = snapshots("neb")
@@ -181,8 +180,8 @@ class SharedImplementationTests(unittest.TestCase):
                     write(os.path.join("neb", role, "geo_opt.inp"), GEO_OPT_TEMPLATE)
                 with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                      patched_inputs(NEB_ANSWERS), \
-                     mock.patch.object(slurm, "submit", side_effect=lambda d, **kw: "12345"), \
-                     mock.patch.object(slurm, "job_state", return_value="COMPLETED"), \
+                     mock.patch.object(ui, "submit", side_effect=lambda d, **kw: "12345"), \
+                     mock.patch.object(ui, "job_state", return_value="COMPLETED"), \
                      mock.patch.object(neb, "check_opt_convergence", return_value=True):
                     neb._wait_endpoints_then_build_and_submit_path(
                         "neb", is_dir=os.path.join("neb", "IS"),

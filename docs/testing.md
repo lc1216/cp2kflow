@@ -57,7 +57,13 @@ python tests/_demo_fix_evidence.py
   `spec` 的 `options` 驱动全部运行时选项且跑完（含异常）恢复原值
 - `test_cli_entrypoint.py`：真实 `python cp2kflow.py <cmd>` 子进程——退出码、任意工作目录下可用、缺 POSCAR 时的干净失败
 - `test_dependencies.py`：屏蔽 ASE 后的依赖边界——`help`/`restart`/`convert` 仍可用，`cell` 报错干净（不吐堆栈）
-- `test_slurm.py`：提交脚本改写（有/无引号、长选项 `--time=`/`--job-name=`、缺行补插、缩进保留、无关行不动、墙钟规范化）
+- `test_slurm.py`：提交脚本**改写层**（现居 `slurmgen.py`）：有/无引号、长选项
+  `--time=`/`--job-name=`、缺行补插、缩进保留、无关行不动、墙钟规范化
+- `test_layering.py`：**两条分层红线**的常驻守卫（扫源码，不依赖运行时状态）——
+  `core/` 里不出现 sbatch/squeue/sacct、作业层函数只在 `ui.py` 里定义且各仅一处、
+  `core/` 不 import `flows`/`ase`/`ui`/`slurmgen`（也不把移出去的模块 import 回来）、
+  `ui.py` 里不出现 CP2K/VASP 领域词、除 `ui.py` 外没有模块持有队列命令字符串、
+  脚本层不提交作业
 - `test_cp2kinp.py`：往返无损（含 CRLF/无末尾换行）、路径查找、关键字改/删、段改名、
   缺段自动创建、段体替换、结构异常报错
 - `test_phase6_features.py`：NEB 能量监控（按 STEP 号对齐、平滑拟合势垒/TS、JSON 导出、
@@ -65,8 +71,8 @@ python tests/_demo_fix_evidence.py
   restart 备份轮转
 - `test_slurmgen.py`：CPU/GPU profile 渲染与字段、路径推导、binary/env 覆盖、
   profile JSON 覆盖、就地生成 vs 改写、只生成不提交（内部 `dry_run`）、脚本结构自检（Linux 上另有 `bash -n`）
-- `test_slurm_jobs.py`：作业层——提交解析 Job ID、`squeue`→`sacct` 状态回退、连续 UNKNOWN 的宽限、
-  超时、失败作业清单、`max_parallel` 分波、只生成不提交（内部 `dry_run`）
+- `test_slurm_jobs.py`：作业层（现居 `ui.py`）——提交解析 Job ID、`squeue`→`sacct` 状态回退、
+  连续 UNKNOWN 的宽限、超时、失败作业清单、`max_parallel` 分波、只生成不提交（内部 `dry_run`）
 - `test_config.py`：CP2K data 目录探测优先级、UZH/GTH 基组解析、TM 表 JSON 覆盖、POTENTIAL 价电子补全
 - `test_restart.py`：`cp2k_restart.sh` 的 INPUT_FILE / OUTPUT_FILE 改写、最新断点选择、Slurm 日志不被误当主日志
 - `test_cell_opt.py`：`POTENTIAL`/`BASIS_SET` 后缀不被重复追加、`RUN_TYPE` 强制、磁性/Hubbard 注入、陈旧产物的备份与失败退出、电荷/自旋裁决与开关
@@ -90,9 +96,11 @@ python tests/_demo_fix_evidence.py
 | 模块 | 职责 | 依赖 |
 |---|---|---|
 | `cp2kinp.py` | CP2K 输入的结构化编辑（往返无损的段/关键字树），Phase 5 起取代逐行状态机 | 标准库 |
-| `slurmgen.py` | 内置提交脚本生成器（CPU/GPU profile），不再依赖外源 .sh 母版 | 标准库 |
+| `slurmgen.py`（**根目录**，脚本层） | 唯一写作业脚本的地方：母版改写 + 内置 CPU/GPU profile 渲染；不提交作业 | 标准库 |
 | `config.py` | CP2K data 目录探测、基组/势解析、TM 的 MAG/U 表、Multiwfn 命令、默认墙钟、**运行时选项 API**（取代已取消的环境变量） | 标准库 |
-| `slurm.py` | 提交脚本改写的**唯一**实现 + 作业层（`submit` / `job_state` / `wait_for` / `submit_many`） | 标准库 |
+| `ui.py`（**根目录**，调度层） | 提问助手 + **唯一的提交出口** `submit_task()` + 作业层原语（`submit` / `submit_many` / `job_state` / `query_job_state` / `job_check` / `wait_for` / `JobVerdict` / `WaitResult` / 可注入的队列命令）；`core/` 里不许出现这些 | 标准库 |
+| `flows/scf_guard.py` | CP2K 的 SCF 失败诊断 → `&SCF` 升级阶梯（领域知识，故在领域层） | 标准库（`core.cp2kinp` / `core.fsutil`） |
+| `flows/recovery.py` | 失败分类与自动恢复：只有 SCF 改输入、瞬时故障原样重投、其余只给建议 | 标准库（`flows.scf_guard` / `ui`） |
 | `fsutil.py` | 安全归档、文件选择、结构兜底优先级、job 参数落盘 | 标准库 |
 | `common.py` | ASE 依赖 + 电荷/自旋裁决 + CP2K 输入解析 | numpy/scipy/ase |
 | `cp2kflow.py` | **只管入口 + 路由查表**（`main()` → `_dispatch` → 具名处理器 / 通用分派），**惰性导入**各工作流（`help`/`restart`/`convert` 不需要 ASE） | 标准库 |
@@ -119,7 +127,7 @@ python tests/_demo_fix_evidence.py
 | `conv.py:run_neb_energy_workflow` | 报告与推荐逻辑统一用平滑拟合势垒；额外导出 `neb_energy.json`（每步势垒/ΔE/TS/拓扑 + 推荐帧） |
 | `conv.py:run_convergence_workflow` | CELL_OPT 增补 `Internal pressure [bar] [conv]` 列（GEO_OPT 显示 N/A） |
 | `aimd/utils.py` | `&MOTION/&CONSTRAINT`（冻结原子）不再被静默丢弃，改为保留并提示 |
-| `slurm.read_task_count` | `NPROC_REP` 按脚本真实核数推断：优先 `--ntasks`/`-n`，其次 `--nodes × --ntasks-per-node` |
+| `slurmgen.read_task_count` | `NPROC_REP` 按脚本真实核数推断：优先 `--ntasks`/`-n`，其次 `--nodes × --ntasks-per-node` |
 | `restart.py` | 固定名 `.bak` 仍是缝合锚点，但上一份备份轮转为时间戳文件而不是被删掉 |
 | `restart.py` | 按 PROJECT 前缀分组断点文件：多项目时让用户选（避免误接力别人的计算）；同项目内优先 `-1.restart`（CP2K 语义上恒为最新）；并提示 `*RESTART.wfn` 与已含 `&EXT_RESTART` 的输入 |
 | `neb/neb.py` | 爬坡像 CI-NEB：`&CI_NEB` 段（存在即启用）+ `NSTEPS_IT`；交互提问（`spec` 用 `options.ci_neb` / `options.ci_steps` 跳过） |
@@ -136,7 +144,7 @@ python tests/_demo_fix_evidence.py
 尚未做的 Phase 6 候选：无（Phase 6 已收口）。下一步可考虑 Phase 7（打包/控制台入口、
 帮助菜单注册表化、删除 `aimd/aimd2.py` 死代码、README 拆分、CI）。
 
-## SCF 失败自动降级（`scf_guard.py` + `scf` 命令）
+## SCF 失败自动降级（`flows/scf_guard.py` + `scf` 命令）
 
 SCF 是否收敛取决于集群上真实跑出的结果，生成器无法预判，因此做成**事后闭环**：
 
@@ -204,7 +212,7 @@ doc.find("FORCE_EVAL/SUBSYS/COORD").replace_body([...])  # 替换段体
 | 提问：跳过端点建档/提交/等待 | `neb` 直接用既有 IS/FS 收敛轨迹插值 |
 | 提问：每波并行上限 | `aimd_grad` 批量提交时每波并行上限；N>0 时分波提交（队列友好） |
 
-等待语义（`slurm.wait_for`，替换了原先 neb 的守护循环）：
+等待语义（`ui.wait_for`，替换了原先 neb 的守护循环）：
 
 1. 状态取自 `squeue -h -j ID -o %T`，不在队列时用 `sacct` 复核；
 2. **连续 `grace_cycles` 次既不在队列也无 sacct 记录**才判定结束——避免"刚提交、Slurm 尚未登记"被误判为已完成；

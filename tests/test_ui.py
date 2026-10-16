@@ -6,7 +6,6 @@ import sys
 import unittest
 from unittest import mock
 
-from core import slurm
 from helpers import captured, patched_inputs, read, run_silently, workdir, write
 
 import ui
@@ -77,7 +76,7 @@ class SubmissionTests(unittest.TestCase):
         """submit=None（默认）就是提交：不再有交互确认，也不再问 tty。"""
         with workdir("ui-default"):
             self._fixture()
-            with mock.patch.object(slurm, "submit", autospec=True, return_value="4321") as submit:
+            with mock.patch.object(ui, "submit", autospec=True, return_value="4321") as submit:
                 job_id, output = run_silently(ui.submit_task, ".")
 
             self.assertEqual(job_id, "4321")
@@ -92,7 +91,7 @@ class SubmissionTests(unittest.TestCase):
         """CI/管道里不再特判：默认照样提交（旧行为是"非交互一律不提交"）。"""
         with workdir("ui-nontty"):
             self._fixture()
-            with mock.patch.object(slurm, "submit", autospec=True, return_value="7") as submit:
+            with mock.patch.object(ui, "submit", autospec=True, return_value="7") as submit:
                 _, output = run_silently(ui.submit_task, ".")
 
             submit.assert_called_once()
@@ -101,7 +100,7 @@ class SubmissionTests(unittest.TestCase):
     def test_dry_run_alias_never_submits_and_prints_manual_command(self):
         with workdir("ui-dry"):
             self._fixture()
-            with mock.patch.object(slurm, "submit", autospec=True) as submit:
+            with mock.patch.object(ui, "submit", autospec=True) as submit:
                 job_id, output = run_silently(ui.submit_task, ".", dry_run=True)
 
             self.assertIsNone(job_id)
@@ -113,7 +112,7 @@ class SubmissionTests(unittest.TestCase):
     def test_explicit_submit_false_never_submits(self):
         with workdir("ui-nosubmit"):
             self._fixture()
-            with mock.patch.object(slurm, "submit", autospec=True) as submit:
+            with mock.patch.object(ui, "submit", autospec=True) as submit:
                 job_id, output = run_silently(ui.submit_task, ".", submit=False)
 
             self.assertIsNone(job_id)
@@ -124,7 +123,7 @@ class SubmissionTests(unittest.TestCase):
     def test_missing_job_id_is_reported(self):
         with workdir("ui-nojobid"):
             self._fixture()
-            with mock.patch.object(slurm, "submit", autospec=True, return_value=None):
+            with mock.patch.object(ui, "submit", autospec=True, return_value=None):
                 job_id, output = run_silently(ui.submit_task, ".")
 
             self.assertIsNone(job_id)
@@ -133,7 +132,7 @@ class SubmissionTests(unittest.TestCase):
 
     def test_missing_script_is_reported_before_submitting(self):
         with workdir("ui-noscript"):
-            with mock.patch.object(slurm, "submit", autospec=True) as submit:
+            with mock.patch.object(ui, "submit", autospec=True) as submit:
                 _, output = run_silently(ui.submit_task, ".")
 
             submit.assert_not_called()

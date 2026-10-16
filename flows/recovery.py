@@ -1,7 +1,15 @@
 """🧯 作业失败分类与自动恢复。
 
+为什么在 `flows/` 而不是 `core/`
+--------------------------------
+本模块依赖 `scf_guard`（CP2K 的 `&SCF` 升级阶梯），而那份阶梯是**领域知识**，
+已经按分层规则搬到 `flows/scf_guard.py`；`core/` 不许 import `flows/`，
+所以"依赖阶梯"的这份失败处置也跟着下沉到领域层（另一条路是依赖注入，
+但这里的建议文本本身就是 CP2K/队列口味的，留在 `core/` 只会让"core 不知道
+任何计算类型"这条红线变成一句空话）。公开函数名一个都没改。
+
 为什么先分类再动手
-------------------
+-----------------
 "作业失败了"有很多种，**只有一种该改输入**：
 
 | 类别 | 典型证据 | 正确的处置 |
@@ -21,7 +29,9 @@
 import os
 from dataclasses import asdict, dataclass
 
-from . import scf_guard, slurm
+import ui
+
+from flows import scf_guard
 
 #: Slurm 作业状态 → 失败类别（状态是权威证据，优先于日志）
 STATE_CATEGORIES = {
@@ -168,6 +178,6 @@ def recover_directory(directory=".", state=None, attempts_left=0, submit=False,
         result["message"] = f"不自动重投（{failure.category}）：{failure.advice}"
 
     if submit and result["action"] in ("escalate_resubmit", "resubmit_same"):
-        result["job_id"] = slurm.submit(directory)
+        result["job_id"] = ui.submit(directory)
         result["message"] += f"；已重投 → Job ID {result['job_id']}"
     return result

@@ -2,8 +2,8 @@
 
 与 `test_slurm_jobs.py` 的分工（后者一个字符都不改）：
 
-- `test_slurm_jobs.py`：替换 `slurm._run` / `slurm.submit`，覆盖编排、分波、状态分支；
-- 本文件：**既不替换 `_run`、也不 mock `slurm.submit`**，只把队列命令指向真正的 stub 进程，
+- `test_slurm_jobs.py`：替换 `ui._run` / `ui.submit`，覆盖编排、分波、状态分支；
+- 本文件：**既不替换 `_run`、也不 mock `ui.submit`**，只把队列命令指向真正的 stub 进程，
   于是 `cwd=work_dir`、Job ID 解析、退出码处理、状态查询全部跑在真实代码 + 真实子进程上。
 
 stub 机制（Windows 本机与 Linux CI 通用；两种都覆盖，互为补充）：
@@ -21,7 +21,6 @@ import sys
 import unittest
 from unittest import mock
 
-from core import slurm
 import ui
 
 from helpers import captured, read, workdir, write
@@ -69,80 +68,80 @@ class CommandAccessorTests(unittest.TestCase):
     ENV_VARS = ("FLOW_SBATCH_CMD", "FLOW_SQUEUE_CMD", "FLOW_SACCT_CMD")
 
     def test_env_var_names_are_the_documented_ones(self):
-        self.assertEqual(slurm.ENV_SBATCH_CMD, "FLOW_SBATCH_CMD")
-        self.assertEqual(slurm.ENV_SQUEUE_CMD, "FLOW_SQUEUE_CMD")
-        self.assertEqual(slurm.ENV_SACCT_CMD, "FLOW_SACCT_CMD")
+        self.assertEqual(ui.ENV_SBATCH_CMD, "FLOW_SBATCH_CMD")
+        self.assertEqual(ui.ENV_SQUEUE_CMD, "FLOW_SQUEUE_CMD")
+        self.assertEqual(ui.ENV_SACCT_CMD, "FLOW_SACCT_CMD")
 
     def test_defaults_are_todays_binaries(self):
         with mock.patch.dict(os.environ, {}, clear=False):
             for name in self.ENV_VARS:
                 os.environ.pop(name, None)
 
-            self.assertEqual(slurm.sbatch_command(), "sbatch")
-            self.assertEqual(slurm.squeue_command(), "squeue")
-            self.assertEqual(slurm.sacct_command(), "sacct")
+            self.assertEqual(ui.sbatch_command(), "sbatch")
+            self.assertEqual(ui.squeue_command(), "squeue")
+            self.assertEqual(ui.sacct_command(), "sacct")
             # 默认路径下 argv 与改动前完全一致
-            self.assertEqual(slurm.build_submit_args("cp2k_slurm.sh"), ["sbatch", "cp2k_slurm.sh"])
+            self.assertEqual(ui.build_submit_args("cp2k_slurm.sh"), ["sbatch", "cp2k_slurm.sh"])
 
     def test_env_var_is_read_at_call_time(self):
         with mock.patch.dict(os.environ, {"FLOW_SBATCH_CMD": "/opt/stub/sbatch",
                                           "FLOW_SQUEUE_CMD": "/opt/stub/squeue",
                                           "FLOW_SACCT_CMD": "/opt/stub/sacct"}):
-            self.assertEqual(slurm.sbatch_command(), "/opt/stub/sbatch")
-            self.assertEqual(slurm.squeue_command(), "/opt/stub/squeue")
-            self.assertEqual(slurm.sacct_command(), "/opt/stub/sacct")
+            self.assertEqual(ui.sbatch_command(), "/opt/stub/sbatch")
+            self.assertEqual(ui.squeue_command(), "/opt/stub/squeue")
+            self.assertEqual(ui.sacct_command(), "/opt/stub/sacct")
 
             # 设置后再读一次仍然生效（= 调用时读，不是 import 时读死）
             os.environ["FLOW_SBATCH_CMD"] = "/opt/stub/sbatch-v2"
-            self.assertEqual(slurm.sbatch_command(), "/opt/stub/sbatch-v2")
-            self.assertEqual(slurm.build_submit_args("cp2k_slurm.sh"),
+            self.assertEqual(ui.sbatch_command(), "/opt/stub/sbatch-v2")
+            self.assertEqual(ui.build_submit_args("cp2k_slurm.sh"),
                              ["/opt/stub/sbatch-v2", "cp2k_slurm.sh"])
 
     def test_empty_value_falls_back_to_the_default(self):
         with mock.patch.dict(os.environ, {"FLOW_SBATCH_CMD": "", "FLOW_SQUEUE_CMD": "",
                                           "FLOW_SACCT_CMD": ""}):
-            self.assertEqual(slurm.sbatch_command(), "sbatch")
-            self.assertEqual(slurm.squeue_command(), "squeue")
-            self.assertEqual(slurm.sacct_command(), "sacct")
+            self.assertEqual(ui.sbatch_command(), "sbatch")
+            self.assertEqual(ui.squeue_command(), "squeue")
+            self.assertEqual(ui.sacct_command(), "sacct")
 
     def test_monkeypatching_the_accessor_is_enough(self):
-        with mock.patch.object(slurm, "sbatch_command", lambda: "my-sbatch"):
-            self.assertEqual(slurm.build_submit_args("cp2k_slurm.sh"), ["my-sbatch", "cp2k_slurm.sh"])
+        with mock.patch.object(ui, "sbatch_command", lambda: "my-sbatch"):
+            self.assertEqual(ui.build_submit_args("cp2k_slurm.sh"), ["my-sbatch", "cp2k_slurm.sh"])
 
     def test_available_follows_the_injected_command(self):
         with mock.patch.dict(os.environ, {"FLOW_SBATCH_CMD": sys.executable}):
-            self.assertTrue(slurm.available(), "注入了真实可执行文件就该判定为可用")
+            self.assertTrue(ui.available(), "注入了真实可执行文件就该判定为可用")
         with mock.patch.dict(os.environ, {"FLOW_SBATCH_CMD": "no-such-queue-binary-xyz"}):
-            self.assertFalse(slurm.available())
+            self.assertFalse(ui.available())
 
     def test_split_command_keeps_the_interpreter_path_intact(self):
         """默认分支（本机按平台选择）必须原样保住可执行文件路径。"""
         command = _py_command("print('x')")
 
-        self.assertEqual(slurm._split_command(command), [sys.executable, "-c", "print('x')"])
+        self.assertEqual(ui._split_command(command), [sys.executable, "-c", "print('x')"])
 
     def test_split_command_posix_branch_is_what_linux_ci_runs(self):
         """Linux CI 上 `os.name != 'nt'`，走的就是这条 POSIX 分支。"""
-        self.assertEqual(slurm._split_command('"/opt/py 3/bin/python3" -c "print(1)"', posix=True),
+        self.assertEqual(ui._split_command('"/opt/py 3/bin/python3" -c "print(1)"', posix=True),
                          ["/opt/py 3/bin/python3", "-c", "print(1)"])
-        self.assertEqual(slurm._split_command("sbatch", posix=True), ["sbatch"])
+        self.assertEqual(ui._split_command("sbatch", posix=True), ["sbatch"])
 
     def test_split_command_windows_branch_does_not_eat_backslashes(self):
         """Windows 上 POSIX 语义会把 `D:\\path` 的反斜杠当转义吃掉，故用剥引号分支。"""
-        self.assertEqual(slurm._split_command('"D:\\anaconda\\envs\\ml\\python.exe" -c "print(1)"',
+        self.assertEqual(ui._split_command('"D:\\anaconda\\envs\\ml\\python.exe" -c "print(1)"',
                                               posix=False),
                          ["D:\\anaconda\\envs\\ml\\python.exe", "-c", "print(1)"])
 
 
 class RealSubmitPathTests(unittest.TestCase):
-    """真实提交路径：真子进程、真 cwd、真退出码（不 mock slurm.submit / slurm._run）。"""
+    """真实提交路径：真子进程、真 cwd、真退出码（不 mock ui.submit / ui._run）。"""
 
     def test_parses_job_id_and_runs_in_the_work_dir(self):
         with workdir("inject-submit") as path:
             write("stub_sbatch.py", STUB_SBATCH)
             with mock.patch.dict(os.environ, {"FLOW_SBATCH_CMD": sys.executable}):
                 with captured() as buf:
-                    job_id = slurm.submit(".", script_name="stub_sbatch.py")
+                    job_id = ui.submit(".", script_name="stub_sbatch.py")
 
                 self.assertEqual(job_id, "4242")
                 self.assertIn("Job ID: 4242", buf.getvalue())
@@ -160,7 +159,7 @@ class RealSubmitPathTests(unittest.TestCase):
             write("cp2k_slurm.sh", "#!/bin/bash\n")
             with mock.patch.dict(os.environ, {"FLOW_SBATCH_CMD": _py_command(code)}):
                 with captured() as buf:
-                    job_id = slurm.submit(".")
+                    job_id = ui.submit(".")
 
                 self.assertEqual(job_id, "4242")
                 self.assertIn("Job ID: 4242", buf.getvalue())
@@ -172,7 +171,7 @@ class RealSubmitPathTests(unittest.TestCase):
             write("stub_sbatch.py", STUB_SBATCH_FAILS)
             with mock.patch.dict(os.environ, {"FLOW_SBATCH_CMD": sys.executable}):
                 with captured() as buf:
-                    job_id = slurm.submit(".", script_name="stub_sbatch.py")
+                    job_id = ui.submit(".", script_name="stub_sbatch.py")
 
                 self.assertIsNone(job_id)
                 self.assertTrue(os.path.exists(MARKER), "stub 应该真的跑过")
@@ -184,7 +183,7 @@ class RealSubmitPathTests(unittest.TestCase):
             write("stub_sbatch.py", STUB_SBATCH_NO_JOB_ID)
             with mock.patch.dict(os.environ, {"FLOW_SBATCH_CMD": sys.executable}):
                 with captured() as buf:
-                    job_id = slurm.submit(".", script_name="stub_sbatch.py")
+                    job_id = ui.submit(".", script_name="stub_sbatch.py")
 
                 self.assertIsNone(job_id)
                 self.assertTrue(os.path.exists(MARKER))
@@ -196,7 +195,7 @@ class RealSubmitPathTests(unittest.TestCase):
             write("cp2k_slurm.sh", "#!/bin/bash\n")
             with mock.patch.dict(os.environ, {"FLOW_SBATCH_CMD": "no-such-queue-binary-xyz"}):
                 with captured() as buf:
-                    job_id = slurm.submit(".")
+                    job_id = ui.submit(".")
 
             self.assertIsNone(job_id)
             self.assertIn("无法执行 no-such-queue-binary-xyz", buf.getvalue())
@@ -211,7 +210,7 @@ class SubmitSwitchTests(unittest.TestCase):
             write("stub_sbatch.py", STUB_SBATCH)
             with mock.patch.dict(os.environ, {"FLOW_SBATCH_CMD": sys.executable}):
                 with captured() as buf:
-                    job_id = slurm.submit(".", script_name="stub_sbatch.py", dry_run=True)
+                    job_id = ui.submit(".", script_name="stub_sbatch.py", dry_run=True)
 
                 self.assertIsNone(job_id)
                 self.assertFalse(os.path.exists(MARKER), "dry_run 不该调用 sbatch")
@@ -225,7 +224,7 @@ class SubmitSwitchTests(unittest.TestCase):
             dirs = [os.path.join(path, "a"), os.path.join(path, "b")]
             with mock.patch.dict(os.environ, {"FLOW_SBATCH_CMD": sys.executable}):
                 with captured() as buf:
-                    result = slurm.submit_many(dirs, script_name="stub_sbatch.py", dry_run=True)
+                    result = ui.submit_many(dirs, script_name="stub_sbatch.py", dry_run=True)
 
                 self.assertEqual(result, {d: None for d in dirs})
                 self.assertFalse(os.path.exists(os.path.join(dirs[0], MARKER)))
@@ -261,7 +260,7 @@ class SubmitSwitchTests(unittest.TestCase):
 class InjectedJobStateTests(unittest.TestCase):
     """`FLOW_SQUEUE_CMD` / `FLOW_SACCT_CMD` 注入下的队列存活判定（三态逐条证明）。
 
-    语义变更（本次）：仓库新增 `slurm.job_check()` + `ui.job_is_running()`，
+    语义变更（本次）：仓库新增 `ui.job_check()` + `ui.job_is_running()`，
     把"查询成功但查不到"（→ 不在跑）与"查询本身失败"（→ **保守当作还在跑**）分开。
     下面第 3 组用例的旧断言（`UNKNOWN` 一律判成"已结束"）已按新契约改写，
     每处都标了 `[语义变更]`。
@@ -271,21 +270,21 @@ class InjectedJobStateTests(unittest.TestCase):
         with mock.patch.dict(os.environ,
                              {"FLOW_SQUEUE_CMD": _py_command("print('RUNNING')"),
                               "FLOW_SACCT_CMD": _py_command("print('COMPLETED')")}):
-            self.assertEqual(slurm.job_state("7"), "RUNNING")
-            self.assertTrue(slurm.job_is_active("7"))
-            self.assertFalse(slurm.job_is_finished("7"))
-            self.assertTrue(slurm.job_check("7").running)
+            self.assertEqual(ui.job_state("7"), "RUNNING")
+            self.assertTrue(ui.job_is_active("7"))
+            self.assertFalse(ui.job_is_finished("7"))
+            self.assertTrue(ui.job_check("7").running)
             self.assertTrue(ui.job_is_running("7", retries=0, interval=0, sleep=lambda _s: None))
 
     def test_sacct_fallback_is_injected_and_used(self):
         with mock.patch.dict(os.environ,
                              {"FLOW_SQUEUE_CMD": _py_command("pass"),
                               "FLOW_SACCT_CMD": _py_command("print('COMPLETED')")}):
-            self.assertEqual(slurm.job_state("7"), "COMPLETED")
-            self.assertTrue(slurm.job_is_finished("7"))
-            self.assertFalse(slurm.job_is_active("7"))
-            self.assertFalse(slurm.job_check("7").running)
-            self.assertTrue(slurm.job_check("7").finished)
+            self.assertEqual(ui.job_state("7"), "COMPLETED")
+            self.assertTrue(ui.job_is_finished("7"))
+            self.assertFalse(ui.job_is_active("7"))
+            self.assertFalse(ui.job_check("7").running)
+            self.assertTrue(ui.job_check("7").finished)
             self.assertFalse(ui.job_is_running("7", retries=0, interval=0, sleep=lambda _s: None))
 
     def test_invalid_job_id_means_not_running(self):
@@ -294,22 +293,22 @@ class InjectedJobStateTests(unittest.TestCase):
                              {"FLOW_SQUEUE_CMD": _py_command(
                                  "print('slurm_load_jobs error: Invalid job id specified')"),
                               "FLOW_SACCT_CMD": _py_command("pass")}):
-            state = slurm.job_state("4242")
+            state = ui.job_state("4242")
 
             # [语义变更] 旧断言：state == 'SLURM_LOAD_JOBS ERROR: INVALID JOB ID SPECIFIED'
             #   旧实现把 squeue 的错误文本原样当成"状态字符串"返回。
             #   新实现：同一条字符串视图仍然存在（见下一行），但**分类层**额外识别这句话，
             #   直接判成"作业号无效 = 不在跑"，不再让它冒充状态。
             self.assertEqual(state, "SLURM_LOAD_JOBS ERROR: INVALID JOB ID SPECIFIED")
-            self.assertNotIn(state, slurm.ACTIVE_STATES)
-            self.assertNotIn(state, slurm.FINISHED_STATES)
+            self.assertNotIn(state, ui.ACTIVE_STATES)
+            self.assertNotIn(state, ui.FINISHED_STATES)
             # [语义变更] 旧断言：job_check 不存在（当时只有 job_state/job_is_active）。
             #   新断言：job_check 必须明确判成 ABSENT（不是"查询失败"）。
-            self.assertEqual(slurm.job_check("4242").kind, slurm.JOB_ABSENT)
-            self.assertFalse(slurm.job_check("4242").running)
+            self.assertEqual(ui.job_check("4242").kind, ui.JOB_ABSENT)
+            self.assertFalse(ui.job_check("4242").running)
             self.assertFalse(ui.job_is_running("4242", retries=0, interval=0, sleep=lambda _s: None))
-            self.assertFalse(slurm.job_is_active("4242"), "Invalid job id 必须是'不在跑'")
-            self.assertFalse(slurm.job_is_finished("4242"))
+            self.assertFalse(ui.job_is_active("4242"), "Invalid job id 必须是'不在跑'")
+            self.assertFalse(ui.job_is_finished("4242"))
 
     def test_invalid_job_id_with_slurm_exit_code_1_means_not_running(self):
         """情形 1 的真实形态：真实 squeue 非 0 退出且断言 "Invalid job id"。"""
@@ -322,23 +321,23 @@ class InjectedJobStateTests(unittest.TestCase):
             #   但整条路径与"控制节点抖动"无法区分（旧实现里两者都只是 UNKNOWN）。
             #   新断言：明确判成 ABSENT（"作业号无效"优先于"非 0 退出"），
             #   因此不是保守的"查询失败/仍在跑"。
-            self.assertEqual(slurm.job_state("4242"), slurm.UNKNOWN_STATE)
-            self.assertEqual(slurm.job_check("4242").kind, slurm.JOB_ABSENT)
-            self.assertFalse(slurm.job_check("4242").running)
+            self.assertEqual(ui.job_state("4242"), ui.UNKNOWN_STATE)
+            self.assertEqual(ui.job_check("4242").kind, ui.JOB_ABSENT)
+            self.assertFalse(ui.job_check("4242").running)
             self.assertFalse(ui.job_is_running("4242", retries=0, interval=0, sleep=lambda _s: None))
-            self.assertFalse(slurm.job_is_active("4242"))
+            self.assertFalse(ui.job_is_active("4242"))
 
     def test_empty_lists_mean_not_running(self):
         """情形 2：队列空、sacct 也空（两条查询都成功）→ **不在跑**。"""
         with mock.patch.dict(os.environ,
                              {"FLOW_SQUEUE_CMD": _py_command("pass"),
                               "FLOW_SACCT_CMD": _py_command("pass")}):
-            self.assertEqual(slurm.job_state("7"), slurm.UNKNOWN_STATE)
-            self.assertEqual(slurm.job_check("7").kind, slurm.JOB_ABSENT)
-            self.assertFalse(slurm.job_check("7").running)
+            self.assertEqual(ui.job_state("7"), ui.UNKNOWN_STATE)
+            self.assertEqual(ui.job_check("7").kind, ui.JOB_ABSENT)
+            self.assertFalse(ui.job_check("7").running)
             self.assertFalse(ui.job_is_running("7", retries=0, interval=0, sleep=lambda _s: None))
-            self.assertFalse(slurm.job_is_active("7"))
-            self.assertFalse(slurm.job_is_finished("7"))
+            self.assertFalse(ui.job_is_active("7"))
+            self.assertFalse(ui.job_is_finished("7"))
 
     def test_query_failure_is_conservative_and_never_ends_the_wait(self):
         """情形 3（查询本身失败）：**本次语义变更的核心**。
@@ -352,12 +351,12 @@ class InjectedJobStateTests(unittest.TestCase):
         env = {"FLOW_SQUEUE_CMD": "no-such-queue-binary-xyz",
                "FLOW_SACCT_CMD": "no-such-queue-binary-xyz"}
         with mock.patch.dict(os.environ, env):
-            self.assertEqual(slurm.job_state("7"), slurm.UNKNOWN_STATE)
-            # [语义变更] 旧断言：self.assertFalse(slurm.job_is_active("7"), "现有实现查询失败时并不保守返回'在跑'")
+            self.assertEqual(ui.job_state("7"), ui.UNKNOWN_STATE)
+            # [语义变更] 旧断言：self.assertFalse(ui.job_is_active("7"), "现有实现查询失败时并不保守返回'在跑'")
             #   新断言：新增的 job_is_running 必须保守；job_is_active（旧字符串视图）行为不变。
-            self.assertEqual(slurm.job_check("7").kind, slurm.JOB_QUERY_FAILED)
-            self.assertTrue(slurm.job_check("7").running, "查询失败必须保守判为仍在运行")
-            self.assertFalse(slurm.job_is_active("7"))
+            self.assertEqual(ui.job_check("7").kind, ui.JOB_QUERY_FAILED)
+            self.assertTrue(ui.job_check("7").running, "查询失败必须保守判为仍在运行")
+            self.assertFalse(ui.job_is_active("7"))
 
             slept = []
             with captured() as wait_buf:
@@ -371,11 +370,11 @@ class InjectedJobStateTests(unittest.TestCase):
             #   只能由 timeout 或"连续失败轮数上限"收尾，且必须标成 timed_out=True。
             slept = []
             with captured() as wait_buf:
-                result = slurm.wait_for(["7"], poll_seconds=7, grace_cycles=3, timeout=60,
+                result = ui.wait_for(["7"], poll_seconds=7, grace_cycles=3, timeout=60,
                                         query_failure_limit=3, sleep=slept.append)
 
                 self.assertTrue(result.timed_out, "查询失败不能结束等待，只能超时/失败上限收尾")
-                self.assertEqual(result.states, {"7": slurm.UNKNOWN_STATE})
+                self.assertEqual(result.states, {"7": ui.UNKNOWN_STATE})
                 self.assertFalse(result.all_successful())
                 self.assertEqual(slept, [7, 7], "失败 3 轮：每轮之间仍等待一次")
                 self.assertIn("停止等待", wait_buf.getvalue())
@@ -389,7 +388,7 @@ class InjectedJobStateTests(unittest.TestCase):
             #   新断言：UNKNOWN 不再等于"结束"，循环继续；收尾只能靠 timeout。
             slept = []
             with captured() as buf:
-                result = slurm.wait_for(["7"], poll_seconds=1, grace_cycles=1,
+                result = ui.wait_for(["7"], poll_seconds=1, grace_cycles=1,
                                         timeout=0, sleep=slept.append)
 
             self.assertTrue(result.timed_out)
@@ -399,7 +398,7 @@ class InjectedJobStateTests(unittest.TestCase):
         with mock.patch.dict(os.environ,
                              {"FLOW_SACCT_CMD": _py_command(
                                  "print('4242  FAILED  1:0  00:12:34')")}):
-            report = slurm.job_report("4242")
+            report = ui.job_report("4242")
 
         self.assertIn("4242", report)
         self.assertIn("FAILED", report)

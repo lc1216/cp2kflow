@@ -13,8 +13,8 @@ from unittest import mock
 
 from helpers import (RuntimeOptionIsolationMixin, captured, patched_inputs, workdir, write)
 
-from core import recovery
-from core import scf_guard
+from flows import recovery
+from flows import scf_guard
 from core import spec as core_spec
 from flows import aimd
 from flows import conv

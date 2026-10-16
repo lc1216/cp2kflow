@@ -5,8 +5,7 @@ import shutil
 import re
 from datetime import datetime
 
-from core import slurm
-from core import slurmgen
+import slurmgen
 from core.fsutil import backup_file, select_file
 
 
@@ -168,7 +167,7 @@ def run_restart_workflow(profile="cpu"):
         print(f" -> 💡 未发现既往主日志 {current_out}，新任务将直接全新写出")
         
     # 5. 核心语法解析：同时动态覆写新脚本中的 INPUT_FILE 和 OUTPUT_FILE 变量
-    new_lines = slurm.rewrite_slurm_script(lines, input_file=latest_restart,
+    new_lines = slurmgen.rewrite_slurm_script(lines, input_file=latest_restart,
                                            output_file=current_out, job_name="cp2k_restart")
         
     with open(slurm_script_target, 'w', encoding='utf-8') as f:

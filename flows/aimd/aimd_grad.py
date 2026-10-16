@@ -3,17 +3,16 @@ import sys
 import random
 
 import ui
+import slurmgen
 
 from core import config
-from core import slurm
-from core import slurmgen
 from ..common import (ase_read, parse_last_frame, find_structure_file, load_inherited_config,
                       compute_charge_multiplicity, ask_charge_multiplicity,
                       print_charge_spin_report, write_job_params)
 from .utils import (rebuild_inp_for_aimd, normalize_barostat_virial, barostat_virial_help,
                     is_constant_pressure_ensemble)
 
-#: 批量提交时"每波等待结束"的墙钟上限（秒）；查询失败时 `slurm.wait_for` 会保守地继续等，
+#: 批量提交时"每波等待结束"的墙钟上限（秒）；查询失败时 `ui.wait_for` 会保守地继续等，
 #: 因此这里必须有上限，保证后台守护进程一定能在有限时间内退出。
 WAVE_WAIT_TIMEOUT_SECONDS = 24 * 3600
 
@@ -38,7 +37,7 @@ def _submit_gradient_waves(work_dir, *, sub_dirs, max_parallel=0, dry_run=False,
     if dry_run:
         # 演练模式：只回显将执行的批量提交命令（与改动前逐字一致）
         print(f"[--no-submit] 以下为将执行的批量提交命令（{len(sub_dirs)} 个，未真正提交）:")
-        slurm.submit_many(sub_dirs, dry_run=True)
+        ui.submit_many(sub_dirs, dry_run=True)
         return []
 
     if not sub_dirs:
@@ -47,7 +46,7 @@ def _submit_gradient_waves(work_dir, *, sub_dirs, max_parallel=0, dry_run=False,
     wave_note = f"（每波最多 {max_parallel} 个，等待上一波结束）" if max_parallel else ""
     print(f"🚀 开始批量提交 {len(sub_dirs)} 个梯度任务{wave_note}...")
     _log(f"[守护] 开始批量提交 {len(sub_dirs)} 个梯度任务{wave_note}")
-    submitted = slurm.submit_many(sub_dirs, max_parallel=max_parallel, timeout=timeout)
+    submitted = ui.submit_many(sub_dirs, max_parallel=max_parallel, timeout=timeout)
     ok = sum(1 for jid in submitted.values() if jid)
     print(f"\n🎉 提交完毕：成功 {ok} / {len(sub_dirs)}")
     for directory, job_id in submitted.items():
@@ -226,10 +225,10 @@ def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mul
     default_walltime = config.default_walltime()
     if os.path.exists("cp2k_slurm.sh"):
         with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:
-            default_walltime = slurm.read_walltime(f_sh.readlines(), default_walltime)
+            default_walltime = slurmgen.read_walltime(f_sh.readlines(), default_walltime)
 
     walltime_input = input(f"  -> 请输入 Slurm 作业最大运行时间限制 [默认 {default_walltime}]: ").strip()
-    chosen_walltime = slurm.normalize_walltime(walltime_input, default_walltime)
+    chosen_walltime = slurmgen.normalize_walltime(walltime_input, default_walltime)
     print(f"     => Slurm 计算墙钟时间已设定为: {chosen_walltime}")
 
     # 净电荷 / 自旋多重度：本命令**没有**"是否考虑自旋极化 UKS"提问（UKS 一律继承母版），
@@ -363,7 +362,7 @@ def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mul
         # --no-submit：不起守护、不提交，只回显（与改动前逐字一致）。
         # 这里不经 daemonize，是因为全局提交开关此刻已关闭，daemonize 也只会同步回显一遍。
         print(f"[--no-submit] 以下为将执行的批量提交命令（{len(sub_dirs)} 个，未真正提交）:")
-        slurm.submit_many(sub_dirs, dry_run=True)
+        ui.submit_many(sub_dirs, dry_run=True)
         return
 
     if submit:

@@ -1,6 +1,6 @@
 # 目录结构与模块职责
 
-根目录只保留**入口层**（入口 + 它的支撑模块 + 展示层），实现全部收进两个包：
+根目录只保留**入口层**（入口 + 它的支撑模块 + 展示层）与**脚本层**，实现其余部分收进两个包：
 
 ```
 cp2kflow-ui/
@@ -8,20 +8,21 @@ cp2kflow-ui/
 ├── cli_args.py          # 入口层支撑：命令行开关表面 + 已取消开关报错 + 已取消环境变量点名
 ├── wizard.py            # 入口层支撑：命令开始前的配置向导 + 执行过程中的编排提问
 ├── handlers.py          # 入口层支撑：需要专门编排的具名处理器（slurm/scf/recover/spec/restart/…）
-├── ui.py                # 交互层：提问 / 面板 / **任务提交的单一出口**
+├── ui.py                # 交互层 + **调度层**：提问 / 面板 / 任务提交的单一出口 / 作业层原语
+│                        #   （submit / submit_many / job_state / query_job_state / job_check /
+│                        #    wait_for / JobVerdict / WaitResult / 可注入的队列命令）
+├── slurmgen.py          # 脚本层：唯一写作业脚本的地方（改写母版 + 内置 CPU/GPU profile 渲染）
 ├── clihelp.py           # 帮助层：菜单渲染（菜单那一行来自 core/registry.py，不手写清单）
-├── core/                # 基础设施（不 import flows/，不在 import 期拉进 ASE）
+├── core/                # 基础设施（不 import flows/ase/ui/slurmgen，不在 import 期拉进 ASE）
 │   ├── registry.py      #   命令注册表：名字/别名/菜单行/落点/提问/开关的**唯一真相源**
 │   ├── config.py        #   CP2K data 目录探测、基组/势解析、TM 的 MAG/U 表、默认墙钟、运行时选项
 │   ├── cp2kinp.py       #   CP2K 输入的结构化编辑（往返无损的段/关键字树）
 │   ├── fsutil.py        #   安全归档、文件选择、结构兜底优先级、参数落盘
-│   ├── slurm.py         #   提交脚本改写的唯一实现 + 作业层（submit/state/wait/submit_many）
-│   ├── slurmgen.py      #   内置 CPU/GPU profile 的提交脚本生成器
-│   ├── scf_guard.py     #   SCF 失败诊断 → &SCF 升级阶梯
-│   ├── recovery.py      #   失败分类与自动恢复
 │   └── spec.py          #   非交互任务规格（workflow + options + answers）
 ├── flows/               # 工作流（需要 ASE/numpy/scipy）
 │   ├── common.py        #   ASE 依赖 + 电荷/自旋裁决 + CP2K 输入解析
+│   ├── scf_guard.py     #   CP2K 的 SCF 失败诊断 → &SCF 升级阶梯（领域知识，故在领域层）
+│   ├── recovery.py      #   失败分类与自动恢复（依赖上面的阶梯，故同样在领域层）
 │   ├── esc.py           #   dos：GW-DOS 建档（含 GW/PDOS 面板）
 │   ├── conv.py          #   收敛/能带监控（neb_energy / neb_force / neb_traj）
 │   ├── convert.py       #   PDB 逆向提取
@@ -35,14 +36,17 @@ cp2kflow-ui/
 
 ## 分层规则
 
-1. **`core/` 不许 import `flows/`**，也不许 import ASE——这样 `help` / `slurm` /
+1. **`core/` 不许 import `flows/`、`ase`、`ui`、`slurmgen`**——这样 `help` / `slurm` /
    `restart` / `scf` / `spec` 在没装 ASE 的机器上照样能跑（有测试钉住）。
+   `core` 也不知道 Slurm 存在：队列命令（sbatch/squeue/sacct）一个字都不许出现，
+   作业层原语只在 `ui.py` 里定义——两条红线由 `tests/test_layering.py` 常驻守着。
 2. **`flows/` 之间不互相 import**：需要共用的逻辑下沉到 `flows/common.py`
-   或 `core/`，避免工作流彼此耦合。
+   或 `core/`，避免工作流彼此耦合（`flows/recovery.py` 是**同层平铺**的共享模块，
+   与 `flows/common.py` 同级，不是"包与包互引"）。
 3. **只有一个地方能提交作业**：`ui.submit_task()`。dry-run、交互确认、
    非 tty 保护、Job ID 解析都在那里，新工作流不要自己拼 `sbatch`。
 4. **只有一个地方能改 &SCF**：`flows/aimd/utils.py` 的 SCF 重建、
-   `core/scf_guard.py` 的升级阶梯——两边用的段体写法保持一致。
+   `flows/scf_guard.py` 的升级阶梯——两边用的段体写法保持一致。
 5. **入口文件保持极薄**：`cp2kflow.py` 只放 `main()`（扫出 `--no-submit` 并下推给 `ui`）
    与路由（`_dispatch` → 具名处理器 / 通用分派）。开关表面、按需提问、具名处理器分别在
    `cli_args.py` / `wizard.py` / `handlers.py`——它们留在根目录（与 `ui.py` / `clihelp.py`
@@ -78,10 +82,10 @@ cp2kflow-ui/
 |---|---|---|
 | `data_dir` | `CP2KFLOW_DATA_DIR` / `CP2K_DATA_DIR` | `config.data_dir_candidates()`（候选目录第一位） |
 | `multiwfn` | `CP2KFLOW_MULTIWFN` | `config.multiwfn_command()` |
-| `walltime` | `CP2KFLOW_WALLTIME` | `config.default_walltime()`（`core.slurm` 的默认值） |
+| `walltime` | `CP2KFLOW_WALLTIME` | `config.default_walltime()`（`slurmgen` 的默认值） |
 | `tm_table` | `CP2KFLOW_TM_TABLE` | `config.transition_metal_table()` |
-| `slurm_profiles` | `CP2KFLOW_SLURM_PROFILES` | `core.slurmgen._json_profiles()` |
-| `cp2k_bin` | `CP2KFLOW_CP2K_BIN` | `core.slurmgen.resolve_cp2k_binary()` |
+| `slurm_profiles` | `CP2KFLOW_SLURM_PROFILES` | `slurmgen._json_profiles()` |
+| `cp2k_bin` | `CP2KFLOW_CP2K_BIN` | `slurmgen.resolve_cp2k_binary()` |
 
 API：`set_runtime_option(name, value)`（返回原值）/ `runtime_option(name)` /
 `clear_runtime_options()` / `runtime_options_snapshot()` / `restore_runtime_options(...)`。

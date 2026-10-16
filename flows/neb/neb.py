@@ -4,11 +4,10 @@ import glob
 import re
 import numpy as np
 import ui
+import slurmgen
 from core import config
 from core import cp2kinp
-from core import recovery
-from core import slurm
-from core import slurmgen
+from flows import recovery
 from ..common import (ase_read, ase_write, find_mic, NEB, parse_cell_from_inp,
                       parse_last_frame_with_explicit_cell, load_inherited_config,
                       compute_charge_multiplicity, ask_charge_multiplicity,
@@ -22,16 +21,16 @@ WATCH_POLL_SECONDS = 30
 #: 守护循环也必须在有限轮内停下，绝不能把工作流拖成死循环。
 MAX_RECOVER_ROUNDS = 5
 
-#: 守护监听单轮等待的墙钟上限（秒）。查询本身失败时 `slurm.wait_for` 会保守地"继续等"，
+#: 守护监听单轮等待的墙钟上限（秒）。查询本身失败时 `ui.wait_for` 会保守地"继续等"，
 #: 因此这里必须给一个上限，保证**后台守护进程一定会在有限时间内退出**（不会变僵尸）。
 #: 24 小时远大于任何端点几何优化的合理时长，触顶即视为异常并要求人工确认。
 _WATCH_TIMEOUT_SECONDS = 24 * 3600
 
 
 def _recovery_line(directory, attempt, result):
-    """把 core.recovery 的判定渲染成一行 [恢复] 日志。
+    """把 flows.recovery 的判定渲染成一行 [恢复] 日志。
 
-    打印只留在工作流这一层：core.recovery 保持安静，便于被别的入口复用。
+    打印只留在工作流这一层：flows.recovery 保持安静，便于被别的入口复用。
     """
     return (f"  [恢复] 第 {attempt} 次尝试 [{os.path.basename(os.path.normpath(directory))}] "
             f"类别 {result['category']} / 动作 {result['action']}：{result['message']}")
@@ -98,7 +97,7 @@ def _wait_endpoints_then_build_and_submit_path(
         detail = " | ".join(f"{jid}:{st}" for jid, st in states.items())
         print(f"  -> [{stamp}] {detail}", end="\r")
 
-    # 端点失败后的处置全部交给 core.recovery 裁决：
+    # 端点失败后的处置全部交给 flows.recovery 裁决：
     #   只有 SCF 未收敛才升级 &SCF 后重投；瞬时节点故障原样重投；
     #   超时/内存/磁盘/未知一律不自动重投，只打印该改什么。
     tracked = {is_dir: job_is, fs_dir: job_fs}
@@ -107,19 +106,19 @@ def _wait_endpoints_then_build_and_submit_path(
     endpoint_states = {}
 
     while True:
-        result = slurm.wait_for(list(tracked.values()),
-                                poll_seconds=WATCH_POLL_SECONDS, on_tick=_tick,
-                                timeout=_WATCH_TIMEOUT_SECONDS)
+        result = ui.wait_for(list(tracked.values()),
+                             poll_seconds=WATCH_POLL_SECONDS, on_tick=_tick,
+                             timeout=_WATCH_TIMEOUT_SECONDS)
         print()
 
         for directory, jid in tracked.items():
-            endpoint_states[directory] = result.states.get(jid, slurm.UNKNOWN_STATE)
+            endpoint_states[directory] = result.states.get(jid, ui.UNKNOWN_STATE)
         failed_ids = set(result.failed)
 
         # "查不动"（控制节点抖动 / 队列命令不可用）绝不能当成"跑完了"：
         # 状态既不在 ACTIVE 也不在 FINISHED 就是没查到，交给人工排查而不是继续后处理。
         unqueryable = sorted(jid for jid, st in result.states.items()
-                             if st not in slurm.ACTIVE_STATES and st not in slurm.FINISHED_STATES)
+                             if st not in ui.ACTIVE_STATES and st not in ui.FINISHED_STATES)
         if unqueryable:
             print(f"\n  ❌ 端点作业状态无法确认（Job {', '.join(unqueryable)}）："
                   f"队列查询持续失败或未返回可用状态。")
@@ -135,7 +134,7 @@ def _wait_endpoints_then_build_and_submit_path(
         if result.failed:
             print("\n  ❌ 端点作业异常结束：")
             for jid in result.failed:
-                print(f"     {slurm.job_report(jid)}")
+                print(f"     {ui.job_report(jid)}")
         else:
             print("\n  💡 IS 与 FS 计算均已退出队列，正在校验收敛完整性...")
 
@@ -236,7 +235,7 @@ def _wait_endpoints_then_build_and_submit_path(
     total_cores = 64
     if os.path.exists("cp2k_slurm.sh"):
         with open("cp2k_slurm.sh", 'r', encoding='utf-8') as sf:
-            total_cores = slurm.read_task_count(sf.readlines(), 64)
+            total_cores = slurmgen.read_task_count(sf.readlines(), 64)
     nproc_rep = max(1, int(total_cores // n_replicas))
 
     if os.path.exists(abs_neb_inp):
@@ -456,9 +455,9 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
     default_walltime = config.default_walltime()
     if os.path.exists("cp2k_slurm.sh"):
         with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:
-            default_walltime = slurm.read_walltime(f_sh.readlines(), default_walltime)
+            default_walltime = slurmgen.read_walltime(f_sh.readlines(), default_walltime)
     walltime_input = input(f"  -> 请输入 Slurm 计算时限限制 [默认 {default_walltime}]: ").strip()
-    chosen_walltime = slurm.normalize_walltime(walltime_input, default_walltime)
+    chosen_walltime = slurmgen.normalize_walltime(walltime_input, default_walltime)
 
     # -------------------------------------------------------------
     # [3/4] 自动构建 IS/FS 优化目录并提交计算
@@ -544,8 +543,8 @@ def run_neb_workflow(base_dir="neb", spin=None, charge=None, mult=None,
                 print(f"  ⚠️  {_d} 未检测到 GEOMETRY OPTIMIZATION COMPLETED，"
                       f"将尝试直接用现有轨迹插值。")
     else:
-        job_is = slurm.submit(is_dir, dry_run=dry_run)
-        job_fs = slurm.submit(fs_dir, dry_run=dry_run)
+        job_is = ui.submit(is_dir, dry_run=dry_run)
+        job_fs = ui.submit(fs_dir, dry_run=dry_run)
 
         if dry_run:
             print("\n[--no-submit] 已生成全部输入文件与提交脚本，未真正提交作业；")

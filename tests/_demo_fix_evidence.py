@@ -131,7 +131,7 @@ def demo_phase3_config_slurm():
     print("[Phase3] CP2K data 目录自动探测 + Slurm 脚本统一改写")
     print("=" * 78)
     from core import config
-    from core import slurm
+    import slurmgen
 
     with fake_cp2k_data() as root:
         basis, potential = config.resolve_basis_files("uzh")
@@ -144,8 +144,8 @@ def demo_phase3_config_slurm():
         "INPUT_FILE=aimd.inp\n",              # 无引号 + 会被改
         "srun cp2k.psmp -i $INPUT_FILE\n",    # 无关行必须原样保留
     ]
-    out = slurm.rewrite_slurm_script(lines, input_file="neb.inp", output_file="neb.out",
-                                     walltime="48", job_name="neb_job")
+    out = slurmgen.rewrite_slurm_script(lines, input_file="neb.inp", output_file="neb.out",
+                                        walltime="48", job_name="neb_job")
     print("   统一改写结果 (job/time/input/output 四件套):")
     for line in out:
         print("     " + line.rstrip())
@@ -157,13 +157,13 @@ def demo_phase4_job_layer():
     print("=" * 78)
     print("[Phase4] Slurm 作业层：批量提交预览 + 状态推进 + 失败诊断")
     print("=" * 78)
-    from core import slurm
+    import ui
 
     with workdir("demo-slurm"):
         for name in ("grad_00", "grad_01", "grad_02"):
             write(os.path.join(name, "cp2k_slurm.sh"), SLURM_TEMPLATE)
         print("   --no-submit 批量提交预览（不会真的提交）:")
-        slurm.submit_many(["grad_00", "grad_01", "grad_02"], dry_run=True)
+        ui.submit_many(["grad_00", "grad_01", "grad_02"], dry_run=True)
 
     # 用脚本化的状态序列模拟两个作业：一个跑完，一个失败
     scripted = {"111": ["PENDING", "PENDING", "RUNNING", "COMPLETED"],
@@ -173,17 +173,17 @@ def demo_phase4_job_layer():
         states = scripted.get(str(job_id)) or ["COMPLETED"]
         return states.pop(0) if len(states) > 1 else states[0]
 
-    original_state = slurm.job_state
-    slurm.job_state = fake_state
+    original_state = ui.job_state
+    ui.job_state = fake_state
     try:
         print("\n   状态推进（t=0 起，sleep 被替换为立即返回）:")
-        result = slurm.wait_for(
+        result = ui.wait_for(
             ["111", "222"], poll_seconds=0, grace_cycles=2, sleep=lambda _s: None,
             on_tick=lambda states, elapsed: print(f"     t={elapsed:.0f}s  {states}"))
         print(f"   -> 结束状态 : {result.states}")
-        print(f"   -> 失败作业 : {[slurm.job_report(j) for j in result.failed]}")
+        print(f"   -> 失败作业 : {[ui.job_report(j) for j in result.failed]}")
     finally:
-        slurm.job_state = original_state
+        ui.job_state = original_state
     print()
 
 

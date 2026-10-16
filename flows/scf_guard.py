@@ -1,7 +1,15 @@
 """🔁 SCF 失败自动降级：诊断失败日志 → 升级 &SCF 策略 → 备份并重投。
 
+为什么在 `flows/` 而不是 `core/`
+--------------------------------
+这里的每一行都是 **CP2K 领域知识**（`&SCF` 段的写法、`OT`/`DIIS`/`ADDED_MOS`/`SMEAR`
+这些关键字的组合、CP2K 日志里的失败签名），不是"纯解析/输入改写"这类基础设施。
+`core/` 的契约是"不知道任何计算类型存在"（见 `tests/test_layering.py`），
+所以这份阶梯归领域层：原 `core/scf_guard.py` 原样搬到 `flows/scf_guard.py`，
+公开函数名一个都没改。
+
 为什么是"事后"闭环
-------------------
+-----------------
 SCF 是否收敛取决于集群上真实跑出来的结果，生成器无法预判。因此这里的闭环是：
 
     detect_scf_failure(日志)  →  escalate(&SCF, 下一级)  →  备份旧输入  →  （可选）重新提交
@@ -19,8 +27,8 @@ AIMD 的 SCF 重建），不引入未经核对的新关键字：
 import os
 import re
 
-from . import cp2kinp
-from .fsutil import backup_file
+from core import cp2kinp
+from core.fsutil import backup_file
 
 #: 升级阶梯：level → (标签, &SCF 段体行, 说明)
 SCF_LEVELS = {

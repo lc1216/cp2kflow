@@ -32,8 +32,7 @@ from helpers import (
 import cp2kflow
 import wizard
 from core import config
-from core import slurm
-from core import slurmgen
+import slurmgen
 from core import spec as core_spec
 
 #: cell 的提问序列（spin 由 options 给出，故不含"是否自旋"那条；
@@ -561,7 +560,7 @@ class SpecRuntimeOptionChannelTests(RuntimeOptionIsolationMixin, unittest.TestCa
             seen["profiles"] = sorted(slurmgen.profiles())
             seen["partition"] = slurmgen.get_profile("myprof").partition
             seen["walltime"] = config.default_walltime()
-            seen["normalized"] = slurm.normalize_walltime("48")
+            seen["normalized"] = slurmgen.normalize_walltime("48")
 
         with mock.patch.object(core_spec, "resolve_workflow",
                                lambda workflow: (recorder, set())):

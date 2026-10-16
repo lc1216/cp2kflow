@@ -510,7 +510,7 @@
   6. 是否只打印脚本内容、不落盘（`y/N`，默认 N）。
   - 位置参数：目标目录（默认当前目录）。
   - 自定义 profile：在第 0 条提问处回答 `y` 并给出 JSON 路径即可覆盖/新增 profile
-    （字段见 `core/slurmgen.py` 的 `SlurmProfile`），新增的名字会出现在配方提问的可选列表里。
+    （字段见 `slurmgen.py` 的 `SlurmProfile`），新增的名字会出现在配方提问的可选列表里。
     **已取消的环境变量 `CP2KFLOW_SLURM_PROFILES` 不再被读取**。
   - 本命令**不**问 CP2K data 目录：它是手动生成脚本本身，data 目录只影响脚本里那行
     `export CP2K_DATA_DIR`，探不到时会在生成结果里打印"未探测到（脚本中已给出注释占位）"。
@@ -518,7 +518,7 @@
   需要脚本/CI 时请用 `spec` 的 `options.slurm_profiles` / `options.cp2k_bin`（驱动其他 workflow 时）
   或 `config.set_runtime_option("slurm_profiles", path)` /
   `config.set_runtime_option("cp2k_bin", path)`，或在脚本里直接调用
-  `core.slurmgen` 的函数。
+  `slurmgen` 的函数。
 - **产物**：`<目录>/cp2k_slurm.sh`。已存在时先归档为 `cp2k_slurm.sh.<时间戳>.bak` 再写新脚本（权限 0755）。
 - **常见坑**：配方名不存在会在提问处提示可用名字并要求重答；JSON 里无法识别的字段会警告并忽略。
 - **相关测试**：`tests/test_slurmgen.py`、`tests/test_slurm.py`、`tests/test_slurm_jobs.py`、`tests/test_cli_entrypoint.py`、`tests/test_ui.py`。
@@ -536,7 +536,7 @@
   - 升级阶梯：级别 1 `OT + DIIS + FULL_SINGLE_INVERSE + &OUTER_SCF`；级别 2 `OT + CG + LINE_SEARCH 2PNT + &OUTER_SCF`；
     级别 3 关闭 OT + `ADDED_MOS` + Fermi-Dirac `SMEAR`（800 K）+ Broyden 混合。
 - **非交互等价**：`scf` **不在** spec 的 workflow 列表里（它不生成工作流产物，只做诊断与就地升级），
-  脚本化请直接调用 `core.scf_guard.plan_recovery` / `apply_level`。
+  脚本化请直接调用 `flows.scf_guard.plan_recovery` / `apply_level`。
 - **`--no-submit`**：照样诊断并升级 `&SCF`、原输入照样时间戳留档，只是**不提交**，改回显手动 `sbatch` 命令（默认升级后直接重投）。
 - **产物**：原地改写 `<inp>` 的 `&SCF` 段；改写前把原输入归档为 `<inp>.<时间戳>.bak`（不覆盖旧备份）。
 - **常见坑**：日志没有正常收尾（无 `PROGRAM ENDED AT`）又没有 SCF 失败签名时判为"需人工介入"并返回 1，**不会盲目升级**；
@@ -557,7 +557,7 @@
      `TIMEOUT`/`DEADLINE`/`OUT_OF_MEMORY`/`OOM`/`NODE_FAIL`/`BOOT_FAIL`/`CANCELLED`/`COMPLETED`…；状态优先于日志特征）。
   - 位置参数：目录（默认 `.`）。
 - **非交互等价**：`recover` **不在** spec 的 workflow 列表里，脚本化请直接调用
-  `core.recovery.recover_directory(directory, state=..., attempts_left=..., submit=...)`。
+  `flows.recovery.recover_directory(directory, state=..., attempts_left=..., submit=...)`。
 - **`--no-submit`**：照常分类、按需升级输入，只是不重投（打印手动 `sbatch` 命令）；默认升级后直接重投。
 - **产物**
   - 仅 SCF 类会改输入（原输入时间戳留档 `<inp>.<时间戳>.bak`）。
@@ -738,19 +738,19 @@ config.runtime_options_snapshot() / config.restore_runtime_options(...)  # 快�
 
 ### 测试注入钩子：`FLOW_SBATCH_CMD` / `FLOW_SQUEUE_CMD` / `FLOW_SACCT_CMD`
 
-`core/slurm.py` 里的三条队列命令**不写死**，而是在**每次调用时**读环境变量，未设置（或空串）
+`ui.py` 里的三条队列命令**不写死**，而是在**每次调用时**读环境变量，未设置（或空串）
 时回落到同名默认值；三种读法各自走一个访问器，测试可以只 monkeypatch 访问器、也可以只设环境变量：
 
 | 环境变量 | 默认值 | 访问器 | 谁在用它 |
 |---|---|---|---|
-| `FLOW_SBATCH_CMD` | `sbatch` | `core.slurm.sbatch_command()` | `submit()` / `submit_many()` / `build_submit_args()` / `available()` 实际执行的命令 |
-| `FLOW_SQUEUE_CMD` | `squeue` | `core.slurm.squeue_command()` | `job_state()` 第一步：在队列里按 Job ID 查状态 |
-| `FLOW_SACCT_CMD` | `sacct` | `core.slurm.sacct_command()` | `job_state()` 出队后的复核、`job_report()` |
+| `FLOW_SBATCH_CMD` | `sbatch` | `ui.sbatch_command()` | `submit()` / `submit_many()` / `build_submit_args()` / `available()` 实际执行的命令 |
+| `FLOW_SQUEUE_CMD` | `squeue` | `ui.squeue_command()` | `job_state()` 第一步：在队列里按 Job ID 查状态 |
+| `FLOW_SACCT_CMD` | `sacct` | `ui.sacct_command()` | `job_state()` 出队后的复核、`job_report()` |
 
 - **用途只有一个：离线回归 / 离线样例**。把命令指向一个 stub（例如
   `FLOW_SBATCH_CMD="<python> -c \"print('Submitted batch job 4242')\""`），测试就能走
   **真实的提交代码路径**，断言 `cwd=work_dir`、Job ID 解析、退出码处理、
-  `squeue → sacct` 状态回落，而不是把 `slurm.submit` 整个 mock 掉
+  `squeue → sacct` 状态回落，而不是把 `ui.submit` 整个 mock 掉
   （那样 `cwd=work_dir` 这类契约根本没被覆盖）；
 - **不是用户开关**：它们不出现在命令行、`help` 菜单与命令注册表里，也不参与
   "已取消的环境变量"点名——这三个是**故意保留**的测试通道：设了就生效，既不警告也不忽略；

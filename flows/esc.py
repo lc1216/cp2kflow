@@ -4,10 +4,10 @@ import shutil
 import glob
 import re
 
+import slurmgen
+
 from core import config
 from core import cp2kinp
-from core import slurm
-from core import slurmgen
 from .common import build_with_multiwfn, load_inherited_config
 from core.fsutil import find_structure_file
 

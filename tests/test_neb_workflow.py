@@ -28,7 +28,6 @@ from helpers import (
 )
 
 from flows.neb import neb
-from core import slurm
 import ui
 
 GEO_OPT_TEMPLATE = """&GLOBAL
@@ -148,7 +147,7 @@ class NebWorkflowTests(unittest.TestCase):
             write_multiwfn_output(stream, MULTIWFN_NEB_TEMPLATE)
 
         with fake_multiwfn(writer), patched_inputs(answers or NEB_ANSWERS), \
-             mock.patch.object(slurm, "job_state", return_value=job_state), \
+             mock.patch.object(ui, "job_state", return_value=job_state), \
              mock.patch.object(neb, "check_opt_convergence", return_value=True):
             _, output = run_silently(neb.run_neb_workflow, "neb", **kwargs)
         return output
@@ -197,9 +196,9 @@ class NebWorkflowTests(unittest.TestCase):
             submitted = []
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
-                 mock.patch.object(slurm, "submit",
+                 mock.patch.object(ui, "submit",
                                    side_effect=lambda d, **kw: submitted.append(d) or "12345"), \
-                 mock.patch.object(slurm, "job_state", return_value="COMPLETED"), \
+                 mock.patch.object(ui, "job_state", return_value="COMPLETED"), \
                  mock.patch.object(neb, "check_opt_convergence", return_value=True):
                 run_silently(neb.run_neb_workflow, "neb")
 
@@ -250,8 +249,8 @@ class NebWorkflowTests(unittest.TestCase):
     def test_failed_endpoint_job_is_reported(self):
         with workdir("neb-failed"):
             self._prepare()
-            with mock.patch.object(slurm, "job_report", return_value="Job 12345: FAILED"), \
-                 mock.patch.object(slurm, "job_state", return_value="FAILED"):
+            with mock.patch.object(ui, "job_report", return_value="Job 12345: FAILED"), \
+                 mock.patch.object(ui, "job_state", return_value="FAILED"):
                 output = self._run(job_state="FAILED")
 
             self.assertIn("端点作业异常结束", output)
@@ -270,7 +269,7 @@ class NebWorkflowTests(unittest.TestCase):
             write(os.path.join("neb", role, "geo_opt.out"), text)
 
     def _snapshotting_recover(self, before):
-        """包一层 core.recovery.recover_directory，在被调用前抓取端点输入快照。"""
+        """包一层 flows.recovery.recover_directory，在被调用前抓取端点输入快照。"""
         real_recover = neb.recovery.recover_directory
 
         def spy(directory, **kwargs):
@@ -295,10 +294,10 @@ class NebWorkflowTests(unittest.TestCase):
 
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
-                 mock.patch.object(slurm, "submit", side_effect=_unique_submit(submitted)), \
-                 mock.patch.object(slurm, "job_state",
+                 mock.patch.object(ui, "submit", side_effect=_unique_submit(submitted)), \
+                 mock.patch.object(ui, "job_state",
                                    side_effect=["FAILED", "FAILED", "COMPLETED", "COMPLETED"]), \
-                 mock.patch.object(slurm, "job_report",
+                 mock.patch.object(ui, "job_report",
                                    side_effect=lambda jid: f"Job {jid}: FAILED"), \
                  mock.patch.object(neb, "check_opt_convergence", side_effect=fake_converged):
                 output = run_silently(neb.run_neb_workflow, "neb", recover_attempts=2)[1]
@@ -330,8 +329,8 @@ class NebWorkflowTests(unittest.TestCase):
 
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
-                 mock.patch.object(slurm, "submit", side_effect=_unique_submit(submitted)), \
-                 mock.patch.object(slurm, "job_state", return_value="TIMEOUT"), \
+                 mock.patch.object(ui, "submit", side_effect=_unique_submit(submitted)), \
+                 mock.patch.object(ui, "job_state", return_value="TIMEOUT"), \
                  mock.patch.object(neb.recovery, "recover_directory",
                                    side_effect=self._snapshotting_recover(before)), \
                  mock.patch.object(neb, "check_opt_convergence", return_value=True):
@@ -361,9 +360,9 @@ class NebWorkflowTests(unittest.TestCase):
             submitted = []
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
-                 mock.patch.object(slurm, "submit", side_effect=_unique_submit(submitted)), \
-                 mock.patch.object(slurm, "job_state", return_value="FAILED"), \
-                 mock.patch.object(slurm, "job_report",
+                 mock.patch.object(ui, "submit", side_effect=_unique_submit(submitted)), \
+                 mock.patch.object(ui, "job_state", return_value="FAILED"), \
+                 mock.patch.object(ui, "job_report",
                                    side_effect=lambda jid: f"Job {jid}: FAILED"), \
                  mock.patch.object(neb, "check_opt_convergence", return_value=True):
                 # 不传 recover_attempts：默认 0 = 完全不介入
@@ -387,11 +386,11 @@ class NebWorkflowTests(unittest.TestCase):
 
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
-                 mock.patch.object(slurm, "submit", side_effect=_unique_submit(submitted)), \
-                 mock.patch.object(slurm, "job_state",
+                 mock.patch.object(ui, "submit", side_effect=_unique_submit(submitted)), \
+                 mock.patch.object(ui, "job_state",
                                    side_effect=["NODE_FAIL", "NODE_FAIL",
                                                 "COMPLETED", "COMPLETED"]), \
-                 mock.patch.object(slurm, "job_report",
+                 mock.patch.object(ui, "job_report",
                                    side_effect=lambda jid: f"Job {jid}: NODE_FAIL"), \
                  mock.patch.object(neb.recovery, "recover_directory",
                                    side_effect=self._snapshotting_recover(before)), \
@@ -420,9 +419,9 @@ class NebWorkflowTests(unittest.TestCase):
             submitted = []
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
-                 mock.patch.object(slurm, "submit", side_effect=_unique_submit(submitted)), \
-                 mock.patch.object(slurm, "job_state", return_value="NODE_FAIL"), \
-                 mock.patch.object(slurm, "job_report",
+                 mock.patch.object(ui, "submit", side_effect=_unique_submit(submitted)), \
+                 mock.patch.object(ui, "job_state", return_value="NODE_FAIL"), \
+                 mock.patch.object(ui, "job_report",
                                    side_effect=lambda jid: f"Job {jid}: NODE_FAIL"), \
                  mock.patch.object(neb, "check_opt_convergence", return_value=True):
                 output = run_silently(neb.run_neb_workflow, "neb", recover_attempts=99)[1]
@@ -442,8 +441,8 @@ class NebWorkflowTests(unittest.TestCase):
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
                  mock.patch.object(ui, "submit_task", return_value="9999") as submit_task, \
-                 mock.patch.object(slurm, "submit", side_effect=_unique_submit([])) as raw_submit, \
-                 mock.patch.object(slurm, "job_state", return_value="COMPLETED"), \
+                 mock.patch.object(ui, "submit", side_effect=_unique_submit([])) as raw_submit, \
+                 mock.patch.object(ui, "job_state", return_value="COMPLETED"), \
                  mock.patch.object(neb, "check_opt_convergence", return_value=True):
                 run_silently(neb.run_neb_workflow, "neb")
 
@@ -462,8 +461,8 @@ class NebWorkflowTests(unittest.TestCase):
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
                  mock.patch.object(ui, "submit_task", return_value=None), \
-                 mock.patch.object(slurm, "submit", side_effect=_unique_submit(submitted)), \
-                 mock.patch.object(slurm, "job_state", return_value="COMPLETED"), \
+                 mock.patch.object(ui, "submit", side_effect=_unique_submit(submitted)), \
+                 mock.patch.object(ui, "job_state", return_value="COMPLETED"), \
                  mock.patch.object(neb, "check_opt_convergence", return_value=True):
                 output = run_silently(neb.run_neb_workflow, "neb", recover_attempts=2)[1]
 
@@ -483,7 +482,7 @@ class NebWorkflowTests(unittest.TestCase):
             submitted = []
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
-                 mock.patch.object(slurm, "submit",
+                 mock.patch.object(ui, "submit",
                                    side_effect=lambda d, **kw: submitted.append((d, kw.get("dry_run")))):
                 output = run_silently(neb.run_neb_workflow, "neb", dry_run=True)[1]
 
@@ -501,7 +500,7 @@ class NebWorkflowTests(unittest.TestCase):
 
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
-                 mock.patch.object(slurm, "job_state", side_effect=AssertionError("不应进入等待")):
+                 mock.patch.object(ui, "job_state", side_effect=AssertionError("不应进入等待")):
                 output = run_silently(neb.run_neb_workflow, "neb", no_wait=True)[1]
 
             self.assertIn("[不等待]", output)
@@ -519,7 +518,7 @@ class NebWorkflowTests(unittest.TestCase):
             submitted = []
             with fake_multiwfn(lambda c, s, w: write_multiwfn_output(s, MULTIWFN_NEB_TEMPLATE)), \
                  patched_inputs(NEB_ANSWERS), \
-                 mock.patch.object(slurm, "submit",
+                 mock.patch.object(ui, "submit",
                                    side_effect=lambda d, **kw: submitted.append(d) or "12345"), \
                  mock.patch.object(neb, "check_opt_convergence", return_value=True):
                 output = run_silently(neb.run_neb_workflow, "neb", skip_endpoints=True)[1]

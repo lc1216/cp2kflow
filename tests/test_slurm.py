@@ -1,9 +1,9 @@
-"""Slurm 提交脚本改写层回归（Phase 3 统一了此前 5 处各自的实现）。"""
+"""Slurm 提交脚本改写层回归（Phase 3 统一了此前 5 处各自的实现；现居 slurmgen.py）。"""
 
 import os
 import unittest
 
-from core import slurm
+import slurmgen
 
 from helpers import read, workdir, write
 
@@ -47,7 +47,7 @@ def _index(lines, predicate):
 
 class RewriteSlurmScriptTests(unittest.TestCase):
     def test_standard_template_all_four_fields(self):
-        out = slurm.rewrite_slurm_script(
+        out = slurmgen.rewrite_slurm_script(
             STANDARD.splitlines(keepends=True),
             input_file="neb.inp", output_file="neb.out",
             walltime="2:00:00", job_name="neb_job")
@@ -62,7 +62,7 @@ class RewriteSlurmScriptTests(unittest.TestCase):
         self.assertIn("#SBATCH --nodes=1\n", text)
 
     def test_unquoted_and_indented_assignments_are_rewritten(self):
-        out = slurm.rewrite_slurm_script(
+        out = slurmgen.rewrite_slurm_script(
             NO_QUOTES.splitlines(keepends=True),
             input_file="dos.inp", output_file="dos.out")
 
@@ -72,7 +72,7 @@ class RewriteSlurmScriptTests(unittest.TestCase):
         self.assertNotIn("aimd", text)
 
     def test_missing_variables_are_inserted_after_sbatch_block(self):
-        out = slurm.rewrite_slurm_script(
+        out = slurmgen.rewrite_slurm_script(
             NO_VARS.splitlines(keepends=True),
             input_file="aimd.inp", output_file="aimd.out")
 
@@ -87,7 +87,7 @@ class RewriteSlurmScriptTests(unittest.TestCase):
         self.assertIn('INPUT_FILE="aimd.inp"\n', "".join(out))
 
     def test_long_options_are_rewritten(self):
-        out = slurm.rewrite_slurm_script(
+        out = slurmgen.rewrite_slurm_script(
             LONG_OPTIONS.splitlines(keepends=True),
             walltime="72:00:00", job_name="cp2k_dos")
 
@@ -102,7 +102,7 @@ class RewriteSlurmScriptTests(unittest.TestCase):
 #SBATCH --nodes=1
 INPUT_FILE="x.inp"
 """
-        out = slurm.rewrite_slurm_script(template.splitlines(keepends=True),
+        out = slurmgen.rewrite_slurm_script(template.splitlines(keepends=True),
                                          walltime="3:00:00", job_name="newjob")
 
         text = "".join(out)
@@ -121,7 +121,7 @@ INPUT_FILE="x.inp"
 INPUT_FILE=old.inp
 srun cp2k.psmp -i $INPUT_FILE
 """
-        out = slurm.rewrite_slurm_script(template.splitlines(keepends=True),
+        out = slurmgen.rewrite_slurm_script(template.splitlines(keepends=True),
                                          input_file="new.inp", output_file="new.out")
 
         idx_in = _index(out, lambda l: l.startswith("INPUT_FILE"))
@@ -131,13 +131,13 @@ srun cp2k.psmp -i $INPUT_FILE
         self.assertIn('OUTPUT_FILE="new.out"\n', "".join(out))
 
     def test_walltime_is_normalized_inside_rewrite(self):
-        out = slurm.rewrite_slurm_script(["#!/bin/bash\n"], walltime="48")
+        out = slurmgen.rewrite_slurm_script(["#!/bin/bash\n"], walltime="48")
 
         self.assertIn("#SBATCH -t 48:00:00\n", "".join(out))
 
     def test_unrelated_lines_are_untouched_and_order_preserved(self):
         original = STANDARD.splitlines(keepends=True)
-        out = slurm.rewrite_slurm_script(original, output_file="neb.out")
+        out = slurmgen.rewrite_slurm_script(original, output_file="neb.out")
 
         self.assertEqual(len(out), len(original))
         for src, dst in zip(original, out):
@@ -146,7 +146,7 @@ srun cp2k.psmp -i $INPUT_FILE
             self.assertEqual(src, dst)
 
     def test_only_requested_fields_change(self):
-        out = slurm.rewrite_slurm_script(STANDARD.splitlines(keepends=True),
+        out = slurmgen.rewrite_slurm_script(STANDARD.splitlines(keepends=True),
                                          input_file="only.inp")
         text = "".join(out)
 
@@ -160,15 +160,15 @@ class WalltimeTests(unittest.TestCase):
         short = ["#SBATCH -t 48:00:00\n", "#SBATCH --nodes=1\n"]
         long_opt = ["#SBATCH --time=2-00:00:00\n"]
 
-        self.assertEqual(slurm.read_walltime(short), "48:00:00")
-        self.assertEqual(slurm.read_walltime(long_opt), "2-00:00:00")
-        self.assertEqual(slurm.read_walltime([], "1:00:00"), "1:00:00")
+        self.assertEqual(slurmgen.read_walltime(short), "48:00:00")
+        self.assertEqual(slurmgen.read_walltime(long_opt), "2-00:00:00")
+        self.assertEqual(slurmgen.read_walltime([], "1:00:00"), "1:00:00")
 
     def test_normalize_walltime(self):
-        self.assertEqual(slurm.normalize_walltime("48", "120:00:00"), "48:00:00")
-        self.assertEqual(slurm.normalize_walltime("", "120:00:00"), "120:00:00")
-        self.assertEqual(slurm.normalize_walltime("2-00:00:00", "120:00:00"), "2-00:00:00")
-        self.assertEqual(slurm.normalize_walltime(None, "120:00:00"), "120:00:00")
+        self.assertEqual(slurmgen.normalize_walltime("48", "120:00:00"), "48:00:00")
+        self.assertEqual(slurmgen.normalize_walltime("", "120:00:00"), "120:00:00")
+        self.assertEqual(slurmgen.normalize_walltime("2-00:00:00", "120:00:00"), "2-00:00:00")
+        self.assertEqual(slurmgen.normalize_walltime(None, "120:00:00"), "120:00:00")
 
 
 class WriteSlurmScriptTests(unittest.TestCase):
@@ -176,12 +176,12 @@ class WriteSlurmScriptTests(unittest.TestCase):
         with workdir("slurm-write"):
             write("src.sh", STANDARD)
 
-            slurm.write_slurm_script("src.sh", "out.sh", input_file="aimd2.inp",
+            slurmgen.write_slurm_script("src.sh", "out.sh", input_file="aimd2.inp",
                                      output_file="aimd2.out", walltime="8:00:00")
             self.assertIn('INPUT_FILE="aimd2.inp"', read("out.sh"))
             self.assertEqual(read("src.sh"), STANDARD, "源脚本不得被改动")
 
-            slurm.write_slurm_script("src.sh", "dry.sh", input_file="x.inp", dry_run=True)
+            slurmgen.write_slurm_script("src.sh", "dry.sh", input_file="x.inp", dry_run=True)
             self.assertFalse(os.path.exists("dry.sh"))
 
 

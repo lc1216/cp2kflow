@@ -3,10 +3,9 @@ import sys
 import random
 
 import ui
+import slurmgen
 
 from core import config
-from core import slurm
-from core import slurmgen
 from ..common import (ase_read, ase_write, parse_last_frame, find_structure_file,
                       load_inherited_config, compute_charge_multiplicity,
                       ask_charge_multiplicity, print_charge_spin_report,
@@ -169,9 +168,9 @@ def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
     default_walltime = config.default_walltime()
     if os.path.exists("cp2k_slurm.sh"):
         with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:
-            default_walltime = slurm.read_walltime(f_sh.readlines(), default_walltime)
+            default_walltime = slurmgen.read_walltime(f_sh.readlines(), default_walltime)
     walltime_input = input(f"  -> 请输入 Slurm 计算时限限制 [默认 {default_walltime}]: ").strip()
-    chosen_walltime = slurm.normalize_walltime(walltime_input, default_walltime)
+    chosen_walltime = slurmgen.normalize_walltime(walltime_input, default_walltime)
 
     aimd_inp_content = rebuild_inp_for_aimd(geo_inp_lines, optimized_atoms, steps, timestep, temp, ensemble, scf_choice, 
                                             decision.charge, decision.multiplicity, decision.uks, print_forces,

@@ -48,7 +48,7 @@ from helpers import (
     write_poscar,
 )
 
-from core import slurm
+import ui
 from core import spec as core_spec
 from flows import esc
 from flows.aimd import aimd_grad, aimd_single
@@ -357,7 +357,7 @@ def _neb_artifacts(answers, disable_prompts=False):
         _prepare_neb_session()
         context = prompts_disabled(neb) if disable_prompts else contextlib.nullcontext()
         with fake_multiwfn(_neb_writer), patched_inputs(answers), \
-             mock.patch.object(slurm, "job_state", return_value="COMPLETED"), \
+             mock.patch.object(ui, "job_state", return_value="COMPLETED"), \
              mock.patch.object(neb, "check_opt_convergence", return_value=True):
             with context, captured():
                 neb.run_neb_workflow("neb")
@@ -418,7 +418,7 @@ class PromptOrderTests(unittest.TestCase):
         with workdir("cm-order-neb"):
             _prepare_neb_session()
             with fake_multiwfn(_neb_writer), recorded_inputs(NEB_ENTER_ANSWERS) as prompts, \
-                 mock.patch.object(slurm, "job_state", return_value="COMPLETED"), \
+                 mock.patch.object(ui, "job_state", return_value="COMPLETED"), \
                  mock.patch.object(neb, "check_opt_convergence", return_value=True):
                 with captured():
                     neb.run_neb_workflow("neb")

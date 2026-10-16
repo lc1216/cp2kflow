@@ -8,8 +8,8 @@ from helpers import captured, patched_inputs, read, run_silently, workdir, write
 
 import cp2kflow
 from core import cp2kinp
-from core import scf_guard
-from core import slurm
+from flows import scf_guard
+import ui
 
 INPUT = """&GLOBAL
   PROJECT cp2k
@@ -192,7 +192,7 @@ class CliTests(unittest.TestCase):
         """`--no-submit`：照样升级 &SCF 并留档，但不提交。"""
         with workdir("scf-cli-dry"):
             self._fixture()
-            with mock.patch.object(slurm, "submit") as submit, patched_inputs([""]):
+            with mock.patch.object(ui, "submit") as submit, patched_inputs([""]):
                 _, output = run_silently(cp2kflow.main, ["scf", ".", "--no-submit"])
 
             submit.assert_not_called()
@@ -204,7 +204,7 @@ class CliTests(unittest.TestCase):
     def test_escalates_and_prints_resubmit_command(self):
         with workdir("scf-cli-apply"):
             self._fixture()
-            with mock.patch.object(slurm, "submit") as submit, patched_inputs([""]):
+            with mock.patch.object(ui, "submit") as submit, patched_inputs([""]):
                 _, output = run_silently(cp2kflow.main, ["scf", ".", "--no-submit"])
 
             submit.assert_not_called()          # --no-submit：只升级不提交
@@ -221,7 +221,7 @@ class CliTests(unittest.TestCase):
             self._fixture()
             # 默认会真的提交，这里把 sbatch 桩掉（本用例只关心升级级别）
             # 提问：是否强制指定升级级别 = y → 级别 3
-            with mock.patch.object(slurm, "submit", return_value="1"), \
+            with mock.patch.object(ui, "submit", return_value="1"), \
                  patched_inputs(["y", "3"]):
                 run_silently(cp2kflow.main, ["scf", "."])
             scf = cp2kinp.parse(read("cp2k.inp")).find_deep("SCF")

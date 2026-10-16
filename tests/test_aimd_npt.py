@@ -19,7 +19,6 @@ from ase import Atoms
 import ui
 
 from core import cp2kinp
-from core import slurm
 from flows.aimd import aimd_single
 from flows.aimd.utils import BAROSTAT_VIRIAL_LEGAL, rebuild_inp_for_aimd
 from helpers import (
@@ -317,7 +316,7 @@ class SingleJobSubmissionRoutingTests(unittest.TestCase):
 
             with patched_inputs(AIMD_NVT_ANSWERS), \
                  mock.patch.object(ui, "submit_task", return_value=None) as submit_task, \
-                 mock.patch.object(slurm, "submit") as raw_submit:
+                 mock.patch.object(ui, "submit") as raw_submit:
                 run_silently(aimd_single.run_aimd_single_workflow, "md")
 
             submit_task.assert_called_once_with("md", dry_run=False, submit=True)
@@ -329,7 +328,7 @@ class SingleJobSubmissionRoutingTests(unittest.TestCase):
 
             with patched_inputs(AIMD_NVT_ANSWERS), \
                  mock.patch.object(ui, "submit_task", return_value=None) as submit_task, \
-                 mock.patch.object(slurm, "submit") as raw_submit:
+                 mock.patch.object(ui, "submit") as raw_submit:
                 run_silently(aimd_single.run_aimd_single_workflow, "md", dry_run=True)
 
             submit_task.assert_called_once_with("md", dry_run=True, submit=True)

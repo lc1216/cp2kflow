@@ -9,7 +9,7 @@
 每个处理器都是一段完整的"小工作流"（解析位置参数 → 诊断/改写 → 提交/打印）。
 它们留在入口文件里会把"命令是怎么被派出去的"淹没在细节里。
 
-依赖 `ui` / `clihelp` / `wizard`（提问），以及 `core.slurm*` / `flows.*`
+依赖 `ui` / `clihelp` / `wizard`（提问），以及根目录的 `slurmgen` / `flows.*`
 ——后者全部是**函数内惰性 import**，所以没装 ASE 的机器上 `slurm` / `scf` /
 `recover` / `spec` / `restart` / `convert` / `conv` / `help` 全都照样能用。
 
@@ -31,9 +31,8 @@ from core import config
 # =========================================================================
 def _generate_slurm_script(positionals):
     """`cp2kflow slurm [目录]`：按提问收集的细项生成提交脚本（不再需要外源 .sh 母版）。"""
-    from core import slurmgen
+    import slurmgen
     from core.fsutil import backup_file
-    from core import slurm
 
     target_dir = positionals[0] if positionals else "."
     wizard._prepare_command("slurm")
@@ -54,7 +53,7 @@ def _generate_slurm_script(positionals):
         return 0
 
     os.makedirs(target_dir, exist_ok=True)
-    target = os.path.join(target_dir, slurm.DEFAULT_SCRIPT)
+    target = os.path.join(target_dir, slurmgen.DEFAULT_SCRIPT)
     archived = backup_file(target)
     if archived:
         print(f"  -> 原有 {os.path.basename(target)} 已归档为 {os.path.basename(archived)}")
@@ -65,7 +64,7 @@ def _generate_slurm_script(positionals):
     print(f"   CP2K_BIN   = {slurmgen.resolve_cp2k_binary(profile)}")
     data_dir = profile.cp2k_data_dir or config.find_cp2k_data_dir()
     print(f"   data 目录   = {data_dir or '未探测到（脚本中已给出注释占位）'}")
-    print(f"   提交方式   : cd {target_dir} && sbatch {slurm.DEFAULT_SCRIPT}")
+    print(f"   提交方式   : cd {target_dir} && sbatch {slurmgen.DEFAULT_SCRIPT}")
     return 0
 
 
@@ -81,8 +80,7 @@ def _cmd_slurm(entry, positionals, generate_only, template):
 
 def _cmd_scf(entry, positionals, generate_only, template):
     """`scf [目录]`：诊断 → 升级 &SCF → （默认）重投。"""
-    from core import scf_guard
-    from core import slurm
+    from flows import scf_guard
     target_dir = positionals[0] if positionals else "."
     if not os.path.isdir(target_dir):
         print(f"[错误] 目录不存在: {target_dir}")
@@ -123,8 +121,8 @@ def _cmd_scf(entry, positionals, generate_only, template):
 
 def _cmd_recover(entry, positionals, generate_only, template):
     """`recover [目录]`：失败分类 → 自动恢复（只有 SCF 才改输入）。"""
-    from core import recovery
-    from core import slurm
+    from flows import recovery
+    import slurmgen
     target_dir = positionals[0] if positionals else "."
     if not os.path.isdir(target_dir):
         print(f"[错误] 目录不存在: {target_dir}")
@@ -145,7 +143,7 @@ def _cmd_recover(entry, positionals, generate_only, template):
     if result.get("advice"):
         print(f"     建议: {result['advice']}")
     if result["action"] in ("escalate_resubmit", "resubmit_same") and not result["job_id"]:
-        print(f"     手动提交: cd {target_dir} && sbatch {slurm.DEFAULT_SCRIPT}")
+        print(f"     手动提交: cd {target_dir} && sbatch {slurmgen.DEFAULT_SCRIPT}")
     return 0 if result["category"] != "unknown" else 1
 
 

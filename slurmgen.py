@@ -1,10 +1,22 @@
-"""🖥 内置 Slurm 提交脚本生成器（不再依赖外源 .sh 母版）。
+"""🖥 脚本层：提交脚本的**生成**与**改写**（唯一写作业脚本的地方）。
+
+本模块是原 `core/slurmgen.py`（内置 profile 的生成器）与原 `core/slurm.py` 的**改写层**
+合并后的产物：两者都是"脚本层"的机械动作——读母版/配方 → 产出一份给人看也能手工改的
+bash 文件——与"调度层"（提交、查状态、等待）无关。调度层已并入 `ui.py`，
+因此 `core/` 里不再有任何 Slurm 知识（见 `tests/test_layering.py`）。
+
+它**不提交作业**（提交是 `ui` 的事），只产出脚本。
 
 为什么要有这个模块
-------------------
+-----------------
 原先所有工作流都要求当前目录**已存在** `cp2k_slurm.sh`：不存在就静默跳过提交，
 换机器/换队列时还得手工准备母版。本模块把"经过实战验证的提交脚本"内置成
 profile（CPU / GPU），按需就地生成，同时保留"已有母版就改写、保留你的自定义"的行为。
+
+改写层（Phase 3）此前同一件事在 5 处各写了一遍，行为还互不一致：
+  - restart.py  : 漏 append，INPUT_FILE 整行被吃掉
+  - esc.py      : 正则强制要求引号，`INPUT_FILE=aimd.inp` 静默不替换
+  - neb.py / aimd_single.py / aimd_grad.py: 缺 -t 时插到第 1 行后面
 
 profile 覆盖
 -----------
@@ -19,18 +31,30 @@ profile 覆盖
     }
 
 其余可覆盖项见 `SlurmProfile`；路径类（CP2K_BIN / data 目录 / source 行）默认由
-`config.py` 的自动探测结果推导，其中 CP2K 可执行文件路径由运行时选项 `cp2k_bin` 覆盖
+`core/config.py` 的自动探测结果推导，其中 CP2K 可执行文件路径由运行时选项 `cp2k_bin` 覆盖
 （交互运行时由执行向导在"会生成提交脚本"的命令里以 y/N 询问；已取消的环境变量
 `CP2KFLOW_CP2K_BIN` 不再被读取）。
+
+用法::
+
+    slurmgen.write_slurm_script("cp2k_slurm.sh", "sub/cp2k_slurm.sh",
+                                input_file="aimd.inp", output_file="aimd.out",
+                                walltime="48:00:00", job_name="cp2k_md")
+    target, action = slurmgen.ensure_script("sub", input_file="aimd.inp",
+                                            output_file="aimd.out", profile="gpu")
 """
 
 import json
 import os
+import re
 from dataclasses import dataclass, field, replace
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from . import config
-from . import slurm
+from core import config
+from core.config import default_walltime
+
+#: 默认作业脚本名（唯一一处定义；`ui.plan_submission` 也引用它作为默认值）。
+DEFAULT_SCRIPT = "cp2k_slurm.sh"
 
 #: 已取消的环境变量名（保留常量只为兼容与报错措辞；读取走运行时选项 slurm_profiles）。
 PROFILES_ENV = config.SLURM_PROFILES_ENV
@@ -39,7 +63,142 @@ BIN_ENV = config.CP2K_BIN_ENV
 
 _COMMENT_COLUMN = 33
 
+_TIME_RE = re.compile(r'^\s*#SBATCH\s+(?:-t|--time=)\s*(\S+)')
+_JOB_RE = re.compile(r'^\s*#SBATCH\s+(?:-J|--job-name=)\s*(\S+)')
+_SBATCH_RE = re.compile(r'^\s*#SBATCH\b')
 
+
+# =========================================================================
+# 📝 改写层：母版脚本 → 目标脚本（唯一的实现）
+# =========================================================================
+def read_walltime(lines, default=None):
+    """从脚本行里读出 #SBATCH -t/--time= 的值。"""
+    for line in lines:
+        m = _TIME_RE.match(line)
+        if m:
+            return m.group(1)
+    return default if default is not None else default_walltime()
+
+
+def read_task_count(lines, default=1):
+    """推断提交脚本申请的 MPI 进程总数。
+
+    优先 `--ntasks`/`-n`；否则 `--ntasks-per-node × (--nodes 或 -N)`；都没有则用 default。
+    （旧实现只看 --ntasks-per-node，多节点或 --ntasks 写法会把 NPROC_REP 算错。）
+    """
+    text = "".join(lines)
+    m = re.search(r'^\s*#SBATCH\s+(?:--ntasks=|--ntasks\s+|-n\s+)(\d+)', text, re.M)
+    if m:
+        return int(m.group(1))
+    per_node = re.search(r'^\s*#SBATCH\s+--ntasks-per-node=(\d+)', text, re.M)
+    if per_node:
+        nodes = re.search(r'^\s*#SBATCH\s+(?:--nodes=|-N\s+)(\d+)', text, re.M)
+        return int(per_node.group(1)) * (int(nodes.group(1)) if nodes else 1)
+    return default
+
+
+def normalize_walltime(raw, default=None):
+    """'48' → '48:00:00'；空串 → 默认值；其它原样返回（如 '2-00:00:00'）。"""
+    default = default or default_walltime()
+    raw = (raw or "").strip()
+    if not raw:
+        return default
+    if raw.isdigit():
+        return f"{raw}:00:00"
+    return raw
+
+
+def _indent_of(line):
+    return " " * (len(line) - len(line.lstrip()))
+
+
+def rewrite_slurm_script(lines, input_file=None, output_file=None, walltime=None,
+                         job_name=None):
+    """改写提交脚本行，返回新行列表。
+
+    - INPUT_FILE / OUTPUT_FILE：命中 `VAR=` 则整行替换（保留缩进），否则补插。
+    - walltime / job_name：命中 `#SBATCH -t|--time=` / `#SBATCH -J|--job-name=` 则替换，否则补插。
+    - walltime 会先经 normalize_walltime（"48" → "48:00:00"），避免写出 Slurm 解释成 48 分钟的值。
+    - 补插位置：
+        · #SBATCH 指令 → 追加在 #SBATCH 段末尾（Slurm 要求指令在首个命令之前）
+        · 变量声明     → 紧贴模板中已有的 INPUT_FILE/OUTPUT_FILE（保持两者相邻且 INPUT 在前）；
+                         模板里一个都没有时才跟在 #SBATCH 段之后
+    """
+    if walltime is not None:
+        walltime = normalize_walltime(walltime)
+
+    new_lines = []
+    seen = {"input": False, "output": False, "time": False, "job": False}
+
+    for line in lines:
+        if input_file is not None and re.match(r'^\s*INPUT_FILE\s*=', line):
+            new_lines.append(f'{_indent_of(line)}INPUT_FILE="{input_file}"\n')
+            seen["input"] = True
+            continue
+        if output_file is not None and re.match(r'^\s*OUTPUT_FILE\s*=', line):
+            new_lines.append(f'{_indent_of(line)}OUTPUT_FILE="{output_file}"\n')
+            seen["output"] = True
+            continue
+        if walltime is not None and _TIME_RE.match(line):
+            new_lines.append(f'#SBATCH -t {walltime}\n')
+            seen["time"] = True
+            continue
+        if job_name is not None and _JOB_RE.match(line):
+            new_lines.append(f'#SBATCH -J {job_name}\n')
+            seen["job"] = True
+            continue
+        new_lines.append(line)
+
+    def _after_sbatch(rows):
+        pos = 0
+        for i, row in enumerate(rows):
+            if row.startswith("#!") or _SBATCH_RE.match(row):
+                pos = i + 1
+        return pos
+
+    batch_inject = []
+    if walltime is not None and not seen["time"]:
+        batch_inject.append(f'#SBATCH -t {walltime}\n')
+    if job_name is not None and not seen["job"]:
+        batch_inject.append(f'#SBATCH -J {job_name}\n')
+    if batch_inject:
+        pos = _after_sbatch(new_lines)
+        new_lines[pos:pos] = batch_inject
+
+    var_inject = []
+    if input_file is not None and not seen["input"]:
+        var_inject.append(f'INPUT_FILE="{input_file}"\n')
+    if output_file is not None and not seen["output"]:
+        var_inject.append(f'OUTPUT_FILE="{output_file}"\n')
+    if var_inject:
+        var_index = [i for i, row in enumerate(new_lines)
+                     if re.match(r'^\s*(INPUT_FILE|OUTPUT_FILE)\s*=', row)]
+        if var_index:
+            # 只缺一个时：缺 INPUT 就插到已有 OUTPUT 之前，缺 OUTPUT 就插到已有 INPUT 之后
+            pos = var_index[0] if not seen["input"] else var_index[-1] + 1
+        else:
+            pos = _after_sbatch(new_lines)
+        new_lines[pos:pos] = var_inject
+
+    return new_lines
+
+
+def write_slurm_script(src_path, dst_path, *, input_file=None, output_file=None,
+                       walltime=None, job_name=None, dry_run=False):
+    """读 src_path → 改写 → 写 dst_path；返回 (dst_path, lines)。"""
+    with open(src_path, "r", encoding="utf-8", errors="ignore") as fh:
+        lines = fh.readlines()
+    new_lines = rewrite_slurm_script(lines, input_file=input_file, output_file=output_file,
+                                     walltime=walltime, job_name=job_name)
+    if not dry_run:
+        with open(dst_path, "w", encoding="utf-8") as fh:
+            fh.writelines(new_lines)
+    return dst_path, new_lines
+
+
+# =========================================================================
+# 🧪 profile：内置 CPU/GPU 配方 + JSON 覆盖
+# =========================================================================
 @dataclass
 class SlurmProfile:
     """一个提交脚本配方。None 表示"按 config 自动推导"。"""
@@ -193,7 +352,7 @@ def render(profile, input_file="cp2k.inp", output_file="cp2k.out", job_name=None
     data_dir = profile.cp2k_data_dir or config.find_cp2k_data_dir()
     binary = resolve_cp2k_binary(profile, data_dir)
     sources = resolve_env_sources(profile, data_dir)
-    walltime = slurm.normalize_walltime(profile.walltime)
+    walltime = normalize_walltime(profile.walltime)
 
     out = ["#!/bin/bash\n"]
     if profile.header_comment:
@@ -307,12 +466,12 @@ def ensure_script(work_dir=".", input_file="cp2k.inp", output_file="cp2k.out", *
     动作: "reused"（已存在且原样可用）/ "rewritten"（在已有母版上改写，保留自定义）/
           "generated"（内置 profile 现场生成）。
     """
-    target = os.path.join(work_dir, slurm.DEFAULT_SCRIPT)
-    source = os.path.join(source_dir, slurm.DEFAULT_SCRIPT) if source_dir else target
+    target = os.path.join(work_dir, DEFAULT_SCRIPT)
+    source = os.path.join(source_dir, DEFAULT_SCRIPT) if source_dir else target
 
     if prefer_existing and os.path.exists(source):
-        slurm.write_slurm_script(source, target, input_file=input_file, output_file=output_file,
-                                 walltime=walltime, job_name=job_name, dry_run=dry_run)
+        write_slurm_script(source, target, input_file=input_file, output_file=output_file,
+                           walltime=walltime, job_name=job_name, dry_run=dry_run)
         return target, "rewritten"
 
     prof = get_profile(profile)

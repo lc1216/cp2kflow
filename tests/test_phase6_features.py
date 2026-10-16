@@ -9,7 +9,7 @@ from helpers import captured, read, run_silently, workdir, write
 
 from flows import conv
 from flows import restart
-from core import slurm
+import slurmgen
 from flows.aimd.utils import rebuild_inp_for_aimd
 from ase import Atoms
 
@@ -244,18 +244,18 @@ class TaskCountTests(unittest.TestCase):
     def test_ntasks_wins(self):
         lines = ["#SBATCH -N 4\n", "#SBATCH --ntasks-per-node=8\n", "#SBATCH --ntasks=64\n"]
 
-        self.assertEqual(slurm.read_task_count(lines, 1), 64)
+        self.assertEqual(slurmgen.read_task_count(lines, 1), 64)
 
     def test_nodes_times_per_node(self):
         lines = ["#SBATCH -N 2\n", "#SBATCH --ntasks-per-node=32\n"]
 
-        self.assertEqual(slurm.read_task_count(lines, 1), 64)
+        self.assertEqual(slurmgen.read_task_count(lines, 1), 64)
 
     def test_short_n_flag(self):
-        self.assertEqual(slurm.read_task_count(["#SBATCH -n 16\n"], 1), 16)
+        self.assertEqual(slurmgen.read_task_count(["#SBATCH -n 16\n"], 1), 16)
 
     def test_default_when_nothing_declared(self):
-        self.assertEqual(slurm.read_task_count(["#!/bin/bash\n"], 7), 7)
+        self.assertEqual(slurmgen.read_task_count(["#!/bin/bash\n"], 7), 7)
 
 
 class RestartBackupRotationTests(unittest.TestCase):

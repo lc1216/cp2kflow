@@ -37,7 +37,7 @@ from core import registry
 #: (a) 工作流自己要解析 BASIS/POTENTIAL 文件 —— `cell`（`flows.opt.cell_opt`）、
 #:     `dos`（`flows.esc`）走 `config.resolve_basis_files()`；
 #: (b) 会现场生成提交脚本、脚本里要 `export CP2K_DATA_DIR` —— `neb`/`neb3`/`aimd_single`/
-#:     `aimd_grad`/`restart`（提交脚本由 `core.slurmgen.render()` 写这条 export）。
+#:     `aimd_grad`/`restart`（提交脚本由 `slurmgen.render()` 写这条 export）。
 #: `geo` 不在其中：它只从 `cell_opt.inp` 母版继承路径，既不解析基组/势文件也不生成提交脚本。
 #: 独立的 `slurm` 命令也不在其中：它就是**手动**生成脚本本身，data 目录只影响脚本里那行
 #: export，探不到时该命令会当场打印"未探测到（脚本中已给出注释占位）"，用户在脚本里直接改。
@@ -49,7 +49,7 @@ MULTIWFN_COMMANDS = registry.commands_with_wizard(registry.WIZARD_MULTIWFN)
 #: （`flows.opt.cell_opt` 调 `config.transition_metal_table()`）。
 #: `dos` 不在其中：它从母版 `&KIND`/`&DFT_PLUS_U` 原样继承，不查这张表。
 TM_TABLE_COMMANDS = registry.commands_with_wizard(registry.WIZARD_TM_TABLE)
-#: 会现场生成提交脚本的命令（真实消费者：`core.slurmgen.render()`）：
+#: 会现场生成提交脚本的命令（真实消费者：`slurmgen.render()`）：
 #: `dos`/`neb`/`neb3`/`aimd_single`/`aimd_grad`/`slurm`；`restart` 只有真的会接力时才生成。
 SUBMIT_SCRIPT_COMMANDS = registry.commands_rendering_script()
 
@@ -196,7 +196,7 @@ def _ask_profile():
 
     序号与名字都接受：`[1] cpu` / `[2] gpu`，也可以直接敲 `gpu`（自定义 profile 只能敲名字）。
     """
-    from core import slurmgen
+    import slurmgen
 
     table = slurmgen.profiles()
     names = sorted(table)

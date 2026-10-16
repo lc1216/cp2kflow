@@ -11,8 +11,7 @@ from dataclasses import replace
 from unittest import mock
 
 from core import config
-from core import slurm
-from core import slurmgen
+import slurmgen
 
 from helpers import (TMP_ROOT, RuntimeOptionIsolationMixin, captured, fake_cp2k_data,
                      find_bash, run_silently, workdir, write)

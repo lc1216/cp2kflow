@@ -1,4 +1,4 @@
-"""失败分类与自动恢复（core/recovery.py）回归。
+"""失败分类与自动恢复（flows/recovery.py）回归。
 
 最要紧的两条安全性质：
 1. **只有 SCF 未收敛才改输入**；
@@ -12,7 +12,8 @@ from unittest import mock
 from helpers import captured, patched_inputs, read, run_silently, workdir, write
 
 import cp2kflow
-from core import recovery, slurm
+from flows import recovery
+import ui
 
 INPUT = """&GLOBAL
   PROJECT cp2k
@@ -84,7 +85,7 @@ class RecoverDirectoryTests(unittest.TestCase):
     def test_scf_failure_escalates_and_resubmits(self):
         with workdir("rec-scf"):
             self._fixture()
-            with mock.patch.object(slurm, "submit", return_value="777"):
+            with mock.patch.object(ui, "submit", return_value="777"):
                 result = recovery.recover_directory(".", attempts_left=3, submit=True)
 
             self.assertEqual(result["action"], "escalate_resubmit")
@@ -96,7 +97,7 @@ class RecoverDirectoryTests(unittest.TestCase):
     def test_scf_backoff_gives_up_at_top_of_ladder(self):
         with workdir("rec-scf-top"):
             self._fixture()
-            with mock.patch.object(slurm, "submit") as submit:
+            with mock.patch.object(ui, "submit") as submit:
                 first = recovery.recover_directory(".", attempts_left=3, submit=True)
                 second = recovery.recover_directory(".", attempts_left=3, submit=True)
                 third = recovery.recover_directory(".", attempts_left=3, submit=True)
@@ -109,7 +110,7 @@ class RecoverDirectoryTests(unittest.TestCase):
     def test_scf_without_attempts_changes_nothing(self):
         with workdir("rec-scf-noatt"):
             self._fixture()
-            with mock.patch.object(slurm, "submit") as submit:
+            with mock.patch.object(ui, "submit") as submit:
                 result = recovery.recover_directory(".", attempts_left=0, submit=True)
 
             self.assertEqual(result["action"], "give_up")
@@ -119,7 +120,7 @@ class RecoverDirectoryTests(unittest.TestCase):
     def test_transient_node_failure_resubmits_unchanged_input(self):
         with workdir("rec-node"):
             self._fixture(log=NODE_LOG)
-            with mock.patch.object(slurm, "submit", return_value="888"):
+            with mock.patch.object(ui, "submit", return_value="888"):
                 result = recovery.recover_directory(".", attempts_left=3, submit=True)
 
             self.assertEqual(result["action"], "resubmit_same")
@@ -129,7 +130,7 @@ class RecoverDirectoryTests(unittest.TestCase):
     def test_timeout_never_auto_resubmits(self):
         with workdir("rec-timeout"):
             self._fixture(log=TIMEOUT_LOG)
-            with mock.patch.object(slurm, "submit") as submit:
+            with mock.patch.object(ui, "submit") as submit:
                 result = recovery.recover_directory(".", attempts_left=3, submit=True)
 
             self.assertEqual(result["action"], "manual")
@@ -140,7 +141,7 @@ class RecoverDirectoryTests(unittest.TestCase):
         for name, log in (("rec-mem", MEMORY_LOG), ("rec-disk", DISK_LOG)):
             with self.subTest(log=log.strip()), workdir(name):
                 self._fixture(log=log)
-                with mock.patch.object(slurm, "submit") as submit:
+                with mock.patch.object(ui, "submit") as submit:
                     result = recovery.recover_directory(".", attempts_left=3, submit=True)
 
                 self.assertEqual(result["action"], "manual")
@@ -156,7 +157,7 @@ class RecoverDirectoryTests(unittest.TestCase):
     def test_dry_submit_reports_without_submitting(self):
         with workdir("rec-nosubmit"):
             self._fixture()
-            with mock.patch.object(slurm, "submit") as submit:
+            with mock.patch.object(ui, "submit") as submit:
                 result = recovery.recover_directory(".", attempts_left=2, submit=False)
 
             submit.assert_not_called()
@@ -185,7 +186,7 @@ class RecoverCliTests(unittest.TestCase):
     def test_cli_escalates_on_scf_and_prints_resubmit(self):
         with workdir("rec-cli-scf"):
             self._fixture()
-            with mock.patch.object(slurm, "submit") as submit, patched_inputs(["3", ""]):
+            with mock.patch.object(ui, "submit") as submit, patched_inputs(["3", ""]):
                 _, output = run_silently(cp2kflow.main, ["recover", ".", "--no-submit"])
 
             submit.assert_not_called()          # --no-submit：只升级 + 回显手动命令
@@ -195,7 +196,7 @@ class RecoverCliTests(unittest.TestCase):
     def test_cli_escalates_on_scf_and_resubmits_by_default(self):
         with workdir("rec-cli-scf-default"):
             self._fixture()
-            with mock.patch.object(slurm, "submit", return_value="4242") as submit, \
+            with mock.patch.object(ui, "submit", return_value="4242") as submit, \
                  patched_inputs(["3", ""]):
                 _, output = run_silently(cp2kflow.main, ["recover", "."])
 
@@ -207,7 +208,7 @@ class RecoverCliTests(unittest.TestCase):
         with workdir("rec-cli-state"):
             self._fixture(log=SCF_FAILED)
             # 提问：次数回车（默认 1）/ 按 Slurm 状态判定 = y / 状态 = OUT_OF_MEMORY
-            with mock.patch.object(slurm, "submit") as submit, \
+            with mock.patch.object(ui, "submit") as submit, \
                  patched_inputs(["", "y", "OUT_OF_MEMORY"]):
                 _, output = run_silently(cp2kflow.main, ["recover", "."])
 
