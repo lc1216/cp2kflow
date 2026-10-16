@@ -13,6 +13,49 @@ from ..common import (ase_read, parse_last_frame, find_structure_file, load_inhe
 from .utils import (rebuild_inp_for_aimd, normalize_barostat_virial, barostat_virial_help,
                     is_constant_pressure_ensemble)
 
+#: 批量提交时"每波等待结束"的墙钟上限（秒）；查询失败时 `slurm.wait_for` 会保守地继续等，
+#: 因此这里必须有上限，保证后台守护进程一定能在有限时间内退出。
+WAVE_WAIT_TIMEOUT_SECONDS = 24 * 3600
+
+
+def _submit_gradient_waves(work_dir, *, sub_dirs, max_parallel=0, dry_run=False,
+                           timeout=WAVE_WAIT_TIMEOUT_SECONDS,
+                           log_file_path=None, log=None):
+    """批量提交梯度子任务（`--max-parallel` 时逐波提交并**等待上一波结束**）。
+
+    这是 aimd_grad 唯一的"等待"环节，抽成可调用对象后由 `ui.daemonize()` 决定跑在哪：
+
+    - POSIX：后台守护进程里逐波提交+等待，命令行提交完即可返回；
+    - 没有 `os.fork` 的平台（Windows 开发机）：前台阻塞执行，行为与改动前一致；
+    - `--no-submit`：不起守护，只回显不提交。
+
+    三条路径共用这一个函数，因此不存在会漂移的第二份实现。
+    """
+    def _log(message=""):
+        if log is not None:
+            log(message)
+
+    if dry_run:
+        # 演练模式：只回显将执行的批量提交命令（与改动前逐字一致）
+        print(f"[--no-submit] 以下为将执行的批量提交命令（{len(sub_dirs)} 个，未真正提交）:")
+        slurm.submit_many(sub_dirs, dry_run=True)
+        return []
+
+    if not sub_dirs:
+        return []
+
+    wave_note = f"（每波最多 {max_parallel} 个，等待上一波结束）" if max_parallel else ""
+    print(f"🚀 开始批量提交 {len(sub_dirs)} 个梯度任务{wave_note}...")
+    _log(f"[守护] 开始批量提交 {len(sub_dirs)} 个梯度任务{wave_note}")
+    submitted = slurm.submit_many(sub_dirs, max_parallel=max_parallel, timeout=timeout)
+    ok = sum(1 for jid in submitted.values() if jid)
+    print(f"\n🎉 提交完毕：成功 {ok} / {len(sub_dirs)}")
+    for directory, job_id in submitted.items():
+        print(f"  -> {os.path.basename(directory):<28} {job_id or '未提交'}")
+        _log(f"[守护] {os.path.basename(directory)} -> {job_id or '未提交'}")
+    return list(submitted.items())
+
+
 def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mult=None,
                            submit=True, max_parallel=0, dry_run=False, profile="cpu",
                            velocity_seed=None, keep_inherited_velocity=False,
@@ -317,18 +360,27 @@ def run_aimd_grad_workflow(target_dir="gradient_md", spin=None, charge=None, mul
                 if os.path.isdir(os.path.join(target_dir, d))]
 
     if dry_run:
+        # --no-submit：不起守护、不提交，只回显（与改动前逐字一致）。
+        # 这里不经 daemonize，是因为全局提交开关此刻已关闭，daemonize 也只会同步回显一遍。
         print(f"[--no-submit] 以下为将执行的批量提交命令（{len(sub_dirs)} 个，未真正提交）:")
         slurm.submit_many(sub_dirs, dry_run=True)
         return
 
     if submit:
-        wave_note = f"（每波最多 {max_parallel} 个，等待上一波结束）" if max_parallel else ""
-        print(f"🚀 开始批量提交 {len(sub_dirs)} 个梯度任务{wave_note}...")
-        submitted = slurm.submit_many(sub_dirs, max_parallel=max_parallel)
-        ok = sum(1 for jid in submitted.values() if jid)
-        print(f"\n🎉 提交完毕：成功 {ok} / {len(sub_dirs)}")
-        for work_dir, job_id in submitted.items():
-            print(f"  -> {os.path.basename(work_dir):<28} {job_id or '未提交'}")
+        # "逐波提交 + 等待上一波"只有一份实现：交给 ui.daemonize()。
+        #   · POSIX：double-fork 进后台，命令行提交完即可返回（日志路径一并打印）；
+        #   · 无 os.fork 的平台（本机 Windows）：前台阻塞执行，行为与改动前完全一致；
+        #   · --no-submit（全局提交开关关闭）：不起守护，只写日志并当轮同步执行。
+        daemon_log = os.path.join(target_dir, "aimd_grad.daemon.log")
+        _daemon = ui.daemonize(
+            _submit_gradient_waves,
+            target_dir,
+            sub_dirs=sub_dirs, max_parallel=max_parallel, dry_run=dry_run,
+            log_file=daemon_log,
+        )
+        if isinstance(_daemon, int) and _daemon > 1:
+            print(f"  -> 批量提交与逐波等待已交给后台守护进程（PID {_daemon}）继续执行；")
+            print(f"     跟进进度: tail -f {os.path.abspath(daemon_log)}")
     else:
         print("💡 提示：本次只建档不提交（调用方显式 submit=False）。")
         print("   · 默认行为是建档后直接批量提交： python cp2kflow.py aimd_grad <目录>"

@@ -4,6 +4,7 @@
 """
 
 import os
+import sys
 import unittest
 from unittest import mock
 
@@ -17,6 +18,15 @@ class FakeCompleted:
         self.returncode = returncode
         self.stdout = stdout
         self.stderr = stderr
+
+
+def _empty_query_command():
+    """一个"跑得起来、但什么都不输出"的队列命令 stub（= 查询成功但无记录）。
+
+    用仓库既有的 `FLOW_SQUEUE_CMD` / `FLOW_SACCT_CMD` 注入机制（见 test_slurm_injection.py），
+    这样"查不到"走的是**真实子进程**，与"查询失败（命令不存在）"彻底分开。
+    """
+    return '"{}" -c "pass"'.format(sys.executable)
 
 
 def make_runner(*, squeue="", sacct="", sbatch_stdout="Submitted batch job 4242",
@@ -149,13 +159,71 @@ class WaitForTests(unittest.TestCase):
         self.assertEqual(slept, [], "已结束就不该再睡")
 
     def test_unknown_needs_grace_cycles(self):
-        """刚提交时 Slurm 可能还没登记：连续 grace 次查不到才算结束。"""
+        """连续 grace 次**查询成功但查不到**（队列空、sacct 也空）才算结束。
+
+        注意与下一条的区别：这里 `job_state` 与两条队列查询**都成功**（只是没有记录），
+        所以走的是"宽限期"路径；查询**失败**则完全不消耗宽限次数。
+        """
         slept = []
-        with mock.patch.object(slurm, "job_state", lambda jid: slurm.UNKNOWN_STATE):
+        clock = iter([0.0, 0.0, 0.0, 0.0])
+        with mock.patch.object(slurm, "job_state", lambda jid: slurm.UNKNOWN_STATE), \
+             mock.patch.dict(os.environ,
+                             {"FLOW_SQUEUE_CMD": _empty_query_command(),
+                              "FLOW_SACCT_CMD": _empty_query_command()}), \
+             mock.patch.object(slurm.time, "monotonic", lambda: next(clock)):
             result = slurm.wait_for(["1"], grace_cycles=2, poll_seconds=5, sleep=slept.append)
 
         self.assertEqual(slept, [5], "第一次 UNKNOWN 应先等待一次再复查")
         self.assertFalse(result.timed_out)
+
+    def test_query_failure_does_not_end_the_wait_as_finished(self):
+        """**本次语义变更的核心**：查询本身失败 ≠ 作业跑完了。
+
+        旧行为：`job_state` 的 UNKNOWN（无论是"查不到"还是"查询失败"）连续 grace 次
+        就被当成"作业已离开队列"，`wait_for` 返回 `timed_out=False` —— 控制节点抖动
+        会让后处理读到半成品。新行为：查询失败不消耗宽限次数、只告警并继续等，
+        出口是 `timeout` 或"连续失败轮数上限"，**且必须标成 timed_out=True**。
+        """
+        fake_run, calls = make_runner(missing={"squeue", "sacct"})
+        slept = []
+        clock = iter([0.0, 100.0, 100.0, 100.0])
+        with mock.patch.object(slurm, "_run", fake_run), \
+             mock.patch.object(slurm.time, "monotonic", lambda: next(clock)), \
+             captured() as buf:
+            result = slurm.wait_for(["7"], poll_seconds=3, grace_cycles=1, timeout=30,
+                                    query_failure_limit=1, sleep=slept.append)
+
+            self.assertTrue(result.timed_out, "查询失败不能结束等待，只能超时/失败上限收尾")
+            self.assertEqual(result.states, {"7": slurm.UNKNOWN_STATE})
+            self.assertFalse(result.all_successful())
+            self.assertEqual(slept, [], "查询失败不消耗宽限次数：grace_cycles=1 时直接走失败上限")
+            self.assertIn("队列查询失败", buf.getvalue())
+            self.assertIn("保守判定", buf.getvalue())
+            self.assertIn("停止等待", buf.getvalue())
+        self.assertTrue(calls, "查询失败期间仍应继续轮询队列")
+
+    def test_query_failure_budget_is_separate_from_grace_cycles(self):
+        """查询失败有独立预算：同一轮里"查不到"的宽限照样生效，失败则不消耗宽限。"""
+        fake_run, _calls = make_runner(squeue="", sacct="")
+        slept = []
+        with mock.patch.object(slurm, "_run", fake_run), captured():
+            result = slurm.wait_for(["7"], grace_cycles=3, poll_seconds=2, sleep=slept.append)
+
+        self.assertFalse(result.timed_out, "查询成功但查不到：走宽限期，正常结束")
+        self.assertEqual(slept, [2, 2], "grace_cycles=3 → 前两轮等待后复查")
+
+    def test_query_failure_limit_stops_an_endless_daemon(self):
+        """查询一直失败时守护进程仍然有限退出（不会被拖成僵尸，也不谎报完成）。"""
+        fake_run, _calls = make_runner(missing={"squeue", "sacct"})
+        slept = []
+        with mock.patch.object(slurm, "_run", fake_run), captured() as buf:
+            result = slurm.wait_for(["7"], poll_seconds=1, grace_cycles=5,
+                                    query_failure_limit=3, sleep=slept.append)
+
+        self.assertTrue(result.timed_out)
+        self.assertEqual(slept, [1, 1], "失败 3 轮后停止（每轮之间等待一次）")
+        self.assertIn("停止等待", buf.getvalue())
+        self.assertIn("不能据此认为作业已完成", buf.getvalue())
 
     def test_timeout_while_still_running(self):
         clock = iter([0.0, 0.0, 100.0, 100.0, 100.0])

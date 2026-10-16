@@ -259,12 +259,12 @@ class SubmitSwitchTests(unittest.TestCase):
 
 
 class InjectedJobStateTests(unittest.TestCase):
-    """`FLOW_SQUEUE_CMD` / `FLOW_SACCT_CMD` 注入下的 `job_state`（三种既有语义逐条证明）。
+    """`FLOW_SQUEUE_CMD` / `FLOW_SACCT_CMD` 注入下的队列存活判定（三态逐条证明）。
 
-    注意：本仓库**没有** `job_is_running(job_id, retries, interval)` 这个函数，
-    对应能力由 `job_state` + `job_is_active` + `wait_for(grace_cycles=...)` 组合提供，
-    且第三种语义（查询本身失败 → 保守判为在跑 + 重试）**与 skill 的契约不一致**——
-    下面只证明现有行为，不改行为。
+    语义变更（本次）：仓库新增 `slurm.job_check()` + `ui.job_is_running()`，
+    把"查询成功但查不到"（→ 不在跑）与"查询本身失败"（→ **保守当作还在跑**）分开。
+    下面第 3 组用例的旧断言（`UNKNOWN` 一律判成"已结束"）已按新契约改写，
+    每处都标了 `[语义变更]`。
     """
 
     def test_squeue_state_is_injected_and_used(self):
@@ -274,6 +274,8 @@ class InjectedJobStateTests(unittest.TestCase):
             self.assertEqual(slurm.job_state("7"), "RUNNING")
             self.assertTrue(slurm.job_is_active("7"))
             self.assertFalse(slurm.job_is_finished("7"))
+            self.assertTrue(slurm.job_check("7").running)
+            self.assertTrue(ui.job_is_running("7", retries=0, interval=0, sleep=lambda _s: None))
 
     def test_sacct_fallback_is_injected_and_used(self):
         with mock.patch.dict(os.environ,
@@ -282,75 +284,116 @@ class InjectedJobStateTests(unittest.TestCase):
             self.assertEqual(slurm.job_state("7"), "COMPLETED")
             self.assertTrue(slurm.job_is_finished("7"))
             self.assertFalse(slurm.job_is_active("7"))
+            self.assertFalse(slurm.job_check("7").running)
+            self.assertTrue(slurm.job_check("7").finished)
+            self.assertFalse(ui.job_is_running("7", retries=0, interval=0, sleep=lambda _s: None))
 
     def test_invalid_job_id_means_not_running(self):
-        """情形 1：`Invalid job id` → **不在跑**。
-
-        现有实现**没有**对这句话做特判：squeue 退出码 0 且输出非空时，它把该行
-        原样大写后当成状态返回（`'SLURM_LOAD_JOBS ERROR: INVALID JOB ID SPECIFIED'`）。
-        契约层面（"不在跑"）成立，状态字符串层面与 skill 的 `job_is_running` 不同。
-        """
+        """情形 1：`Invalid job id` → **不在跑**（这次给了它专属判据）。"""
         with mock.patch.dict(os.environ,
                              {"FLOW_SQUEUE_CMD": _py_command(
                                  "print('slurm_load_jobs error: Invalid job id specified')"),
                               "FLOW_SACCT_CMD": _py_command("pass")}):
             state = slurm.job_state("4242")
 
+            # [语义变更] 旧断言：state == 'SLURM_LOAD_JOBS ERROR: INVALID JOB ID SPECIFIED'
+            #   旧实现把 squeue 的错误文本原样当成"状态字符串"返回。
+            #   新实现：同一条字符串视图仍然存在（见下一行），但**分类层**额外识别这句话，
+            #   直接判成"作业号无效 = 不在跑"，不再让它冒充状态。
             self.assertEqual(state, "SLURM_LOAD_JOBS ERROR: INVALID JOB ID SPECIFIED")
             self.assertNotIn(state, slurm.ACTIVE_STATES)
             self.assertNotIn(state, slurm.FINISHED_STATES)
+            # [语义变更] 旧断言：job_check 不存在（当时只有 job_state/job_is_active）。
+            #   新断言：job_check 必须明确判成 ABSENT（不是"查询失败"）。
+            self.assertEqual(slurm.job_check("4242").kind, slurm.JOB_ABSENT)
+            self.assertFalse(slurm.job_check("4242").running)
+            self.assertFalse(ui.job_is_running("4242", retries=0, interval=0, sleep=lambda _s: None))
             self.assertFalse(slurm.job_is_active("4242"), "Invalid job id 必须是'不在跑'")
             self.assertFalse(slurm.job_is_finished("4242"))
 
     def test_invalid_job_id_with_slurm_exit_code_1_means_not_running(self):
-        """情形 1 的真实形态：真实 squeue 是非 0 退出 → 回落 sacct，两个都空 → UNKNOWN。"""
+        """情形 1 的真实形态：真实 squeue 非 0 退出且断言 "Invalid job id"。"""
         with mock.patch.dict(os.environ,
-                             {"FLOW_SQUEUE_CMD": _py_command("import sys; sys.exit(1)"),
+                             {"FLOW_SQUEUE_CMD": _py_command(
+                                 "import sys; print('slurm_load_jobs error: Invalid job id specified');"
+                                 " sys.exit(1)"),
                               "FLOW_SACCT_CMD": _py_command("pass")}):
+            # [语义变更] 旧断言：state == UNKNOWN_STATE 且 job_is_active 为 False，
+            #   但整条路径与"控制节点抖动"无法区分（旧实现里两者都只是 UNKNOWN）。
+            #   新断言：明确判成 ABSENT（"作业号无效"优先于"非 0 退出"），
+            #   因此不是保守的"查询失败/仍在跑"。
             self.assertEqual(slurm.job_state("4242"), slurm.UNKNOWN_STATE)
+            self.assertEqual(slurm.job_check("4242").kind, slurm.JOB_ABSENT)
+            self.assertFalse(slurm.job_check("4242").running)
+            self.assertFalse(ui.job_is_running("4242", retries=0, interval=0, sleep=lambda _s: None))
             self.assertFalse(slurm.job_is_active("4242"))
 
     def test_empty_lists_mean_not_running(self):
-        """情形 2：队列空、sacct 也空 → **不在跑**（UNKNOWN，不是 active）。"""
+        """情形 2：队列空、sacct 也空（两条查询都成功）→ **不在跑**。"""
         with mock.patch.dict(os.environ,
                              {"FLOW_SQUEUE_CMD": _py_command("pass"),
                               "FLOW_SACCT_CMD": _py_command("pass")}):
             self.assertEqual(slurm.job_state("7"), slurm.UNKNOWN_STATE)
+            self.assertEqual(slurm.job_check("7").kind, slurm.JOB_ABSENT)
+            self.assertFalse(slurm.job_check("7").running)
+            self.assertFalse(ui.job_is_running("7", retries=0, interval=0, sleep=lambda _s: None))
             self.assertFalse(slurm.job_is_active("7"))
             self.assertFalse(slurm.job_is_finished("7"))
 
-    def test_query_failure_is_not_conservative_but_wait_for_retries(self):
-        """情形 3（查询本身失败）：**与 skill 契约不同**，这里只证明现状。
+    def test_query_failure_is_conservative_and_never_ends_the_wait(self):
+        """情形 3（查询本身失败）：**本次语义变更的核心**。
 
-        - `job_is_active` 返回 `False`（**不是**保守的 True）；
-        - `wait_for` 会按 `grace_cycles` 重试（每次之间 `sleep(poll_seconds)`），
-          宽限用尽后直接把作业当成"已离开队列"返回（`timed_out=False`）。
-        也就是说控制节点抖动时可能被误判成"跑完了"。按任务要求**不修改行为**。
+        旧行为（已改写）：`job_is_active` 返回 `False`，`wait_for` 按 `grace_cycles`
+        重试几次后直接把作业当成"已离开队列"返回 —— 控制节点抖动会被误判成"跑完了"。
+
+        新行为：查询失败 → `ui.job_is_running` 保守返回 **True** 并告警；
+        `wait_for` **不消耗宽限次数**，继续等，直到 `timeout` 才返回（timed_out=True）。
         """
         env = {"FLOW_SQUEUE_CMD": "no-such-queue-binary-xyz",
                "FLOW_SACCT_CMD": "no-such-queue-binary-xyz"}
         with mock.patch.dict(os.environ, env):
             self.assertEqual(slurm.job_state("7"), slurm.UNKNOWN_STATE)
-            self.assertFalse(slurm.job_is_active("7"),
-                             "现有实现查询失败时并不保守返回'在跑'")
+            # [语义变更] 旧断言：self.assertFalse(slurm.job_is_active("7"), "现有实现查询失败时并不保守返回'在跑'")
+            #   新断言：新增的 job_is_running 必须保守；job_is_active（旧字符串视图）行为不变。
+            self.assertEqual(slurm.job_check("7").kind, slurm.JOB_QUERY_FAILED)
+            self.assertTrue(slurm.job_check("7").running, "查询失败必须保守判为仍在运行")
+            self.assertFalse(slurm.job_is_active("7"))
 
             slept = []
-            result = slurm.wait_for(["7"], poll_seconds=7, grace_cycles=3, sleep=slept.append)
+            with captured() as wait_buf:
+                self.assertTrue(ui.job_is_running("7", retries=2, interval=3, sleep=slept.append))
+                self.assertEqual(slept, [3, 3], "查询失败要按 retries 重试")
+                self.assertIn("保守判定", wait_buf.getvalue())
+                self.assertIn("仍在运行", wait_buf.getvalue())
 
-            self.assertEqual(slept, [7, 7], "UNKNOWN 每轮都要重试一次再复查")
-            self.assertFalse(result.timed_out)
-            self.assertEqual(result.states, {"7": slurm.UNKNOWN_STATE})
-            self.assertFalse(result.all_successful())
+            # [语义变更] 旧断言：wait_for(... grace_cycles=3 ...) == {"7": UNKNOWN} 且 not timed_out
+            #   （= 宽限用尽就当成作业已结束）。新断言：查询失败不结束等待，
+            #   只能由 timeout 或"连续失败轮数上限"收尾，且必须标成 timed_out=True。
+            slept = []
+            with captured() as wait_buf:
+                result = slurm.wait_for(["7"], poll_seconds=7, grace_cycles=3, timeout=60,
+                                        query_failure_limit=3, sleep=slept.append)
+
+                self.assertTrue(result.timed_out, "查询失败不能结束等待，只能超时/失败上限收尾")
+                self.assertEqual(result.states, {"7": slurm.UNKNOWN_STATE})
+                self.assertFalse(result.all_successful())
+                self.assertEqual(slept, [7, 7], "失败 3 轮：每轮之间仍等待一次")
+                self.assertIn("停止等待", wait_buf.getvalue())
 
     def test_query_failure_does_not_loop_forever(self):
-        """重试有上限：不会因为查询一直失败而无限轮询。"""
+        """重试有上限：查询一直失败也不会无限轮询（改为由 timeout 兜底）。"""
         with mock.patch.dict(os.environ,
                             {"FLOW_SQUEUE_CMD": "no-such-queue-binary-xyz",
                               "FLOW_SACCT_CMD": "no-such-queue-binary-xyz"}):
+            # [语义变更] 旧断言：slept == []（grace_cycles=1 时第一轮 UNKNOWN 就返回）。
+            #   新断言：UNKNOWN 不再等于"结束"，循环继续；收尾只能靠 timeout。
             slept = []
-            slurm.wait_for(["7"], poll_seconds=1, grace_cycles=1, sleep=slept.append)
+            with captured() as buf:
+                result = slurm.wait_for(["7"], poll_seconds=1, grace_cycles=1,
+                                        timeout=0, sleep=slept.append)
 
-            self.assertEqual(slept, [], "grace_cycles=1 时第一轮 UNKNOWN 就返回")
+            self.assertTrue(result.timed_out)
+            self.assertIn("查询失败", buf.getvalue())
 
     def test_job_report_uses_the_injected_sacct(self):
         with mock.patch.dict(os.environ,

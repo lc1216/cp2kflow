@@ -14,6 +14,29 @@ from ..common import (ase_read, ase_write, parse_last_frame, find_structure_file
 from .utils import (rebuild_inp_for_aimd, normalize_barostat_virial, barostat_virial_help,
                     is_constant_pressure_ensemble)
 
+
+def _submit_single_aimd(work_dir, *, dry_run=False, log_file_path=None, log=None):
+    """提交单点 AIMD 作业（统一走 `ui.submit_task`）。
+
+    单点 AIMD 是"投递后即返回"的任务：本命令**没有**等待环节，因此这里的"后处理"
+    只有提交确认与结果回显。仍把它抽成可调用对象并交给 `ui.daemonize()`，理由是：
+
+    - 与 neb / aimd_grad 保持同一形状（"提交 + 收尾"都经由 daemonize）；
+    - POSIX 上命令行提交完即可返回，收尾输出随 stdout 重定向进守护日志；
+    - 没有 `os.fork` 的平台（Windows 开发机）与 `--no-submit` 演练模式下
+      由 daemonize **前台同步执行**，用户可见输出与改动前逐字一致。
+    """
+    def _log(message=""):
+        if log is not None:
+            log(message)
+
+    job_id = ui.submit_task(work_dir, dry_run=dry_run, submit=True)
+    if job_id:
+        _log(f"[守护] AIMD 作业已提交: Job ID {job_id}")
+    else:
+        _log("[守护] AIMD 作业未提交（演练模式或提交失败）")
+    return job_id
+
 def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
                              dry_run=False, profile="cpu",
                              velocity_seed=None, keep_inherited_velocity=False,
@@ -176,6 +199,18 @@ def run_aimd_single_workflow(target_dir="md", spin=None, charge=None, mult=None,
 
     print(f"\n✅ AIMD1 工作区建档完毕: {os.path.abspath(target_dir)}")
 
-    # 无需询问，默认直接自动递交（统一走 ui.submit_task；
-    # 命令行 --no-submit 会以 dry_run=True 传进来，此时只回显、不提交）
-    ui.submit_task(target_dir, dry_run=dry_run, submit=True)
+    # 提交 + 收尾只有一份实现：交给 ui.daemonize()。
+    #   · POSIX：进后台守护，命令行提交完即可返回（日志路径一并打印）；
+    #   · 无 os.fork 的平台（本机 Windows）：前台阻塞执行，行为与改动前完全一致；
+    #   · --no-submit（全局提交开关关闭）：不起守护，只写日志并当轮同步执行。
+    # 单点 AIMD 没有等待环节，守护只负责提交与收尾，因此不会长时间占用命令行。
+    daemon_log = os.path.join(target_dir, "aimd_single.daemon.log")
+    _daemon = ui.daemonize(
+        _submit_single_aimd,
+        target_dir,
+        dry_run=dry_run,
+        log_file=daemon_log,
+    )
+    if isinstance(_daemon, int) and _daemon > 1:
+        print(f"  -> 提交收尾已交给后台守护进程（PID {_daemon}）继续执行；")
+        print(f"     跟进进度: tail -f {os.path.abspath(daemon_log)}")
