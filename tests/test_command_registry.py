@@ -25,6 +25,7 @@ from helpers import captured, patched_inputs
 
 import clihelp
 import cp2kflow
+import wizard
 from core import config
 from core import registry
 from core import spec
@@ -219,22 +220,25 @@ class ConsumerParityTests(unittest.TestCase):
         return expected
 
     def _asked(self, entry, generates_script=None):
-        """跑一遍执行向导，记录它到底问了什么（探测一律"失败"，把所有按需项都逼出来）。"""
+        """跑一遍执行向导，记录它到底问了什么（探测一律"失败"，把所有按需项都逼出来）。
+
+        向导已下沉到根目录的 `wizard.py`：调用点走模块对象，补丁必须打在属主模块上。
+        """
         asked = []
-        with mock.patch.object(cp2kflow, "_ask_data_dir",
+        with mock.patch.object(wizard, "_ask_data_dir",
                                lambda: asked.append(registry.WIZARD_DATA_DIR)), \
-             mock.patch.object(cp2kflow, "_ask_multiwfn",
+             mock.patch.object(wizard, "_ask_multiwfn",
                                lambda: asked.append(registry.WIZARD_MULTIWFN)), \
-             mock.patch.object(cp2kflow, "_ask_tm_table",
+             mock.patch.object(wizard, "_ask_tm_table",
                                lambda: asked.append(registry.WIZARD_TM_TABLE)), \
-             mock.patch.object(cp2kflow, "_ask_slurm_profiles",
+             mock.patch.object(wizard, "_ask_slurm_profiles",
                                lambda: asked.append(registry.WIZARD_PROFILES)), \
-             mock.patch.object(cp2kflow, "_ask_cp2k_bin",
+             mock.patch.object(wizard, "_ask_cp2k_bin",
                                lambda: asked.append(registry.WIZARD_CP2K_BIN)), \
              mock.patch.object(config, "find_cp2k_data_dir", return_value=None), \
-             mock.patch.object(cp2kflow, "_multiwfn_found", return_value=False), \
+             mock.patch.object(wizard, "_multiwfn_found", return_value=False), \
              captured():
-            cp2kflow._prepare_command(entry.name, generates_script=generates_script)
+            wizard._prepare_command(entry.name, generates_script=generates_script)
         return asked
 
     def test_e_wizard_questions_come_from_the_table(self):
@@ -272,7 +276,7 @@ class ConsumerParityTests(unittest.TestCase):
             module = importlib.import_module(module_name)
             seen = {}
             with mock.patch.object(cp2kflow, "_ASKERS", askers), \
-                 mock.patch.object(cp2kflow, "_prepare_command"), \
+                 mock.patch.object(wizard, "_prepare_command"), \
                  mock.patch.object(module, func_name,
                                    lambda *a, **kw: seen.update(args=a, kwargs=kw)), \
                  captured():
@@ -307,7 +311,7 @@ class ConsumerParityTests(unittest.TestCase):
             module_name, func_name = entry.dispatch_target()
             module = importlib.import_module(module_name)
             seen = {}
-            with mock.patch.object(cp2kflow, "_prepare_command"), \
+            with mock.patch.object(wizard, "_prepare_command"), \
                  mock.patch.object(cp2kflow, "_ASKERS", stub_askers), \
                  mock.patch.object(module, func_name,
                                    lambda *a, **kw: seen.update(kw)), \
@@ -404,7 +408,7 @@ class OneRowPlusOneModuleTests(unittest.TestCase):
             self.assertIs(cp2kflow.resolve_command("synthetic_probe"), self.SYNTHETIC)
             with mock.patch.object(_synthetic_flow, "run_synthetic_probe_workflow",
                                    lambda *a, **kw: seen.update(args=a, kwargs=kw)), \
-                 mock.patch.object(cp2kflow, "_prepare_command"), \
+                 mock.patch.object(wizard, "_prepare_command"), \
                  patched_inputs([""]):
                 code = cp2kflow.main(["synthetic_probe", "--no-submit"])
 
@@ -416,12 +420,12 @@ class OneRowPlusOneModuleTests(unittest.TestCase):
         with self._registered(), captured() as buf:
             clihelp.print_help_menu()
             asked = []
-            with mock.patch.object(cp2kflow, "_ask_slurm_profiles",
+            with mock.patch.object(wizard, "_ask_slurm_profiles",
                                    lambda: asked.append(registry.WIZARD_PROFILES)), \
-                 mock.patch.object(cp2kflow, "_ask_cp2k_bin",
+                 mock.patch.object(wizard, "_ask_cp2k_bin",
                                    lambda: asked.append(registry.WIZARD_CP2K_BIN)), \
                  captured():
-                cp2kflow._prepare_command("synthetic_probe")
+                wizard._prepare_command("synthetic_probe")
 
         # 没有分组的条目被兜底到【其他命令】——菜单永远漏不掉命令
         self.assertIn("【🧩 其他命令】", buf.getvalue())

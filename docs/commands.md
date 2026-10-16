@@ -87,10 +87,10 @@
 
 | 消费者 | 怎么派生 |
 |---|---|
-| CLI 路由 `cp2kflow.py` | `registry.lookup()` 查表 → 通用分派（`target` + `prompts`）或具名处理器（`handler`） |
+| CLI 路由 `cp2kflow.py` | `registry.lookup()` 查表 → 通用分派（`target` + `prompts`）或具名处理器（`handler`）；入口文件只放 `main()` + 路由 |
 | 帮助菜单 `clihelp.print_help_menu()` | 表里的 `group` / `directory` / `summary` 直接渲染（分组标题在 `clihelp._GROUP_TITLES`） |
 | spec 的 `WORKFLOW_TARGETS` / `PROMPT_ORDERS` | `registry.workflow_targets()` / `registry.prompt_orders()` |
-| 执行向导（按需提问） | 表里的 `wizard` 字段；`renders_submit_script` 决定脚本相关两项问不问 |
+| 执行向导（按需提问） | 表里的 `wizard` 字段；实现是 `wizard.py:_prepare_command()`；`renders_submit_script` 决定脚本相关两项问不问 |
 
 **加一条命令 = 注册表加一行 + 新写一个工作流模块**（模块对外暴露
 `run_<name>_workflow(...)`，与既有工作流同款约定），`cp2kflow.py` / `clihelp.py` /
@@ -104,7 +104,7 @@
 | `name` / `aliases` | 规范名与别名（大小写不敏感） |
 | `group` / `directory` / `summary` | 菜单分组、在哪个目录执行、一行作用 |
 | `target` | `(模块点分路径, 函数名)`：通用分派的落点，同名 spec workflow 也用它 |
-| `handler` | 需要专门编排时（位置参数规则/子命令/就地升级/生成脚本/打印菜单）指向 `cp2kflow._HANDLERS` 里的实现 |
+| `handler` | 需要专门编排时（位置参数规则/子命令/就地升级/生成脚本/打印菜单）指向 `handlers.py:_HANDLERS` 里的实现（`cp2kflow._HANDLERS` 是同一个字典的再导出） |
 | `wizard` | 进入工作流之前"按需才问"的问题键（`data_dir` / `multiwfn` / `tm_table` / `profiles` / `cp2k_bin`） |
 | `data_dir_requires_generated_script` | 只有现场生成提交脚本时才消费 data 目录（目前只有 `restart`） |
 | `prompts` | 编排提问键；顺序即提问顺序，答案作为关键字参数下发给工作流 |

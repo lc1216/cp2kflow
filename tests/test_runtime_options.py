@@ -30,6 +30,7 @@ from helpers import (
 )
 
 import cp2kflow
+import wizard
 from core import config
 from core import slurm
 from core import slurmgen
@@ -140,11 +141,12 @@ class WizardPromptTests(RuntimeOptionIsolationMixin, unittest.TestCase):
 
     def _prepare(self, cmd, answers=(), data_dir=None, multiwfn_available=True,
                  generates_script=None):
+        # 向导已下沉到根目录的 `wizard.py`：调用点走模块对象，补丁必须打在属主模块上
         with mock.patch.object(config, "find_cp2k_data_dir", return_value=data_dir), \
-             mock.patch.object(cp2kflow, "_multiwfn_found", return_value=multiwfn_available), \
+             mock.patch.object(wizard, "_multiwfn_found", return_value=multiwfn_available), \
              recorded_inputs(list(answers)) as prompts:
             with captured() as buf:
-                cp2kflow._prepare_command(cmd, generates_script=generates_script)
+                wizard._prepare_command(cmd, generates_script=generates_script)
         return buf.getvalue(), prompts
 
     # ---- CP2K data 目录 -------------------------------------------------

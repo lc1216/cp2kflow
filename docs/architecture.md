@@ -1,19 +1,24 @@
 # 目录结构与模块职责
 
-根目录只保留**入口文件**，实现全部收进两个包：
+根目录只保留**入口层**（入口 + 它的支撑模块 + 展示层），实现全部收进两个包：
 
 ```
 cp2kflow-ui/
-├── cp2kflow.py          # CLI 入口：解析开关 → 路由到工作流（唯一入口）
+├── cp2kflow.py          # CLI 入口：只剩 main() + 路由查表（< 200 行，见分层规则第 5 条）
+├── cli_args.py          # 入口层支撑：命令行开关表面 + 已取消开关报错 + 已取消环境变量点名
+├── wizard.py            # 入口层支撑：命令开始前的配置向导 + 执行过程中的编排提问
+├── handlers.py          # 入口层支撑：需要专门编排的具名处理器（slurm/scf/recover/spec/restart/…）
 ├── ui.py                # 交互层：提问 / 面板 / **任务提交的单一出口**
-├── clihelp.py           # 命令注册表 + 帮助菜单渲染
-├── core/                # 基础设施（纯标准库，不依赖 ASE）
+├── clihelp.py           # 帮助层：菜单渲染（菜单那一行来自 core/registry.py，不手写清单）
+├── core/                # 基础设施（不 import flows/，不在 import 期拉进 ASE）
+│   ├── registry.py      #   命令注册表：名字/别名/菜单行/落点/提问/开关的**唯一真相源**
 │   ├── config.py        #   CP2K data 目录探测、基组/势解析、TM 的 MAG/U 表、默认墙钟、运行时选项
 │   ├── cp2kinp.py       #   CP2K 输入的结构化编辑（往返无损的段/关键字树）
 │   ├── fsutil.py        #   安全归档、文件选择、结构兜底优先级、参数落盘
 │   ├── slurm.py         #   提交脚本改写的唯一实现 + 作业层（submit/state/wait/submit_many）
 │   ├── slurmgen.py      #   内置 CPU/GPU profile 的提交脚本生成器
 │   ├── scf_guard.py     #   SCF 失败诊断 → &SCF 升级阶梯
+│   ├── recovery.py      #   失败分类与自动恢复
 │   └── spec.py          #   非交互任务规格（workflow + options + answers）
 ├── flows/               # 工作流（需要 ASE/numpy/scipy）
 │   ├── common.py        #   ASE 依赖 + 电荷/自旋裁决 + CP2K 输入解析
@@ -38,16 +43,25 @@ cp2kflow-ui/
    非 tty 保护、Job ID 解析都在那里，新工作流不要自己拼 `sbatch`。
 4. **只有一个地方能改 &SCF**：`flows/aimd/utils.py` 的 SCF 重建、
    `core/scf_guard.py` 的升级阶梯——两边用的段体写法保持一致。
+5. **入口文件保持极薄**：`cp2kflow.py` 只放 `main()`（扫出 `--no-submit` 并下推给 `ui`）
+   与路由（`_dispatch` → 具名处理器 / 通用分派）。开关表面、按需提问、具名处理器分别在
+   `cli_args.py` / `wizard.py` / `handlers.py`——它们留在根目录（与 `ui.py` / `clihelp.py`
+   同级）是**故意的**：`handlers.py` 必须引用 `flows.*`、`wizard.py` 必须引用 `ui`，
+   放进 `core/` 就把规则 1 的依赖方向倒过来了。路由**只许查表**
+   （`registry.lookup`），不许出现 `if cmd in [...]` / `elif cmd == 'xxx'` 式的命令名
+   清单——`tests/test_clihelp.py` 与 `tests/test_command_registry.py` 会扫源码守住这条。
 
 ## 新增一个工作流要动哪些文件
 
 1. 在 `flows/` 下新建模块，函数签名统一为
    `run_xxx_workflow(target_dir="xxx", spin=None, charge=None, mult=None, dry_run=False, profile="cpu", **其他)`；
 2. 交互提问走 `ui.ask*()`，提交走 `ui.submit_task()`；
-3. 在 `cp2kflow.py` 的 `_dispatch` 里加一个分支（惰性 import，别放到模块顶部）；
-4. 在 `clihelp.py` 的命令表里加一行（否则帮助菜单里看不到，防漂移测试会失败）；
-5. 在 `core/spec.py` 的 `WORKFLOW_TARGETS` 与 `PROMPT_ORDERS` 里登记
-   （这样 `spec` 非交互模式与 `spec --template` 立刻可用）；
+3. 在 `core/registry.py` 的 `COMMANDS` 表里加**一行** `Command(...)`：名字/别名、菜单那一行、
+   落点 `(模块, 函数)`、会问哪些问题、能不能提交。路由 / 菜单 / spec / 执行向导四边全部
+   从这一行派生，`cp2kflow.py` / `clihelp.py` / `core/spec.py` **一行都不用改**；
+4. 只有"位置参数规则 / 子命令 / 就地诊断升级 / 生成脚本 / 打印菜单"这类命令才需要在
+   `handlers.py` 里加一个具名处理器，并在那一行的 `handler=` 里点名它；
+5. 在 `docs/commands.md` 里补一节（防漂移测试会检查"路由 / 菜单 / spec / 文档 / 向导"五边一致）；
 6. 在 `tests/` 加回归测试（照抄同类工作流的测试骨架：`workdir` + `fake_multiwfn`
    + `patched_inputs`）。
 
@@ -71,7 +85,7 @@ cp2kflow-ui/
 
 API：`set_runtime_option(name, value)`（返回原值）/ `runtime_option(name)` /
 `clear_runtime_options()` / `runtime_options_snapshot()` / `restore_runtime_options(...)`。
-交互提问在 `cp2kflow._prepare_command()`（按需才问，回车 = 现状）；
+交互提问在 `wizard._prepare_command()`（按需才问，回车 = 现状）；
 非交互通道是 `spec` 的 `options`（同名键，`core.spec` 负责写入与跑完恢复）与直接调用上面的 API。
 `CP2KFLOW_DEBUG` 没有替代选项：未处理异常**总是**打印完整堆栈。
 

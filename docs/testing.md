@@ -95,7 +95,10 @@ python tests/_demo_fix_evidence.py
 | `slurm.py` | 提交脚本改写的**唯一**实现 + 作业层（`submit` / `job_state` / `wait_for` / `submit_many`） | 标准库 |
 | `fsutil.py` | 安全归档、文件选择、结构兜底优先级、job 参数落盘 | 标准库 |
 | `common.py` | ASE 依赖 + 电荷/自旋裁决 + CP2K 输入解析 | numpy/scipy/ase |
-| `cp2kflow.py` | 命令路由，**惰性导入**各工作流（`help`/`restart`/`convert` 不需要 ASE） | 标准库 |
+| `cp2kflow.py` | **只管入口 + 路由查表**（`main()` → `_dispatch` → 具名处理器 / 通用分派），**惰性导入**各工作流（`help`/`restart`/`convert` 不需要 ASE） | 标准库 |
+| `cli_args.py` | 命令行开关表面：放行清单、已取消开关的响亮报错、已取消环境变量点名 | 标准库 |
+| `wizard.py` | 配置向导 + 执行过程中的编排提问（按需才问，回车 = 现状）；四张派生集合是注册表的读回视图 | 标准库（`ui` / `core`） |
+| `handlers.py` | 具名处理器（`slurm`/`scf`/`recover`/`spec`/`restart`/`convert`/`conv`/`help`）；`flows.*` 只在函数内惰性导入 | 标准库（`ui` / `clihelp` / `wizard`；`flows` 仅惰性） |
 
 **已取消的用户可见环境变量**（设了只会被逐条点名警告并忽略）：`CP2KFLOW_DATA_DIR`、
 `CP2K_DATA_DIR`、`CP2KFLOW_MULTIWFN`、`CP2KFLOW_WALLTIME`、`CP2KFLOW_TM_TABLE`、

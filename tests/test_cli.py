@@ -23,6 +23,7 @@ from flows.neb import neb
 from flows import opt
 
 import ui
+import wizard
 
 
 #: 已取消的开关 → 该开关是否带取值。
@@ -51,7 +52,8 @@ class CliDispatchTests(RuntimeOptionIsolationMixin, unittest.TestCase):
         向导自身（data 目录 / Multiwfn / 自定义表 / 自定义 profile）的覆盖在
         `tests/test_runtime_options.py`，那里的断言才是它该有的强度。
         """
-        with mock.patch.object(cp2kflow, "_prepare_command"):
+        # 向导已下沉到根目录的 `wizard.py`：调用点走模块对象，补丁必须打在属主模块上
+        with mock.patch.object(wizard, "_prepare_command"):
             yield
 
     def test_help_returns_zero(self):
@@ -177,7 +179,8 @@ class RemovedSwitchTests(RuntimeOptionIsolationMixin, unittest.TestCase):
 
     def _run(self, argv):
         # 关掉"按需才问"的配置向导：这里要的是"已取消开关的错误信息是唯一输出"
-        with mock.patch.object(cp2kflow, "_prepare_command"):
+        # 向导已下沉到根目录的 `wizard.py`：调用点走模块对象，补丁必须打在属主模块上
+        with mock.patch.object(wizard, "_prepare_command"):
             with captured() as buf:
                 code = cp2kflow.main(argv)
         return code, buf.getvalue()
@@ -277,7 +280,7 @@ class SubmissionControlTests(RuntimeOptionIsolationMixin, unittest.TestCase):
         module = __import__(module_name, fromlist=[func_name])
         seen = {}
         with mock.patch.object(module, func_name, lambda *a, **kw: seen.update(kw)), \
-             mock.patch.object(cp2kflow, "_prepare_command"), \
+             mock.patch.object(wizard, "_prepare_command"), \
              patched_inputs(answers if answers is not None else [""] * prompt_count):
             cp2kflow.main(argv)
         return seen
