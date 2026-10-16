@@ -1,8 +1,19 @@
 # CP2KFLOW 运行时依赖（目标环境：Linux + CP2K + Multiwfn + Slurm）
-# 安装：  pip install -r requirements.txt
-numpy>=1.24
-scipy>=1.10
+#
+# 依赖只在 pyproject.toml 的 [project] dependencies 里声明**一次**：
+#     numpy>=1.24 / scipy>=1.10 / ase>=3.22,<4
+# 本文件只做转调，不再重复列版本——两处各写一份时，没有任何机制保证它们不漂移。
+# （tests/test_requirements_shim.py 守着这条约定。）
+#
+# ASE 用于结构读写/插值/几何工具；ase 3.22 的 ase.neb 仍使用
+# scipy.integrate.cumtrapz，flows/common.py 顶部已做 scipy>=1.14 的兼容补丁。
+#
+# 安装：  pip install -r requirements.txt      （等价于 pip install -e .）
+# 不想用可编辑安装：pip install .
+#
+# 离线/受限网络若卡在构建隔离（build isolation）拉取 setuptools，可用：
+#     pip install --no-build-isolation -r requirements.txt
+#
+# 注：flows/common.py 在缺少依赖时的用户提示语仍指向本文件，故本文件必须保留。
 
-# ASE 用于结构读写/插值/几何工具；注意 ase 3.22 的 ase.neb 仍使用
-# scipy.integrate.cumtrapz，common.py 顶部已做 scipy>=1.14 的兼容补丁。
-ase>=3.22,<4
+-e .
