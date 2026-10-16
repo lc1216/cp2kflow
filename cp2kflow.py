@@ -768,6 +768,10 @@ def main(argv=None):
     比直接显示栈更糟——栈走 stderr，正常输出仍留在 stdout）。
     """
     args = list(sys.argv[1:] if argv is None else argv)
+    # 全局提交开关：--no-submit 也必须在启动处下推给 ui —— daemonize 同样吃这个开关，
+    # 否则演练模式下依旧会起后台守护（只挡 sbatch 是不够的）。
+    if any(a.lower().startswith("--no-submit") for a in args):
+        ui.set_submit_enabled(False)
     try:
         return _dispatch(args)
     except KeyboardInterrupt:
