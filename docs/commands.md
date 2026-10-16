@@ -80,6 +80,40 @@
 | `spec` | 任意目录（按规格里的 workflow） | 非交互任务规格（脚本/CI 驱动） |
 | `help` | 任意目录 | 帮助菜单（执行向导） |
 
+## 命令注册表：新增命令只改一处
+
+命令的**全部事实**都声明在 `core/registry.py` 的一张表里（`COMMANDS`，每条一个
+`Command(...)`）。四个消费者全部由它派生，不再各抄一份：
+
+| 消费者 | 怎么派生 |
+|---|---|
+| CLI 路由 `cp2kflow.py` | `registry.lookup()` 查表 → 通用分派（`target` + `prompts`）或具名处理器（`handler`） |
+| 帮助菜单 `clihelp.print_help_menu()` | 表里的 `group` / `directory` / `summary` 直接渲染（分组标题在 `clihelp._GROUP_TITLES`） |
+| spec 的 `WORKFLOW_TARGETS` / `PROMPT_ORDERS` | `registry.workflow_targets()` / `registry.prompt_orders()` |
+| 执行向导（按需提问） | 表里的 `wizard` 字段；`renders_submit_script` 决定脚本相关两项问不问 |
+
+**加一条命令 = 注册表加一行 + 新写一个工作流模块**（模块对外暴露
+`run_<name>_workflow(...)`，与既有工作流同款约定），`cp2kflow.py` / `clihelp.py` /
+`core/spec.py` 一行都不用改。本手册要补一节——防漂移测试
+`tests/test_command_registry.py` 会逐条检查"路由 / 菜单 / spec / 本文件 / 向导"五边一致。
+
+字段速览（每个字段的完整含义见 `core/registry.py` 的模块 docstring）：
+
+| 字段 | 作用 |
+|---|---|
+| `name` / `aliases` | 规范名与别名（大小写不敏感） |
+| `group` / `directory` / `summary` | 菜单分组、在哪个目录执行、一行作用 |
+| `target` | `(模块点分路径, 函数名)`：通用分派的落点，同名 spec workflow 也用它 |
+| `handler` | 需要专门编排时（位置参数规则/子命令/就地升级/生成脚本/打印菜单）指向 `cp2kflow._HANDLERS` 里的实现 |
+| `wizard` | 进入工作流之前"按需才问"的问题键（`data_dir` / `multiwfn` / `tm_table` / `profiles` / `cp2k_bin`） |
+| `data_dir_requires_generated_script` | 只有现场生成提交脚本时才消费 data 目录（目前只有 `restart`） |
+| `prompts` | 编排提问键；顺序即提问顺序，答案作为关键字参数下发给工作流 |
+| `positional_default` | 第一个位置参数（目录/帧号）的默认值；留空 = 不传位置参数 |
+| `passes_dry_run` / `passes_submit_flag` | `--no-submit` 下推成 `dry_run=True` / `submit=False` |
+| `can_submit` / `renders_submit_script` | 会不会真的提交作业 / 会不会现场生成提交脚本 |
+| `accepts_template` | 是否接受 `--template`（只有 `spec`） |
+| `spec_workflows` | 该命令在 `spec` 里的 workflow 名 + 提问顺序说明（可多个、可与命令名不同） |
+
 ---
 
 ## OPT 模块：结构几何弛豫优化
@@ -546,7 +580,8 @@
   - `spec <规格.json>`：按规格执行。
   - `spec --template [workflow]`：生成骨架（含全部可传参数与 `_prompt_order` 提问顺序说明）；
     省略 workflow 时按上面的提问选择。
-  - 可驱动的 workflow：`cell`、`geo`、`dos`、`neb`、`neb3`、`aimd_single`、`aimd_grad`、`restart`、
+  - 可驱动的 workflow（名单与落点由 `core/registry.py` 的命令注册表派生，不是手写的）：
+    `cell`、`geo`、`dos`、`neb`、`neb3`、`aimd_single`、`aimd_grad`、`restart`、
     `convert_pdb`、`convert_pdb_xyz`、`conv`、`conv_neb_energy`、`conv_neb_force`。
   - 规格顶层字段只允许 `workflow` / `options` / `answers` / `_prompt_order` / `description`。
   - `options` 里除了工作流参数，还可以直接写**运行时选项**：`data_dir` / `multiwfn` /
@@ -566,8 +601,8 @@
 - **执行过程中会问什么**：无（纯打印）。
 - **用法**：`help` / `h` / `-h` / `--help`；不带参数运行也会打印菜单（返回码 1）。
 - **产物**：无（纯打印）。快照见 [`cli-help.txt`](cli-help.txt)。
-- **常见坑**：改命令注册表 `clihelp.COMMANDS` 后必须同步本文件与菜单，否则 `tests/test_clihelp.py` 的防漂移会失败。
-- **相关测试**：`tests/test_clihelp.py`、`tests/test_cli.py`。
+- **常见坑**：改命令注册表 `core/registry.py` 后必须同步本文件；`tests/test_command_registry.py` 会逐条检查"路由 / 菜单 / spec / 本文件 / 向导"五边一致，漏一处即失败（菜单本身由注册表渲染，已不可能漂移）。
+- **相关测试**：`tests/test_clihelp.py`、`tests/test_command_registry.py`、`tests/test_cli.py`。
 
 ---
 
@@ -736,6 +771,8 @@ config.runtime_options_snapshot() / config.restore_runtime_options(...)  # 快�
 ## 相关测试
 
 每个命令对应的测试文件见各自小节末尾；测试怎么跑、每个文件覆盖什么，见 [`testing.md`](testing.md)。
+命令注册表的单一真相源验收见 `tests/test_command_registry.py`：逐条检查"路由 / 菜单 /
+spec / 本文件 / 向导"五边一致，并实测"注册表加一行 + 一个新模块"就能挂上一条新命令。
 改动前的常规验证：
 
 ```bash

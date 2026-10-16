@@ -40,6 +40,10 @@
 回车 = 继承母版 / 由 MAG 推导，与本改动前逐字节一致。
 
 生成骨架：`python cp2kflow.py spec --template neb`
+
+可驱动的 workflow 名单、各自的落点（模块+函数）与提问顺序**都由命令注册表
+`core/registry.py` 派生**（见 `WORKFLOW_TARGETS` / `PROMPT_ORDERS`），
+所以"某条命令能不能被 spec 驱动"只需要在注册表那一行声明一次。
 """
 
 import builtins
@@ -50,30 +54,22 @@ import os
 import sys
 
 from . import config
+from . import registry
 
 TOP_LEVEL_KEYS = {"workflow", "options", "answers", "_prompt_order", "description"}
 
 #: 只在本次 spec 运行内生效的运行时选项（取代已取消的环境变量）。
 RUNTIME_OPTION_KEYS = frozenset(config.RUNTIME_OPTION_NAMES)
 
-#: 规范的 workflow 名 → (模块, 函数)
-WORKFLOW_TARGETS = {
-    "cell": ("flows.opt", "run_cell_opt_workflow"),
-    "geo": ("flows.opt", "run_geo_opt_workflow"),
-    "dos": ("flows.esc", "run_pdos_workflow"),
-    "neb": ("flows.neb", "run_neb_workflow"),
-    "neb3": ("flows.neb", "run_neb3_workflow"),
-    "aimd_single": ("flows.aimd", "run_aimd_single_workflow"),
-    "aimd_grad": ("flows.aimd", "run_aimd_grad_workflow"),
-    "restart": ("flows.restart", "run_restart_workflow"),
-    "convert_pdb": ("flows.convert", "run_pdb_to_contcar_workflow"),
-    "convert_pdb_xyz": ("flows.convert", "run_pdb_to_cell_xyz_workflow"),
-    "conv": ("flows.conv", "run_convergence_workflow"),
-    "conv_neb_energy": ("flows.conv", "run_neb_energy_workflow"),
-    "conv_neb_force": ("flows.conv", "run_neb_force_workflow"),
-}
+#: 规范的 workflow 名 → (模块, 函数)。
+#:
+#: ⚠️ 这里**不是**一张手工维护的表：它由 `core/registry.py` 的命令注册表派生
+#: （每个 spec workflow 的落点声明在所属命令那一行）。因此"某条命令能不能被
+#: spec 驱动、驱动哪个函数"只有一个地方可改，spec 与 CLI 路由不可能各说各话。
+WORKFLOW_TARGETS = registry.workflow_targets()
 
 #: 文档用途：各工作流**内部**的提问顺序（与代码/测试一致；answers 不足时会报出具体提问）。
+#: 同样从注册表派生（`SpecWorkflow.prompt_order`），不另抄一份。
 #:
 #: ⚠️ 命令行只剩 `--no-submit` 一个开关，其余控制全部改为"执行过程中提问"：
 #: 其中一类提问发生在**进入工作流之前**（执行向导层：提交脚本配方 profile、neb 的
@@ -82,54 +78,7 @@ WORKFLOW_TARGETS = {
 #: CP2K data 目录 / Multiwfn / 自定义 MAG-U 表 / 自定义 profile）。
 #: 那些提问**不占 answers**——非交互时一律通过 `options` 传（见下表 options 列；
 #: 运行时选项直接写同名键，如 `options.data_dir`），因此这里的顺序只覆盖工作流内部的提问。
-PROMPT_ORDERS = {
-    "cell": ["协议集 1/2", "自旋 UKS y/n（spec 可用 options.spin 跳过）",
-             "净电荷 CHARGE（回车 = 继承母版 0；spec 可用 options.charge 点名）",
-             "自旋多重度 MULTIPLICITY（回车 = 由母版/MAG 推导；spec 可用 options.mult 点名）",
-             "沿用默认 MAG/U y/n",
-             "MAX_ITER", "TRUST_RADIUS", "EPS_SCF (eV)", "MAX_SCF", "SCF 算法 1/2",
-             "OT 加速器 1/2", "收敛力阈值 (eV/Å)"],
-    "geo": ["无提问（options.legacy_poscar 控制是否覆盖 POSCAR；执行向导会先问一次）"],
-    "dos": ["GW 自洽层级 1/2/3 (G0W0/evGW0/evGW)", "QUADRATURE_POINTS",
-            "CORR_MOS_OCC", "CORR_MOS_VIRT", "PDOS NLUMO", "PDOS COMPONENTS",
-            "是否展开高级选项 y/N", "（高级）EV_GW_ITER", "（高级）ADDED_MOS",
-            "（高级）WFC_GPW CUTOFF", "（高级）WFC_GPW REL_CUTOFF",
-            "（高级）WFC_GPW EPS_FILTER"],
-    "neb": ["目标元素", "起点序号", "终点序号", "自旋 y/n（spec 可用 options.spin 跳过）",
-            "净电荷 CHARGE（回车 = 继承母版；spec 可用 options.charge 点名）",
-            "自旋多重度 MULTIPLICITY（回车 = 由母版/MAG 推导；spec 可用 options.mult 点名）",
-            "NUMBER_OF_REPLICA", "NSTEPS_IT", "K_SPRING", "插值 1/2", "优化算法 1/2",
-            "（仅 DIIS）最大步数", "CI-NEB y/n（spec 可用 options.ci_neb 跳过）",
-            "（仅启用 CI）NSTEPS_IT", "收敛力阈值", "Slurm 墙钟"],
-    "neb3": ["优化算法 1/2", "最大步数", "BACKUP_COPIES"],
-    "aimd_single": ["是否删原子 y/n", "（删）元素", "（删）个数", "（删）方式 1/2",
-                    "（随机）种子 或 （指定）序号",
-                    "净电荷 CHARGE（本命令不提问 UKS，UKS 继承母版；spec: options.charge）",
-                    "自旋多重度 MULTIPLICITY（回车 = 由母版/MAG 推导；spec: options.mult）",
-                    "（母版有 OT 时）SCF 策略 1/2",
-                    "STEPS", "TIMESTEP", "TEMPERATURE", "ENSEMBLE",
-                    "（定压系综）定向晶胞弛豫 VIRIAL 分量",
-                    "沿用母版显式初速度 y/n", "初速度随机种子 &GLOBAL/SEED",
-                    "打印频率", "重启频率", "BACKUP_COPIES", "CSVR TIMECON", "PRESSURE",
-                    "BAROSTAT TIMECON", "EPS_SCF", "输出受力 y/n", "Slurm 墙钟"],
-    "aimd_grad": ["目标元素", "每次扣取个数", "（>1 时）模式 0/1", "累计上限",
-                  "随机种子", "（母版有 OT 时）SCF 策略 1/2", "STEPS", "TIMESTEP",
-                  "TEMPERATURE", "ENSEMBLE",
-                  "（定压系综）定向晶胞弛豫 VIRIAL 分量",
-                  "沿用母版显式初速度 y/n",
-                  "初速度随机种子 &GLOBAL/SEED",
-                  "打印频率", "重启频率", "BACKUP_COPIES", "CSVR TIMECON", "PRESSURE",
-                  "BAROSTAT TIMECON", "EPS_SCF", "输出受力 y/n", "Slurm 墙钟",
-                  "净电荷 CHARGE（本命令不提问 UKS，UKS 继承母版；只在逐阶段循环之前问一次；"
-                  "spec: options.charge）",
-                  "自旋多重度 MULTIPLICITY（同上；显式值只锁基准（未扣取）阶段；spec: options.mult）"],
-    "restart": ["无提问（多 PROJECT 时才要求选择断点）"],
-    "convert_pdb": ["（多个 PDB 时）选择文件序号"],
-    "convert_pdb_xyz": ["（多个 PDB 时）选择文件序号"],
-    "conv": ["无提问"],
-    "conv_neb_energy": ["无提问"],
-    "conv_neb_force": ["无提问"],
-}
+PROMPT_ORDERS = registry.prompt_orders()
 
 
 class SpecError(RuntimeError):

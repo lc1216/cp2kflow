@@ -1,67 +1,35 @@
-#: 命令注册表：`cp2kflow._dispatch` 里每个分支都必须在这里登记。
-#: 防漂移测试（tests/test_clihelp.py）把这张表与 _dispatch 的实际分支逐一比对，
-#: 新增命令却忘了登记时直接失败——避免"帮助菜单里查不到某个命令"。
+#: 命令注册表：单一真相源在 `core/registry.py`（纯声明式数据，谁都能 import 而无循环）。
 #:
-#: 每项 = (在哪个目录执行[菜单用简写], 一行作用)。
-#: 完整手册（执行目录原文/前置条件/参数/产物/常见坑/相关测试）见 docs/commands.md，
-#: 防漂移测试也会检查那份文档覆盖了这里注册的每一条命令。
-COMMANDS = {
-    # 结构优化
-    "cell": ("结构优化工作目录（需 POSCAR）",
-             "全胞变胞晶格优化初始化（自旋/Hubbard U/MULTIPLICITY 锁死）"),
-    "geo": ("同 cell（母版优先 cell_opt.inp）",
-            "固定单胞高精度优化校准（缝合母版电子步，松弛写 POSCAR.relaxed）"),
-    # 电子结构
-    "dos": ("已优化超胞目录（产物落 dos/）",
-            "纯 Gamma 点 GW-DOS 建档（Multiwfn 建档 + 基组缝合 + GW/PDOS 面板）"),
-    # 能带寻径
-    "neb": ("任意目录（产物落 neb/）",
-            "一体化 NEB 流水线（端点建模→递交→守护监控→插值提交）"),
-    "neb3": ("能带工作目录（产物落 path_step_<帧>）",
-             "能带接力重启（提取指定帧全部镜像续跑）"),
-    # 动力学
-    "aimd_single": ("结构优化工作目录（产物落 md/）",
-                    "单点缺陷动力学造样（空位剔除 + ASPC 外推 + CSVR 控温 + 自动递交）"),
-    "aimd_grad": ("结构优化工作目录（产物落 gradient_md/ 多个子目录）",
-                  "梯度累计扣取批量 AIMD（0/1 阶梯模式 + 随机种子死锁 + eV 门禁）"),
-    # 断点与转换
-    "restart": ("断点所在目录（默认当前目录）",
-                "断点接力 + 轨迹/日志重叠清洗缝合（裸命令先清洗再接力）"),
-    "convert": ("含 *pos*.pdb 轨迹的目录",
-                "PDB 轨迹逆向提取（CONTCAR / CELL+XYZ）"),
-    # 监控
-    "conv": ("含 *.out 或 *-BAND*.out 的目录",
-             "收敛与能带监控（含 ASE 平滑拟合势垒/TS 定位）"),
-    # 工具
-    "slurm": ("目标目录（默认当前目录）",
-              "生成/更新提交脚本 cp2k_slurm.sh（内置 cpu/gpu profile）"),
-    "scf": ("失败作业所在目录",
-            "SCF 失败诊断与 &SCF 阶梯升级重投（原输入时间戳留档）"),
-    "recover": ("失败作业所在目录",
-                "失败分类与自动恢复（只有 SCF 才改输入）"),
-    "spec": ("任意目录（按规格里的 workflow）",
-             "非交互任务规格（脚本/CI 驱动）"),
-    "help": ("任意目录",
-             "帮助菜单（本执行向导；完整手册见 docs/commands.md）"),
-}
+#: 本模块只是它的**展示层**：菜单那一行（在哪个目录执行 + 一行作用）来自表里的
+#: `directory` / `summary` 字段，分组顺序来自 `group` 字段。因此
+#: "注册了命令却忘了写菜单" 这种漂移在结构上就不可能发生；
+#: 防漂移测试（tests/test_command_registry.py）另外守住"表 ↔ 路由 ↔ spec ↔ 文档"四边一致。
+#:
+#: 完整手册（执行目录原文/前置条件/参数/产物/常见坑/相关测试）见 docs/commands.md。
+from core import registry
+
+#: 兼容视图：`{命令: (在哪个目录执行, 一行作用)}`，由注册表派生（不再手工维护）。
+COMMANDS = registry.command_map()
 
 #: 菜单分组：只影响打印顺序与分组标题，不影响注册表本身。
-#: 注册了却没写进任何分组的命令会被自动补到最后一组，菜单因此永远漏不掉命令。
-_MENU_GROUPS = (
-    ("【⚙️ OPT 模块 - 结构几何弛豫优化】", ("cell", "geo")),
-    ("【⚛️ ESC 模块 - 高阶电子结构计算】", ("dos",)),
-    ("【🧭 NEB 模块 - 过渡态橡皮筋能带寻径】", ("neb", "neb3")),
-    ("【🔬 AIMD 模块 - 高阶动力学反应模拟】", ("aimd_single", "aimd_grad")),
-    ("【🔄 RESTART 模块 - 原地断点接力大闸】", ("restart",)),
-    ("【♻️  CONVERT 模块 - 逆向格式转换大闸】", ("convert",)),
-    ("【📊 CONV 模块 - 多维数据矩阵监控中心】", ("conv",)),
-    ("【🖥 SLURM / 恢复 / 规格 / 帮助】", ("slurm", "scf", "recover", "spec", "help")),
+#: 条目自带 `group` 键；`GROUP_MISC`（也是 `Command` 的默认分组）有兜底标题，
+#: 没写进任何标题的命令会被自动补到最后一组，菜单因此永远漏不掉命令。
+_GROUP_TITLES = (
+    (registry.GROUP_OPT, "【⚙️ OPT 模块 - 结构几何弛豫优化】"),
+    (registry.GROUP_ESC, "【⚛️ ESC 模块 - 高阶电子结构计算】"),
+    (registry.GROUP_NEB, "【🧭 NEB 模块 - 过渡态橡皮筋能带寻径】"),
+    (registry.GROUP_AIMD, "【🔬 AIMD 模块 - 高阶动力学反应模拟】"),
+    (registry.GROUP_RESTART, "【🔄 RESTART 模块 - 原地断点接力大闸】"),
+    (registry.GROUP_CONVERT, "【♻️  CONVERT 模块 - 逆向格式转换大闸】"),
+    (registry.GROUP_CONV, "【📊 CONV 模块 - 多维数据矩阵监控中心】"),
+    (registry.GROUP_TOOLS, "【🖥 SLURM / 恢复 / 规格 / 帮助】"),
+    (registry.GROUP_MISC, "【🧩 其他命令】"),
 )
 
 
 def command_names():
-    """供防漂移测试使用的命令名集合。"""
-    return set(COMMANDS)
+    """供防漂移测试使用的命令名集合（来自注册表）。"""
+    return registry.command_names()
 
 
 def _display_width(text):
@@ -79,8 +47,8 @@ def _row(name, directory, purpose):
 
 
 def _command_row(name):
-    directory, purpose = COMMANDS[name]
-    return _row(name, directory, purpose)
+    entry = registry.lookup(name)
+    return _row(entry.name, entry.directory, entry.summary)
 
 
 def print_help_menu():
@@ -101,20 +69,21 @@ def print_help_menu():
     print("   " + "-" * 13 + "+" + "-" * 47 + "+" + "-" * 32)
 
     printed = set()
-    for title, names in _MENU_GROUPS:
-        rows = [name for name in names if name in COMMANDS]
+    by_group = registry.groups()
+    for group, title in _GROUP_TITLES:
+        rows = by_group.get(group, ())
         if not rows:
             continue
         print(title)
-        for name in rows:
-            printed.add(name)
-            print(_command_row(name))
+        for entry in rows:
+            printed.add(entry.name)
+            print(_row(entry.name, entry.directory, entry.summary))
 
-    rest = [name for name in COMMANDS if name not in printed]
+    rest = [entry for entry in registry.entries() if entry.name not in printed]
     if rest:
         print("【🧩 其他命令】")
-        for name in rest:
-            print(_command_row(name))
+        for entry in rest:
+            print(_row(entry.name, entry.directory, entry.summary))
 
     print("")
     print("【🚀 提交控制】")

@@ -186,6 +186,23 @@ class TemplateTests(unittest.TestCase):
             template = spec.build_template(workflow)
             self.assertEqual(template["workflow"], workflow)
             self.assertIn("_prompt_order", template)
+            # 提问顺序说明必须真的由该 workflow 声明（不许靠"未收录"兜底文案）
+            self.assertTrue(template["_prompt_order"],
+                            f"{workflow} 没声明提问顺序说明")
+            for line in template["_prompt_order"]:
+                self.assertIsInstance(line, str)
+                self.assertTrue(line.strip())
+
+    def test_workflow_tables_are_derived_from_the_command_registry(self):
+        """`WORKFLOW_TARGETS` / `PROMPT_ORDERS` 从命令注册表派生，不另抄一份。
+
+        这条是"加一条命令不必改 spec"的判据：注册表那一行改了，spec 立刻跟着变。
+        """
+        from core import registry
+
+        self.assertEqual(spec.WORKFLOW_TARGETS, registry.workflow_targets())
+        self.assertEqual(spec.PROMPT_ORDERS, registry.prompt_orders())
+        self.assertEqual(set(spec.WORKFLOW_TARGETS), set(registry.workflow_names()))
 
     def test_cli_prints_template(self):
         with captured() as buf:

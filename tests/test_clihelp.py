@@ -1,4 +1,15 @@
-"""帮助菜单防漂移：注册表 ↔ 分发分支 ↔ 菜单文本 三者必须一致。"""
+"""帮助菜单防漂移：注册表 ↔ 菜单文本 ↔ 命令手册 三者必须一致。
+
+路由不再在 `cp2kflow.py` 里手写分支链（旧版是 `elif cmd_arg == 'xxx':`），而是查
+`core/registry.py` 的注册表。因此这里不再"从源码里抠命令名"（那样只能验旧结构），
+改为两条更强的断言：
+
+1. 路由源码里**不许**再出现手写的命令名比较/清单——出现就说明分支链回来了；
+2. 注册表的每个名字与别名都必须能被路由的查表函数解析到同一条目。
+
+"逐条走注册表，验证路由/菜单/spec/文档/向导五边一致"在
+`tests/test_command_registry.py`（含"一行表 + 一个新模块即可加一条命令"的实测）。
+"""
 
 import pathlib
 import re
@@ -7,35 +18,41 @@ import unittest
 from helpers import captured
 
 import clihelp
+from core import registry
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 
 
-def _dispatch_commands():
-    """从 cp2kflow.py 的分发代码里抽出命令名。
-
-    两种写法都要认：`cmd_arg == 'x'` 与 `cmd_arg in ['help', 'h', '-h', '--help']`；
-    后者里的短别名（h / -h / --help）不算独立命令，过滤掉。
-    """
-    source = (REPO_ROOT / "cp2kflow.py").read_text(encoding="utf-8")
-    names = set(re.findall(r"cmd_arg\s*==\s*['\"]([a-z0-9_]+)['\"]", source))
-    for group in re.findall(r"cmd_arg\s+in\s*\[([^\]]*)\]", source):
-        names |= {n for n in re.findall(r"['\"]([a-z0-9_]+)['\"]", group) if len(n) > 1}
-    return names
-
-
 class RegistryDriftTests(unittest.TestCase):
-    def test_registry_covers_every_dispatch_branch(self):
-        missing = _dispatch_commands() - clihelp.command_names()
+    def test_dispatch_routes_by_table_lookup_not_by_name_comparisons(self):
+        """路由必须查表：cp2kflow.py 里不许再有 `cmd_arg == 'xxx'` / `cmd_arg in [...]`。
 
-        self.assertEqual(missing, set(),
-                         f"这些命令有分发分支却没登记进 clihelp.COMMANDS: {sorted(missing)}")
+        这是"加一条命令不必改路由"的结构性判据：只要还剩一处手写比较，
+        就又出现了第二个登记点（注册表里有、分支里没有 → 静默路由错误）。
+        """
+        source = (REPO_ROOT / "cp2kflow.py").read_text(encoding="utf-8")
 
-    def test_registry_has_no_stale_entries(self):
-        stale = clihelp.command_names() - _dispatch_commands()
+        self.assertNotRegex(source, r"cmd_arg\s*==",
+                            "分派又在手写命令名比较了（应改为查 core/registry.py）")
+        self.assertNotRegex(source, r"cmd_arg\s+(?:not\s+)?in\s*[\[\(]",
+                            "分派又在手写命令名清单了（应改为查 core/registry.py）")
+        self.assertIn("resolve_command(cmd_arg)", source,
+                      "分派必须按注册表查命令（cp2kflow.resolve_command）")
 
-        self.assertEqual(stale, set(),
-                         f"这些命令登记在册却没有分发分支: {sorted(stale)}")
+    def test_table_lookup_resolves_every_declared_name_and_alias(self):
+        for entry in registry.entries():
+            with self.subTest(name=entry.name):
+                self.assertIs(registry.lookup(entry.name), entry)
+                self.assertIs(registry.lookup(entry.name.upper()), entry,
+                              "命令名必须大小写不敏感")
+            for alias in entry.aliases:
+                with self.subTest(alias=alias):
+                    self.assertIs(registry.lookup(alias), entry)
+
+    def test_unknown_names_resolve_to_nothing(self):
+        for name in ("definitely-not-a-command", "", None):
+            with self.subTest(name=name):
+                self.assertIsNone(registry.lookup(name))
 
     def test_menu_mentions_every_registered_command(self):
         with captured() as buf:
