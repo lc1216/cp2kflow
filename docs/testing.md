@@ -61,8 +61,9 @@ python tests/_demo_fix_evidence.py
   `--time=`/`--job-name=`、缺行补插、缩进保留、无关行不动、墙钟规范化
 - `test_layering.py`：**两条分层红线**的常驻守卫（扫源码，不依赖运行时状态）——
   `core/` 里不出现 sbatch/squeue/sacct、作业层函数只在 `ui.py` 里定义且各仅一处、
-  `core/` 不 import `flows`/`ase`/`ui`/`slurmgen`（也不把移出去的模块 import 回来）、
-  `core/` 里**一个 `import_module` 都没有**（动态加载 workflow 的落点在根目录 `spec.py`）、
+  `core/` 不 import `flows`/`ase`/`ui`/`slurmgen`（也不把移出去的模块 import 回来），
+  也不 import 入口层 `cli/`；
+  `core/` 里**一个 `import_module` 都没有**（动态加载 workflow 的落点在入口层 `cli/spec.py`）、
   `core/` 里剩下的 `flows` 字样只能是注册表的数据字符串、
   `ui.py` 里不出现 CP2K/VASP 领域词、除 `ui.py` 外没有模块持有队列命令字符串、
   脚本层不提交作业
@@ -106,10 +107,11 @@ python tests/_demo_fix_evidence.py
 | `fsutil.py` | 安全归档、文件选择、结构兜底优先级、job 参数落盘 | 标准库 |
 | `common.py` | ASE 依赖 + 电荷/自旋裁决 + CP2K 输入解析 | numpy/scipy/ase |
 | `cp2kflow.py` | **只管入口 + 路由查表**（`main()` → `_dispatch` → 具名处理器 / 通用分派），**惰性导入**各工作流（`help`/`restart`/`convert` 不需要 ASE） | 标准库 |
-| `cli_args.py` | 命令行开关表面：放行清单、已取消开关的响亮报错、已取消环境变量点名 | 标准库 |
-| `wizard.py` | 配置向导 + 执行过程中的编排提问（按需才问，回车 = 现状）；四张派生集合是注册表的读回视图 | 标准库（`ui` / `core`） |
-| `handlers.py` | 具名处理器（`slurm`/`scf`/`recover`/`spec`/`restart`/`convert`/`conv`/`help`）；`flows.*` 只在函数内惰性导入 | 标准库（`ui` / `clihelp` / `wizard`；`flows` 仅惰性） |
-| `spec.py`（**根目录**，入口层） | 非交互任务规格：读规格文件 → 从注册表解析 workflow → 运行它；`importlib` 动态加载 `flows.*` 只在这里 | 标准库（`core.config` / `core.registry`；`flows.*` 仅动态） |
+| `cli/cli_args.py` | 命令行开关表面：放行清单、已取消开关的响亮报错、已取消环境变量点名 | 标准库（`core`） |
+| `cli/wizard.py` | 配置向导 + 执行过程中的编排提问（按需才问，回车 = 现状）；四张派生集合是注册表的读回视图 | 标准库（`ui` / `core`） |
+| `cli/handlers.py` | 具名处理器（`slurm`/`scf`/`recover`/`spec`/`restart`/`convert`/`conv`/`help`）；`flows.*` 只在函数内惰性导入 | 标准库（`ui` / `cli.clihelp` / `cli.wizard`；`slurmgen` / `flows` 仅惰性） |
+| `cli/spec.py`（**cli 包**，CLI 层） | 非交互任务规格：读规格文件 → 从注册表解析 workflow → 运行它；`importlib` 动态加载 `flows.*` 只在这里 | 标准库（`core.config` / `core.registry`；`flows.*` 仅动态） |
+| `cli/clihelp.py`（**cli 包**，帮助层） | 菜单渲染：菜单那一行与分组顺序都来自 `core/registry.py`，不手写清单 | 标准库（`core`） |
 
 **已取消的用户可见环境变量**（设了只会被逐条点名警告并忽略）：`CP2KFLOW_DATA_DIR`、
 `CP2K_DATA_DIR`、`CP2KFLOW_MULTIWFN`、`CP2KFLOW_WALLTIME`、`CP2KFLOW_TM_TABLE`、
@@ -134,7 +136,7 @@ python tests/_demo_fix_evidence.py
 | `restart.py` | 固定名 `.bak` 仍是缝合锚点，但上一份备份轮转为时间戳文件而不是被删掉 |
 | `restart.py` | 按 PROJECT 前缀分组断点文件：多项目时让用户选（避免误接力别人的计算）；同项目内优先 `-1.restart`（CP2K 语义上恒为最新）；并提示 `*RESTART.wfn` 与已含 `&EXT_RESTART` 的输入 |
 | `neb/neb.py` | 爬坡像 CI-NEB：`&CI_NEB` 段（存在即启用）+ `NSTEPS_IT`；交互提问（`spec` 用 `options.ci_neb` / `options.ci_steps` 跳过） |
-| `spec.py`（**根目录**） | 非交互任务规格：`workflow` + `options` + `answers`；参数用真实函数签名校验，回答不足时报出具体提问。CLI：`spec <file.json>` / `spec --template [workflow]`（省略 workflow 时提问；YAML 需 PyYAML） |
+| `cli/spec.py`（**cli 包**） | 非交互任务规格：`workflow` + `options` + `answers`；参数用真实函数签名校验，回答不足时报出具体提问。CLI：`spec <file.json>` / `spec --template [workflow]`（省略 workflow 时提问；YAML 需 PyYAML） |
 | `aimd/utils.py` | 初速度语义修正（**手册核对后才动手**）：`&VELOCITY` 属于 `FORCE_EVAL/SUBSYS`（显式速度数据、无温度关键字），母版继承来的显式初速度默认**丢弃**，改由 `&MD TEMPERATURE` 重新随机生成；需要时可显式保留。另可写 `&GLOBAL/SEED` 让随机初速度可复现 |
 | `aimd/utils.py` | 定压系综判定修正：`NPT_I/NPT_F/NPT_IA/NPE_F/NPE_I` 都给 `&BAROSTAT`；`NPE_*`（恒压不控温）不再被塞进 `&THERMOSTAT`。`&BAROSTAT` 不写 `TYPE`（该段没有此关键字） |
 | `esc.py` | GW/PDOS 参数面板（自洽层级 / 修正轨道数 / 频率积分点数 / PDOS 展开），并修正三处与官方做法不一致的地方，见下 |

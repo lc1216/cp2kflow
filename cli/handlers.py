@@ -9,20 +9,22 @@
 每个处理器都是一段完整的"小工作流"（解析位置参数 → 诊断/改写 → 提交/打印）。
 它们留在入口文件里会把"命令是怎么被派出去的"淹没在细节里。
 
-依赖 `ui` / `clihelp` / `wizard`（提问），以及根目录的 `slurmgen` / `spec` / `flows.*`
-——后者全部是**函数内惰性 import**，所以没装 ASE 的机器上 `slurm` / `scf` /
+依赖同包的 `clihelp` / `wizard`（提问）、顶层共享模块 `ui`，以及 `slurmgen` / `spec` /
+`flows.*`——后者全部是**函数内惰性 import**，所以没装 ASE 的机器上 `slurm` / `scf` /
 `recover` / `spec` / `restart` / `convert` / `conv` / `help` 全都照样能用。
 
-放在仓库根、与 `clihelp.py` 同级：本模块**必须**引用 `flows.*`（那就是它的工作），
-而 `core/` 的硬约束是"不 import flows/"（见 docs/architecture.md）——所以它不能
-放进 `core/`，只能在入口层与 `clihelp.py` 做邻居。
+落在 `cli/` 包内：本模块**必须**引用 `flows.*`（那就是它的工作），而 `core/` 的硬约束是
+"不 import flows/"（见 docs/architecture.md）——所以它不能放进 `core/`。同包导入用绝对形式
+（`from cli import wizard`），调用点一律走**模块对象**（`wizard._prepare_command(...)`）：
+`mock.patch.object(wizard, "_prepare_command")` 才打得中——按值绑进来的函数会让补丁
+变成静默空操作。
 """
 
 import os
 
 import ui
-import wizard
-from clihelp import print_help_menu
+from cli import wizard
+from cli.clihelp import print_help_menu
 from core import config
 
 
@@ -149,7 +151,7 @@ def _cmd_recover(entry, positionals, generate_only, template):
 
 def _cmd_spec(entry, positionals, generate_only, template):
     """`spec <规格.json>` / `spec --template [workflow]`：非交互通道。"""
-    import spec as spec_module
+    from cli import spec as spec_module
     if template:
         workflow = positionals[0] if positionals else wizard._ask_workflow_name()
         return spec_module.print_template(workflow)

@@ -15,7 +15,7 @@ from helpers import (RuntimeOptionIsolationMixin, captured, patched_inputs, work
 
 from flows import recovery
 from flows import scf_guard
-import spec
+from cli import spec
 from flows import aimd
 from flows import conv
 import cp2kflow
@@ -23,7 +23,7 @@ from flows.neb import neb
 from flows import opt
 
 import ui
-import wizard
+from cli import wizard
 
 
 #: 已取消的开关 → 该开关是否带取值。
@@ -52,7 +52,7 @@ class CliDispatchTests(RuntimeOptionIsolationMixin, unittest.TestCase):
         向导自身（data 目录 / Multiwfn / 自定义表 / 自定义 profile）的覆盖在
         `tests/test_runtime_options.py`，那里的断言才是它该有的强度。
         """
-        # 向导已下沉到根目录的 `wizard.py`：调用点走模块对象，补丁必须打在属主模块上
+        # 向导在 `cli/wizard.py`：调用点走模块对象，补丁必须打在属主模块上
         with mock.patch.object(wizard, "_prepare_command"):
             yield
 
@@ -179,7 +179,7 @@ class RemovedSwitchTests(RuntimeOptionIsolationMixin, unittest.TestCase):
 
     def _run(self, argv):
         # 关掉"按需才问"的配置向导：这里要的是"已取消开关的错误信息是唯一输出"
-        # 向导已下沉到根目录的 `wizard.py`：调用点走模块对象，补丁必须打在属主模块上
+        # 向导在 `cli/wizard.py`：调用点走模块对象，补丁必须打在属主模块上
         with mock.patch.object(wizard, "_prepare_command"):
             with captured() as buf:
                 code = cp2kflow.main(argv)

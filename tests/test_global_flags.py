@@ -28,7 +28,7 @@ from helpers import (
     write_poscar,
 )
 
-import spec
+from cli import spec
 
 #: cell 的提问序列（spin 通过 options 给出，故不含"是否自旋"那条）：
 #: 协议集 / 净电荷 CHARGE（回车）/ 自旋多重度 MULTIPLICITY（回车）/

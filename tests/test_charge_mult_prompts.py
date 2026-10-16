@@ -49,7 +49,7 @@ from helpers import (
 )
 
 import ui
-import spec
+from cli import spec
 from flows import esc
 from flows.aimd import aimd_grad, aimd_single
 from flows.common import ChargeSpinError, ask_charge_multiplicity

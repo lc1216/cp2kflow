@@ -30,10 +30,10 @@ from helpers import (
 )
 
 import cp2kflow
-import wizard
+from cli import wizard
 from core import config
 import slurmgen
-import spec
+from cli import spec
 
 #: cell 的提问序列（spin 由 options 给出，故不含"是否自旋"那条；
 #: 第 2/3 条是净电荷 CHARGE / 自旋多重度 MULTIPLICITY，都回车 = 不点名）
@@ -140,7 +140,7 @@ class WizardPromptTests(RuntimeOptionIsolationMixin, unittest.TestCase):
 
     def _prepare(self, cmd, answers=(), data_dir=None, multiwfn_available=True,
                  generates_script=None):
-        # 向导已下沉到根目录的 `wizard.py`：调用点走模块对象，补丁必须打在属主模块上
+        # 向导在 `cli/wizard.py`：调用点走模块对象，补丁必须打在属主模块上
         with mock.patch.object(config, "find_cp2k_data_dir", return_value=data_dir), \
              mock.patch.object(wizard, "_multiwfn_found", return_value=multiwfn_available), \
              recorded_inputs(list(answers)) as prompts:

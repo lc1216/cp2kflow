@@ -13,8 +13,8 @@
 依赖 `ui`（提问）与 `core.registry` / `core.config`，都不带 ASE——`help` /
 `restart` / `slurm` / `scf` / `spec` 在没有 ASE 的机器上照样能用。
 
-放在仓库根、与 `ui.py` / `clihelp.py` 同级：依赖方向因此仍是**向下**的
-（入口层 → `ui` → `core`）。**刻意不放进 `core/`**：`core/` 在 docs/architecture.md
+落在 `cli/` 包内，与同包的 `clihelp.py` 并列：依赖方向因此仍是**向下**的
+（`cli/` → `ui` → `core`）。**刻意不放进 `core/`**：`core/` 在 docs/architecture.md
 里的硬约束是"不 import flows/"，而入口层的提问一旦进去，那条约束就得跟着放宽。
 """
 
@@ -322,7 +322,7 @@ def _restart_generates_script(sub_command, target_dir):
 
 def _ask_workflow_name():
     """`spec --template` 没给 workflow 时，列出可选项并询问（回车 = cell）。"""
-    import spec as spec_module
+    from cli import spec as spec_module
 
     names = sorted(spec_module.WORKFLOW_TARGETS)
     print("  可用 workflow: " + " / ".join(names))

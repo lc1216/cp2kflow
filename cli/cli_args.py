@@ -12,9 +12,10 @@
 （已取消环境变量的提示文本），都不带 ASE——`help` / `restart` / `slurm` /
 `scf` / `spec` 在没有 ASE 的机器上照样能用。
 
-放在仓库根、与 `clihelp.py` 同级：本模块属于**入口层的支撑**，只向下依赖 `core`。
+落在 `cli/` 包内、与 `clihelp.py` 同级：本模块属于**入口层的支撑**，只向下依赖 `core`。
 **刻意不放进 `core/`**：`core/` 在 docs/architecture.md 里的硬约束是
-"不 import flows/"，而入口层的东西一旦进去，那条约束就得跟着放宽。
+"不 import flows/"，而入口层的东西一旦进去，那条约束就得跟着放宽；
+**也不散在仓库根**：CLI 专属的支撑收在一个包里，根目录才只剩"入口 + 共享层"。
 """
 
 import os

@@ -12,7 +12,7 @@
    （旧版那四张平行表一旦回来就报错），路由代码里也不许再有手写比较。
 4. `OneRowPlusOneModuleTests`：挂一条**表中原本不存在**的命令（只有一行表 +
    一个探针模块 `tests/_synthetic_flow.py`），真实 CLI 必须立刻能路由、能问对问题、
-   能出现在菜单里——全程不改 `cp2kflow.py` / `clihelp.py` / 根目录 `spec.py` 一行。
+   能出现在菜单里——全程不改 `cp2kflow.py` / `cli/clihelp.py` / `cli/spec.py` 一行。
 """
 
 import importlib
@@ -23,12 +23,12 @@ from unittest import mock
 
 from helpers import captured, patched_inputs
 
-import clihelp
+from cli import clihelp
 import cp2kflow
-import wizard
+from cli import wizard
 from core import config
 from core import registry
-import spec
+from cli import spec
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]
 COMMANDS_DOC = REPO_ROOT / "docs" / "commands.md"
@@ -222,7 +222,7 @@ class ConsumerParityTests(unittest.TestCase):
     def _asked(self, entry, generates_script=None):
         """跑一遍执行向导，记录它到底问了什么（探测一律"失败"，把所有按需项都逼出来）。
 
-        向导已下沉到根目录的 `wizard.py`：调用点走模块对象，补丁必须打在属主模块上。
+        向导在 `cli/wizard.py`：调用点走模块对象，补丁必须打在属主模块上。
         """
         asked = []
         with mock.patch.object(wizard, "_ask_data_dir",
@@ -329,14 +329,14 @@ class NoSecondRegistrationPointTests(unittest.TestCase):
 
     #: 旧版散落在四个消费者里的平行清单：一旦回来，就说明又出现了第二个登记点。
     FORBIDDEN_PARALLEL_TABLES = (
-        r"WORKFLOW_TARGETS\s*=\s*\{",           # 根目录 spec.py 的手写 workflow 字典
-        r"PROMPT_ORDERS\s*=\s*\{",              # 根目录 spec.py 的手写提问顺序字典
-        r"\bCOMMANDS\s*=\s*\{",                 # clihelp.py 的手写菜单字典
+        r"WORKFLOW_TARGETS\s*=\s*\{",           # cli/spec.py 的手写 workflow 字典
+        r"PROMPT_ORDERS\s*=\s*\{",              # cli/spec.py 的手写提问顺序字典
+        r"\bCOMMANDS\s*=\s*\{",                 # cli/clihelp.py 的手写菜单字典
         r"DATA_DIR_COMMANDS\s*=\s*frozenset\(",
         r"MULTIWFN_COMMANDS\s*=\s*frozenset\(",
         r"TM_TABLE_COMMANDS\s*=\s*frozenset\(",
         r"SUBMIT_SCRIPT_COMMANDS\s*=\s*frozenset\(",
-        r"_MENU_GROUPS\s*=",                    # clihelp.py 的手写分组名单
+        r"_MENU_GROUPS\s*=",                    # cli/clihelp.py 的手写分组名单
         r"elif\s+cmd_arg\s*==",                 # cp2kflow.py 的手写分支链
     )
 
@@ -361,14 +361,14 @@ class NoSecondRegistrationPointTests(unittest.TestCase):
                          "又出现了手写的平行清单（单一真相源被破坏）")
 
     def test_help_layer_keeps_no_command_name_literals(self):
-        """菜单那一行必须来自表：clihelp.py 里不许再出现命令名字面量。"""
-        source = (REPO_ROOT / "clihelp.py").read_text(encoding="utf-8")
+        """菜单那一行必须来自表：`cli/clihelp.py` 里不许再出现命令名字面量。"""
+        source = (REPO_ROOT / "cli" / "clihelp.py").read_text(encoding="utf-8")
 
         for name in registry.command_names():
             with self.subTest(name=name):
                 self.assertIsNone(
                     re.search(r"['\"]" + re.escape(name) + r"['\"]", source),
-                    f"clihelp.py 里出现了命令名字面量 {name!r}：菜单又开始手写了")
+                    f"cli/clihelp.py 里出现了命令名字面量 {name!r}：菜单又开始手写了")
 
     def test_menu_group_titles_carry_no_command_names(self):
         for _group, title in clihelp._GROUP_TITLES:

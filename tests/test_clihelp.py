@@ -17,7 +17,7 @@ import unittest
 
 from helpers import captured
 
-import clihelp
+from cli import clihelp
 from core import registry
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[1]

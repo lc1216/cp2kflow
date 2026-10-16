@@ -11,16 +11,16 @@
 2. 作业层公开函数只在 `ui.py` 里定义（`ast` 扫全仓），且各**只有一处**定义；
 3. `core/` 不 import `flows` / `ase` / `ui` / `slurmgen`，也不把本次拆分移出去的
    `slurm` / `scf_guard` / `recovery` 再 import 回来（那等于把红线撤销），
-   也不 import 入口层模块（`spec` / `handlers` / `wizard` / `cli_args` / `clihelp` /
-   `cp2kflow`）——那同样是向上依赖；
+   也不 import 入口层（`cli` 包，或它里面那几个模块名 `spec` / `handlers` / `wizard` /
+   `cli_args` / `clihelp`）与 `cp2kflow`——那同样是向上依赖；
 4. `core/` 里**一个 `import_module` 都没有**（连 `importlib` 都不许 import）：
    动态加载 `flows.*` 的非交互 spec 编排属于入口层，留在 `core/` 会让静态上干净的
    `core/` 在运行期照样依赖 `flows`，而第 3 条的 `ast` 扫描看不到那条通路；
 5. `core/` 里剩下的 `flows` 字样只能是**注册表的数据字符串**
    （`Command.target` / `SpecWorkflow.target` 里的 `"flows.xxx"`）、注册表字段名
    `spec_workflows` 或文档措辞——任何 import / 动态加载都是 bug，不是例外；
-6. 动态加载的落点断言：`importlib.import_module` 必须出现在**根目录 `spec.py`**
-   （"spec 运行器"的职责），且 `spec.py` 只许静态 import `core`，不许静态 import `flows`；
+6. 动态加载的落点断言：`importlib.import_module` 必须出现在**入口层的 `cli/spec.py`**
+   （"spec 运行器"的职责），且 `cli/spec.py` 只许静态 import `core`，不许静态 import `flows`；
 7. `ui.py` 里不出现 CP2K/VASP 领域词（**大小写敏感**，词表见 `UI_DOMAIN_WORDS`）；
 8. 除 `ui.py` 外，产品代码里不出现"要执行的队列命令"字符串常量——红线第二句
    （**生成** `#SBATCH` 是脚本层的事，**执行** sbatch 才是 `ui` 的事，两者用
@@ -37,8 +37,9 @@
   这两个词；`OT` 只是 Slurm 状态 `OUT_OF_MEMORY` 的子串，同理不入表。
 
 （历史：`core/spec.py` 曾经用 `importlib.import_module("flows.…")` 动态加载工作流，
-是唯一一条静态扫描看不见的 `core → flows` 通路，当时只能写成"已知例外"。该文件已
-搬到根目录 `spec.py`，例外随之删除——第 4/5/6 条现在把这层意思写成了断言。）
+是唯一一条静态扫描看不见的 `core → flows` 通路，当时只能写成"已知例外"。该文件先搬到
+仓库根 `spec.py`，再随 CLI 支撑一起收进 `cli/spec.py`，例外随之删除——第 4/5/6 条现在
+把这层意思写成了断言。）
 """
 
 import ast
@@ -170,11 +171,15 @@ class RedLineTests(unittest.TestCase):
     JOB_LAYER_FUNCTIONS = ("submit", "submit_many", "wait_for", "job_state",
                            "job_check", "query_job_state", "job_is_finished")
 
-    #: `core/` 不许 import 的上层模块（红线 + skill 的分层规则 1）
-    CORE_FORBIDDEN_IMPORT_ROOTS = ("flows", "ase", "ui", "slurmgen")
+    #: `core/` 不许 import 的上层模块（红线 + skill 的分层规则 1）。
+    #: `cli` 是入口层包：`core/` 反向依赖它同样是向上依赖（`cli/` 里必须引用 `flows.*`，
+    #: 所以那条通路一旦打通，"core 不依赖 flows"就只是字面上成立）。
+    CORE_FORBIDDEN_IMPORT_ROOTS = ("flows", "ase", "ui", "slurmgen", "cli")
 
-    #: 入口层模块（都在仓库根）：`core/` 也不许 import 它们。
-    #: `spec` 就是刚从 `core/` 搬到根目录的那个（它动态加载 `flows.*`），
+    #: 入口层模块名：`core/` 也不许 import 它们（旧落点在仓库根，现已收进 `cli/`，
+    #: 模块名本身仍是禁词——`from cli import spec` 由上面的 `cli` 根挡下，
+    #: 这里挡住任何**绕过包名**的残留写法）。
+    #: `spec` 就是从 `core/` 搬出来的那个（它动态加载 `flows.*`），
     #: 这条把"反向依赖入口层"也钉死——否则那条通路可以换个方向回来。
     CORE_FORBIDDEN_ENTRY_MODULES = ("spec", "handlers", "wizard", "cli_args",
                                     "clihelp", "cp2kflow")
@@ -182,8 +187,8 @@ class RedLineTests(unittest.TestCase):
     #: 本次拆分从 `core/` 移出去的模块：`core/` 再 import 回来就是把红线撤销
     CORE_FORBIDDEN_SUBMODULES = ("slurm", "slurmgen", "scf_guard", "recovery")
 
-    #: 动态加载 workflow 的落点：根目录 `spec.py`（不是 `core/`）。
-    DYNAMIC_LOADER_MODULE = "spec.py"
+    #: 动态加载 workflow 的落点：入口层的 `cli/spec.py`（不是 `core/`）。
+    DYNAMIC_LOADER_MODULE = "cli/spec.py"
 
     #: `ui.py` 里不许出现的领域词（**大小写敏感**：默认脚本名 `cp2k_slurm.sh` 是小写，
     #: 用大小写不敏感的方式检查会误报——skill 验收清单里专门点了这条）
@@ -196,7 +201,7 @@ class RedLineTests(unittest.TestCase):
     #: `core/` 里允许提到 `slurm` 字样的文件——全是**冻结的用户可见名字**：
     #: `core/registry.py` 的命令名 `slurm` 与菜单行 `cp2k_slurm.sh`（帮助菜单文本被冻结）、
     #: `core/config.py` 的运行时选项名 `slurm_profiles`（spec 的用户可见键）、
-    #: `core/__init__.py` 的分层说明。spec 运行器搬去根目录后，这里不再包含任何
+    #: `core/__init__.py` 的分层说明。spec 运行器搬去入口层后，这里不再包含任何
     #: `core/spec.py`（该文件已不存在）。
     CORE_SLURM_WORD_ALLOWLIST = {
         "core/__init__.py",
@@ -284,18 +289,18 @@ class RedLineTests(unittest.TestCase):
         self.assertEqual(
             offenders, [],
             "core/ 的依赖方向被破坏（只许向下：core 不 import flows/ase/ui/slurmgen，"
-            "也不 import 根目录入口层模块）:\n  "
+            "也不 import 入口层 cli/ 与它的模块名）:\n  "
             + "\n  ".join(offenders))
 
     # ------------------------------------------------------------------
-    # 红线 1（续）：core 里没有动态加载 —— 那条通路搬去了根目录 spec.py
+    # 红线 1（续）：core 里没有动态加载 —— 那条通路搬去了入口层 cli/spec.py
     # ------------------------------------------------------------------
     def test_core_has_no_import_module(self):
         """`core/` 里一个 `import_module` 都没有（连注释里都不许出现）。
 
         为什么必须红：`importlib.import_module("flows.xxx")` 是静态 import 扫描看不见的
         依赖，会让"core 不依赖 flows"变成一句只在字面上成立的话。动态加载 workflow 是
-        **编排**（读规格 → 解析注册表 → 运行），不是基础设施，故落点在根目录 `spec.py`。
+        **编排**（读规格 → 解析注册表 → 运行），不是基础设施，故落点在入口层 `cli/spec.py`。
         """
         offenders = []
         for path in sorted(CORE.rglob("*.py")):
@@ -305,7 +310,7 @@ class RedLineTests(unittest.TestCase):
                     offenders.append(f"{rel}:{lineno}: {line.strip()}")
         self.assertEqual(
             offenders, [],
-            "core/ 里出现了 import_module（动态加载 workflow 的落点是根目录 spec.py）:\n  "
+            "core/ 里出现了 import_module（动态加载 workflow 的落点是入口层 cli/spec.py）:\n  "
             + "\n  ".join(offenders))
 
     def test_core_has_no_importlib(self):
@@ -325,20 +330,22 @@ class RedLineTests(unittest.TestCase):
                         offenders.append(f"{rel}:{node.lineno}: import {name}")
         self.assertEqual(
             offenders, [],
-            "core/ 里 import 了 importlib（动态加载属于入口层 spec.py）:\n  "
+            "core/ 里 import 了 importlib（动态加载属于入口层 cli/spec.py）:\n  "
             + "\n  ".join(offenders))
 
-    def test_dynamic_workflow_loader_lives_in_the_root_spec_module(self):
-        """动态加载 workflow 的落点：**根目录 `spec.py`**（不是 `core/`）。
+    def test_dynamic_workflow_loader_lives_in_the_cli_spec_module(self):
+        """动态加载 workflow 的落点：**入口层 `cli/spec.py`**（不是 `core/`）。
 
-        这是把 `core/spec.py` 搬到根目录的目的本身：`core/` 从此既没有静态 import、
-        也没有动态 import 通向 `flows`，那条静态守卫扫不到的通路彻底消失。
+        这是把 `core/spec.py` 搬出来、再随 CLI 支撑一起收进 `cli/` 的目的本身：
+        `core/` 从此既没有静态 import、也没有动态 import 通向 `flows`，
+        那条静态守卫扫不到的通路彻底消失。
         """
         loader = ROOT / self.DYNAMIC_LOADER_MODULE
-        self.assertTrue(loader.is_file(), "spec 运行器必须在仓库根目录（core/spec.py 已删除）")
+        self.assertTrue(loader.is_file(),
+                        "spec 运行器必须在入口层 cli/spec.py（core/spec.py 已删除）")
         source = loader.read_text(encoding="utf-8")
         self.assertIn("importlib.import_module(", source,
-                      "根目录 spec.py 必须是动态加载 workflow 的那一处")
+                      "cli/spec.py 必须是动态加载 workflow 的那一处")
 
         imported = set()
         for node in ast.walk(_parse(loader)):
@@ -346,9 +353,10 @@ class RedLineTests(unittest.TestCase):
                 imported.update(alias.name.split(".")[0] for alias in node.names)
             elif isinstance(node, ast.ImportFrom) and node.module:
                 imported.add(node.module.split(".")[0])
-        # 注册表仍是落点的唯一真相源：spec.py 只许**向下**静态依赖 core
-        self.assertIn("core", imported, "spec.py 的 workflow 落点必须来自 core.registry")
-        self.assertNotIn("flows", imported, "spec.py 只许动态加载 flows.*，不许静态 import")
+        # 注册表仍是落点的唯一真相源：cli/spec.py 只许**向下**静态依赖 core
+        self.assertIn("core", imported, "cli/spec.py 的 workflow 落点必须来自 core.registry")
+        self.assertNotIn("flows", imported,
+                         "cli/spec.py 只许动态加载 flows.*，不许静态 import")
 
     def test_core_flows_mentions_are_registry_data_strings_only(self):
         """`grep -rni flows core/` 的每一处落点都必须能解释（判据逐条回显在报告里）。

@@ -10,7 +10,7 @@ import io
 import os
 import unittest
 
-import clihelp
+from cli import clihelp
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SNAPSHOT = os.path.join(REPO_ROOT, "docs", "cli-help.txt")

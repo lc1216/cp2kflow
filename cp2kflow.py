@@ -27,13 +27,15 @@
 
 结构：命令的**全部事实**（名字/别名、菜单那一行、调用的点分路径、会问哪些问题、
 spec 的 workflow 与提问顺序、能不能提交）都声明在 `core/registry.py` 一张表里；
-本文件只做"查表 → 分派"，`clihelp` 只做"查表 → 渲染"，根目录的 `spec` 只做"查表 → 派生"。
+本文件只做"查表 → 分派"，`cli/clihelp.py` 只做"查表 → 渲染"，`cli/spec.py` 只做"查表 → 派生"。
 加一条命令 = 注册表加一行 + 新写一个工作流模块，本文件一行都不用改。
 本文件因此只剩两块：**入口**（`main`：先扫出 `--no-submit` 下推给 `ui`，再交给路由）
-与**路由**（`_dispatch` 查表 → 具名处理器 / 通用分派）；其余几块各自成模块，都不依赖 ASE：
-`cli_args.py` 管开关表面与已取消的环境变量、`wizard.py` 管按需提问、`handlers.py`
-管需要专门编排的具名处理器、`spec.py` 管非交互规格的解析与执行（都放在仓库根、
-与 `clihelp.py` 同级，依赖方向仍是向下的；`core/` 保持"不 import flows/"不变）。
+与**路由**（`_dispatch` 查表 → 具名处理器 / 通用分派）；其余几块各自成模块、全部收在
+`cli/` 包里，都不依赖 ASE：`cli/cli_args.py` 管开关表面与已取消的环境变量、
+`cli/wizard.py` 管按需提问、`cli/handlers.py` 管需要专门编排的具名处理器、
+`cli/spec.py` 管非交互规格的解析与执行（依赖方向仍是向下的：`cli/` → `flows/` /
+`ui` / `slurmgen` / `core`；`core/` 保持"不 import flows/"与"不 import cli"不变）。
+`ui.py` / `slurmgen.py` 是 `flows/` 也要 import 的共享层，故**留在仓库根**，不进 `cli/`。
 """
 
 import importlib
@@ -43,25 +45,25 @@ import sys
 # 确保脚本根目录加入 Python 搜索路径
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
-from clihelp import print_help_menu
+from cli.clihelp import print_help_menu
 from core import registry
 import ui
-import wizard
+from cli import wizard
 
 # -------------------------------------------------------------------------
 # 🔁 向后兼容再导出：测试与外部脚本仍可写 `cp2kflow.<名字>`。补丁生效位置由调用点决定：
 # `_ASKERS` / `_HANDLERS` / 开关校验由本文件**就地查**（补 `cp2kflow.*` 生效）；
-# `_prepare_command` 走 `wizard.` 模块对象（补 `wizard._prepare_command` 才生效）。
+# `_prepare_command` 走 `cli.wizard.` 模块对象（补 `cli.wizard._prepare_command` 才生效）。
 # -------------------------------------------------------------------------
-from cli_args import (                                                 # noqa: F401
+from cli.cli_args import (                                             # noqa: F401
     ALLOWED_FLAGS, REMOVED_FLAGS,
     _announce_cancelled_env_vars, _kept_flags, _positionals, _reject_removed_flags,
 )
-from handlers import (                                                 # noqa: F401
+from cli.handlers import (                                             # noqa: F401
     _HANDLERS, _cmd_conv, _cmd_convert, _cmd_help, _cmd_recover, _cmd_restart,
     _cmd_scf, _cmd_slurm, _cmd_spec, _generate_slurm_script,
 )
-from wizard import (                                                   # noqa: F401
+from cli.wizard import (                                               # noqa: F401
     DATA_DIR_COMMANDS, MULTIWFN_COMMANDS, SUBMIT_SCRIPT_COMMANDS, TM_TABLE_COMMANDS,
     _ASKERS, _ask_cp2k_bin, _ask_data_dir, _ask_multiwfn, _ask_profile,
     _ask_slurm_profiles, _ask_tm_table, _ask_workflow_name, _looks_like_binary_path,

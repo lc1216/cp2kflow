@@ -33,7 +33,7 @@
 - `CP2KFLOW_CP2K_BIN` → CLI 在会生成提交脚本的命令里以 y/N 询问（默认 N，回车 = 沿用
   profile / 自动探测）；运行时选项 `cp2k_bin`。
 
-`spec` 的 `options` 里直接写运行时选项名即可（根目录 `spec.py` 会把它们路由到这里，
+`spec` 的 `options` 里直接写运行时选项名即可（`cli/spec.py` 会把它们路由到这里，
 只在本次运行内生效）；脚本里也可以直接调用 `set_runtime_option(name, value)`。
 **本模块一律不读这些环境变量**，因此选项未设置时的行为与旧版"变量没设"时完全一致。
 """
