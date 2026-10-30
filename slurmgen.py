@@ -377,17 +377,25 @@ def render(profile, input_file="cp2k.inp", output_file="cp2k.out", job_name=None
     out.append("# ==========================================\n")
     out.append("# 1. 安全清理机制：防僵尸进程与内存泄漏\n")
     out.append("# ==========================================\n")
-    out.append("""cleanup() {
+    out.append("""CP2KFLOW_CLEANED=0
+cleanup() {
     local exit_code=$?
+    if [ "$CP2KFLOW_CLEANED" = "1" ]; then
+        return "$exit_code"
+    fi
+    CP2KFLOW_CLEANED=1
+    trap - EXIT SIGINT SIGTERM
     echo "========================================"
     echo "作业于 $(date) 捕获到结束/中断信号"
     echo "正在清理底层 CP2K 子进程，释放节点内存..."
     pkill -P $$
     echo "清理完毕。退出码: $exit_code"
     echo "========================================"
-    exit $exit_code
+    exit "$exit_code"
 }
-trap cleanup EXIT SIGINT SIGTERM
+trap cleanup EXIT
+trap 'exit 130' SIGINT
+trap 'exit 143' SIGTERM
 
 """)
     out.append("# ==========================================\n")
