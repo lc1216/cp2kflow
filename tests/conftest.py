@@ -8,12 +8,23 @@ CP2KFLOW_KEEP_TMP=1 时两处都跳过，便于保留现场排查。
 import os
 import sys
 
+import pytest
+
 _HERE = os.path.dirname(os.path.abspath(__file__))
 _ROOT = os.path.dirname(_HERE)
 
 for _p in (_ROOT, _HERE):
     if _p not in sys.path:
         sys.path.insert(0, _p)
+
+
+@pytest.fixture(autouse=True)
+def _isolated_local_profile_files():
+    """每个用例都隔离"用户级 profile 文件"：绝不读写真实配置目录。"""
+    from helpers import isolated_user_profiles
+
+    with isolated_user_profiles():
+        yield
 
 
 def pytest_sessionstart(session):

@@ -119,8 +119,14 @@ def _ask_tm_table():
 
 
 def _ask_slurm_profiles():
-    """自定义提交脚本 profile（JSON）：opt-in y/N，默认 N（回车 = 内置 cpu/gpu）。"""
-    if not ui.ask_yes_no("  -> 是否使用自定义的提交脚本 profile（JSON 文件）", default=False):
+    """自定义提交脚本 profile（JSON）：opt-in y/N，默认 N（回车 = 内置 cpu/gpu + 本地文件）。
+
+    提示语必须点名"本地 profile 文件会自动读取"：否则用户会以为不在这里答 y
+    就没有任何自定义途径，从而错过 `cp2kflow.profiles.json`（本功能的入口）。
+    """
+    if not ui.ask_yes_no(
+            "  -> 是否使用自定义的提交脚本 profile（JSON 文件；"
+            "本地 cp2kflow.profiles.json 会自动读取，回车 = 跳过）", default=False):
         return None
     return _ask_json_path("     -> 自定义 profile JSON 路径", "slurm_profiles", "提交脚本 profile")
 
@@ -191,14 +197,16 @@ def _prepare_command(cmd, generates_script=None):
 # =========================================================================
 # ❓ 执行过程中的提问（回车 = 默认值，等于旧版不加开关的行为）
 # =========================================================================
-def _ask_profile():
-    """用哪个提交脚本配方；可用 profile 由 slurmgen 决定（内置 cpu/gpu + 环境变量扩展）。
+def _ask_profile(target_dir="."):
+    """用哪个提交脚本配方；可用 profile 由 slurmgen 决定（内置 + 本地文件 + 显式 JSON）。
 
-    序号与名字都接受：`[1] cpu` / `[2] gpu`，也可以直接敲 `gpu`（自定义 profile 只能敲名字）。
+    `target_dir` 是命令操作的目标目录：目录级 `cp2kflow.profiles.json` 里新增的 profile
+    会出现在下面的可选列表里。序号与名字都接受：`[1] cpu` / `[2] gpu`，也可以直接敲
+    `gpu`（自定义 profile 只能敲名字）。
     """
     import slurmgen
 
-    table = slurmgen.profiles()
+    table = slurmgen.profiles(target_dir)
     names = sorted(table)
     by_index = {str(index): name for index, name in enumerate(names, 1)}
     for index, name in enumerate(names, 1):

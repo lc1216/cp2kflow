@@ -128,7 +128,11 @@ def run_restart_workflow(profile="cpu"):
     # 3. 读取母版脚本内容（没有母版时由内置 profile 渲染），并动态解析出合规的、非纯数字的 OUTPUT_FILE
     if generated_master:
         print(" -> 未找到任何 *.sh 母版：将由内置 profile 现场生成提交脚本")
-        lines = slurmgen.render(slurmgen.get_profile(profile), input_file="cp2k.inp",
+        # 本地 profile 文件在这里点名（没有文件时零输出）；cwd 已在 run_restart_command 里切到目标目录。
+        slurmgen.announce_profile_sources(".")
+        restart_profile = slurmgen.get_profile(profile, target_dir=".")
+        print(slurmgen.describe_resources(restart_profile))
+        lines = slurmgen.render(restart_profile, input_file="cp2k.inp",
                                 output_file="cp2k.out", job_name="cp2k").splitlines(keepends=True)
     else:
         with open(slurm_script_src, 'r', encoding='utf-8-sig', errors='ignore') as f:

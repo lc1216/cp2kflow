@@ -321,16 +321,20 @@ class ProfileOverrideTests(RuntimeOptionIsolationMixin, unittest.TestCase):
         self.assertIn("test", table)
         self.assertEqual(table["test"].ntasks_per_node, 8)
 
-    def test_unknown_field_is_ignored_with_warning(self):
+    def test_unknown_field_fails_loudly_and_lists_legal_fields(self):
+        """未知字段必须**报错**（而不是警告后忽略）：它直接决定 #SBATCH 资源，写错会排错队。"""
         with workdir("slurmgen-profile-bad") as root:
             path = os.path.join(root, "profiles.json")
             write(path, json.dumps({"cpu": {"partition": "normal", "not_a_field": 1}}))
             config.set_runtime_option("slurm_profiles", path)
-            with captured() as buf:
-                table = slurmgen.profiles()
+            with self.assertRaises(slurmgen.ProfileError) as ctx:
+                slurmgen.profiles()
 
-        self.assertEqual(table["cpu"].partition, "normal")
-        self.assertIn("not_a_field", buf.getvalue())
+        message = str(ctx.exception)
+        self.assertIn("not_a_field", message)
+        self.assertIn(os.path.abspath(path), message)
+        for field in ("partition", "account", "ntasks_per_node", "mem", "walltime"):
+            self.assertIn(field, message, "报错必须列出合法字段")
 
     def test_cancelled_env_var_is_ignored(self):
         """CP2KFLOW_SLURM_PROFILES 已取消：设了也不生效（内置 cpu/gpu 不变）。"""

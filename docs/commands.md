@@ -511,6 +511,8 @@
   - 位置参数：目标目录（默认当前目录）。
   - 自定义 profile：在第 0 条提问处回答 `y` 并给出 JSON 路径即可覆盖/新增 profile
     （字段见 `slurmgen.py` 的 `SlurmProfile`），新增的名字会出现在配方提问的可选列表里。
+    但**大多数情况根本不用回答 y**：用户级/目录级的 `cp2kflow.profiles.json` 会被自动读取，
+    见下面的「本地 profile 文件（自动读取）」。
     **已取消的环境变量 `CP2KFLOW_SLURM_PROFILES` 不再被读取**。
   - 本命令**不**问 CP2K data 目录：它是手动生成脚本本身，data 目录只影响脚本里那行
     `export CP2K_DATA_DIR`，探不到时会在生成结果里打印"未探测到（脚本中已给出注释占位）"。
@@ -520,8 +522,86 @@
   `config.set_runtime_option("cp2k_bin", path)`，或在脚本里直接调用
   `slurmgen` 的函数。
 - **产物**：`<目录>/cp2k_slurm.sh`。已存在时先归档为 `cp2k_slurm.sh.<时间戳>.bak` 再写新脚本（权限 0755）。
-- **常见坑**：配方名不存在会在提问处提示可用名字并要求重答；JSON 里无法识别的字段会警告并忽略。
-- **相关测试**：`tests/test_slurmgen.py`、`tests/test_slurm.py`、`tests/test_slurm_jobs.py`、`tests/test_cli_entrypoint.py`、`tests/test_ui.py`。
+- **常见坑**：配方名不存在会在提问处提示可用名字并要求重答；JSON 里出现无法识别的字段会**直接报错**
+  （消息带文件路径与全部合法字段），不会静默回退到内置值。
+- **相关测试**：`tests/test_slurmgen.py`、`tests/test_local_profiles.py`、`tests/test_slurm.py`、
+  `tests/test_slurm_jobs.py`、`tests/test_cli_entrypoint.py`、`tests/test_ui.py`。
+
+#### 本地 profile 文件（自动读取）
+
+不想每次生成后再手工 `vim` 改 `#SBATCH`，就把集群的实际限额写进 JSON 文件——工具**每次运行都会
+自动读取**，不需要任何开关，也不需要回答"是否使用自定义的提交脚本 profile"：
+
+- **用户级（全局）**：`<配置目录>/cp2kflow/profiles.json`，其中配置目录按一条规则确定：
+  1. `$XDG_CONFIG_HOME` 已设置 → `$XDG_CONFIG_HOME/cp2kflow/profiles.json`；
+  2. 否则 Windows 上 `%APPDATA%` 已设置 → `%APPDATA%\cp2kflow\profiles.json`；
+  3. 否则 `~/.config/cp2kflow/profiles.json`。
+- **目录级（只影响这个算例）**：`<目标目录>/cp2kflow.profiles.json`
+  （即 `slurm [目录]` 的位置参数；不给时为当前目录 `.`）。
+
+优先级（低 → 高）——**按 profile、按字段**合并，没写的字段继续继承下一层，
+既允许"只覆盖 `mem`"，也允许新增一个全新的 profile 名：
+
+```text
+内置默认 < 用户级文件 < 目录级文件 < 显式 slurm_profiles
+```
+
+（`显式 slurm_profiles` = 第 0 条提问答 `y` 给出的 JSON 路径，或 `spec` 的
+`options.slurm_profiles` / `config.set_runtime_option("slurm_profiles", path)`。）
+
+加载到本地文件时会在生成**之前**打印来源（一个文件一行；没有文件就完全静默）：
+
+```text
+  ➔ [profile] 已加载 /home/you/.config/cp2kflow/profiles.json（覆盖: cpu）
+  ➔ [profile] 已加载 /data/calc/cp2kflow.profiles.json（覆盖: cpu；新增: gpu_h200）
+```
+
+生成后还会打印**生效资源**，方便一眼核对：
+
+```text
+   资源       = 分区 debug | 账户 admin | 1 节点 × 64 MPI × 2 线程 | 440G | 120:00:00
+```
+
+一份完整的目录级示例（字段名就是 `SlurmProfile` 的字段名；只写你想改的字段即可）：
+
+```json
+{
+  "cpu": {
+    "partition": "debug",
+    "account": "admin",
+    "nodes": 1,
+    "ntasks_per_node": 64,
+    "cpus_per_task": 2,
+    "mem": "440G",
+    "walltime": "120:00:00",
+    "cp2k_bin": "/opt/cp2k/exe/local/cp2k.psmp",
+    "job_name": "cp2k"
+  },
+  "gpu_h200": {
+    "partition": "gpu",
+    "account": "admin",
+    "nodes": 1,
+    "ntasks_per_node": 1,
+    "cpus_per_task": 32,
+    "gres": "gpu:1",
+    "mem": "0",
+    "walltime": "24:00:00",
+    "cp2k_bin": "/opt/cp2k-cuda/exe/local/cp2k.psmp",
+    "job_name": "cp2k_gpu"
+  }
+}
+```
+
+- 新增的名字（如 `gpu_h200`）会出现在"用哪个提交脚本配方 profile"的可选列表里，
+  序号或名字都能选。
+- 未知字段、形状不对（例如值不是 `{字段: 值}` 对象）或 JSON 语法错误都会**直接报错**，
+  消息里带文件路径与全部合法字段：`partition`、`account`、`nodes`、`ntasks_per_node`、
+  `cpus_per_task`、`mem`、`walltime`、`job_name`、`gres`、`launcher`、`output_pattern`、
+  `error_pattern`、`cp2k_bin`、`cp2k_data_dir`、`env_sources`、`extra_exports`、
+  `omp_stacksize`、`header_comment`（`name` 由 profile 的键决定，不在这里改）。
+  JSON 用 UTF-8 编码即可，带不带 BOM 都能读（Windows 记事本 / PowerShell 5.1 写出的 BOM 已兼容）。
+- ⚠️ 重新运行 `slurm` 会**覆盖** `<目标目录>/cp2k_slurm.sh`（旧脚本先归档为
+  `cp2k_slurm.sh.<时间戳>.bak`），所以手工 `vim` 的修改留不住——要改设置就改这份 JSON。
 
 ### scf — SCF 失败诊断与 `&SCF` 升级重投
 

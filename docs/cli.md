@@ -24,6 +24,11 @@
 > **细节一律看 [`commands.md`](commands.md)**：每条命令的执行目录、前置条件、会问什么、产物、
 > 常见坑与相关测试都在那里。本文件只留一张速览表，避免两处各写一份长描述后互相矛盾。
 > 帮助菜单的原始快照见 [`cli-help.txt`](cli-help.txt)，或运行 `python cp2kflow.py help`。
+>
+> **`slurm` 的资源设置可持久化**：工具会自动读取用户级 `<配置目录>/cp2kflow/profiles.json`
+> 与目录级 `<目标目录>/cp2kflow.profiles.json`，按字段覆盖内置默认（`-p debug` / `--mem=440G` …），
+> 不必每次生成后再手改 `cp2k_slurm.sh`。见
+> [`commands.md` 的「本地 profile 文件（自动读取）」](commands.md#本地-profile-文件自动读取)。
 
 ## 命令速览
 

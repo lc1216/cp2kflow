@@ -91,18 +91,21 @@ def _generate_slurm_script(positionals):
     from core.fsutil import backup_file
 
     target_dir = positionals[0] if positionals else "."
+    # 自动读取的本地 profile 文件在这里点名（没有文件时零输出）：必须在提问/生成之前，
+    # 这样"配方列表里为什么多了个 gpu_h200"当场就有答案。
+    slurmgen.announce_profile_sources(target_dir)
     wizard._prepare_command("slurm")
-    profile_name = wizard._ask_profile()
+    profile_name = wizard._ask_profile(target_dir)
     input_default, input_source = _detect_input_file(target_dir)
     input_file = ui.ask(f"  -> 输入文件名 INPUT_FILE  [{input_source}]",
                         default=input_default).strip() or input_default
     output_default = os.path.splitext(input_file)[0] + ".out"
     output_file = ui.ask("  -> 输出文件名 OUTPUT_FILE", default=output_default).strip() \
         or output_default
-    profile = slurmgen.get_profile(profile_name)
+    profile = slurmgen.get_profile(profile_name, target_dir=target_dir)
     job_name = ui.ask("  -> 作业名（#SBATCH -J）", default=profile.job_name).strip() \
         or profile.job_name
-    profile = slurmgen.get_profile(profile_name, job_name=job_name)
+    profile = slurmgen.get_profile(profile_name, target_dir=target_dir, job_name=job_name)
     print_only = ui.ask_yes_no("  -> 是否只打印脚本内容、不落盘", default=False)
 
     # 输入文件是否存在，在**生成阶段**就当场说清楚：缺输入不该等到队列里才 exit 1。
@@ -122,6 +125,7 @@ def _generate_slurm_script(positionals):
     print(f"🎉 已生成提交脚本: {target}")
     print(f"   配方 profile = {profile_name} | 输入 = {input_file} | 输出 = {output_file}"
           f" | 作业名 = {job_name}")
+    print(slurmgen.describe_resources(profile))
     print(f"   CP2K_BIN   = {slurmgen.resolve_cp2k_binary(profile)}")
     data_dir = profile.cp2k_data_dir or config.find_cp2k_data_dir()
     print(f"   data 目录   = {data_dir or '未探测到（脚本中已给出注释占位）'}")
@@ -241,7 +245,7 @@ def _cmd_restart(entry, positionals, generate_only, template):
     # 只有真的会生成/改写接力脚本时才问配方与自定义 profile（纯清洗、没断点都不问）
     generates_script = wizard._restart_generates_script(sub_command, target_dir)
     wizard._prepare_command(entry.name, generates_script=generates_script)
-    profile = wizard._ask_profile() if generates_script else "cpu"
+    profile = wizard._ask_profile(target_dir) if generates_script else "cpu"
     return restart.run_restart_command(sub_command, target_dir, profile=profile)
 
 

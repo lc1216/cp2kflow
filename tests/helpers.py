@@ -17,6 +17,7 @@ import shutil
 import subprocess
 import sys
 import time
+from unittest import mock
 
 REPO_ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if REPO_ROOT not in sys.path:
@@ -152,6 +153,23 @@ class RuntimeOptionIsolationMixin:
 
 
 @contextlib.contextmanager
+def isolated_user_profiles(path=None):
+    """把"用户级 profile 文件"路径钉到 `tests/_tmp` 下（默认指向一个不存在的文件）。
+
+    用户级 profile 是 `<配置目录>/cp2kflow/profiles.json`：测试绝不能读写真实
+    `$XDG_CONFIG_HOME` / `%APPDATA%` / `~/.config`，否则"本机恰好有一份配置"就会
+    让整个套件的结果随机器变化。pytest（conftest）与 `run_tests.py` 都在会话级套上它；
+    需要自己写用户级文件时，直接 `mock.patch.object(slurmgen, "user_profiles_path", ...)`
+    覆盖本上下文即可。
+    """
+    import slurmgen
+
+    target = path or os.path.join(TMP_ROOT, "no-user-profiles.json")
+    with mock.patch.object(slurmgen, "user_profiles_path", return_value=target):
+        yield target
+
+
+@contextlib.contextmanager
 def patched_inputs(answers):
     it = iter(answers)
     original = builtins.input
@@ -274,6 +292,9 @@ def run_cli(*args, cwd=None, extra_env=None, stdin_text=None):
     接到 /dev/null——提问一律走"回车 = 默认值"，绝不会阻塞在真实终端上等输入。
     """
     env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTHONUTF8="1")
+    # 子进程版 CLI 测试同样不许读真实用户配置目录：把最高优先级的 $XDG_CONFIG_HOME
+    # 指向一个不存在的 tests/_tmp 子目录（调用方显式给的 extra_env 仍可覆盖）。
+    env["XDG_CONFIG_HOME"] = os.path.join(TMP_ROOT, "no-user-config")
     if extra_env:
         env.update(extra_env)
     common = dict(cwd=cwd or REPO_ROOT, env=env, capture_output=True, text=True,
