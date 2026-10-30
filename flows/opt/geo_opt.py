@@ -137,3 +137,6 @@ def run_geo_opt_workflow(legacy_poscar=False):
     })
 
     print("\n" + "="*50 + "\n🎉 固定单胞高精度控制流 geo_opt.inp 组装完毕！\n -> 精度与 FORMAT 无损放行，&CELL_OPT 已完美换装为 &GEO_OPT 门禁线。\n" + "="*50)  #[cite: 7]
+    # 本命令只生成输入文件、从不提交作业：把下一步（以及要填的准确文件名）当场说清楚。
+    print("➔ 下一步：python cp2kflow.py slurm      # 输入文件名填 geo_opt.inp，再 sbatch cp2k_slurm.sh")
+    print("   （geo 只生成 geo_opt.inp，不提交作业；它继承自 cell_opt.inp 母版，两者都要在目录里。）")

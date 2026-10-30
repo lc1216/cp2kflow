@@ -31,6 +31,60 @@ from core import config
 # =========================================================================
 # 🖥 slurm：提交脚本生成器（细项也改为提问）
 # =========================================================================
+#: 生成命令写下的 job.json → 它产出的输入文件名；**顺序即探测优先级**。
+_DETECTABLE_JOBS = (
+    ("cell_opt.job.json", "cell_opt.inp"),
+    ("geo_opt.job.json", "geo_opt.inp"),
+    ("aimd.job.json", "aimd.inp"),
+)
+
+
+def _detect_input_file(target_dir):
+    """判定 `slurm` 的 INPUT_FILE 默认值，返回 `(文件名, 来源说明)`。
+
+    优先级（先命中先返回）：
+      1. ``cell_opt.job.json`` 在 **且** ``cell_opt.inp`` 在 → ``cell_opt.inp``
+      2. ``geo_opt.job.json``  在 **且** ``geo_opt.inp``  在 → ``geo_opt.inp``
+      3. ``aimd.job.json``     在 **且** ``aimd.inp``     在 → ``aimd.inp``
+      4. 目录里有 ``cp2k.inp`` → ``cp2k.inp``
+      5. 目录里恰好一个 ``*.inp`` → 那个文件
+      6. 兜底 → ``cp2k.inp``（目录不存在 / 没有 .inp / 有多个互不相关的 .inp）
+
+    为什么 job.json 优先：它是生成命令亲手写下的"这份输入属于哪个工作流"的凭证，
+    比文件名本身更可信；但只有当对应的 .inp 真的存在时才采信，避免一份过期
+    job.json 把默认值指到一个并不存在的名字上。
+    """
+    if not os.path.isdir(target_dir):
+        return "cp2k.inp", "默认"
+    for job_name, inp_name in _DETECTABLE_JOBS:
+        if os.path.isfile(os.path.join(target_dir, job_name)) \
+                and os.path.isfile(os.path.join(target_dir, inp_name)):
+            return inp_name, f"自动探测：由 {job_name} 判定"
+    if os.path.isfile(os.path.join(target_dir, "cp2k.inp")):
+        return "cp2k.inp", "自动探测：目录里有 cp2k.inp"
+    inps = sorted(name for name in os.listdir(target_dir)
+                  if name.lower().endswith(".inp")
+                  and os.path.isfile(os.path.join(target_dir, name)))
+    if len(inps) == 1:
+        return inps[0], "目录里唯一的 .inp"
+    return "cp2k.inp", "默认"
+
+
+def _report_input_presence(target_dir, input_file):
+    """生成脚本前把"输入文件到底在不在"当场说清楚（不提问、不阻断）。
+
+    这是队列里 `if [ ! -f "$INPUT_FILE" ] ... exit 1` 的**生成阶段前移**：
+    缺输入在本地就能看见，不必浪费一次排队往返。
+    """
+    input_path = os.path.join(target_dir, input_file)
+    if os.path.isfile(input_path):
+        print(f"  ✓ 输入文件已就位: {input_path}")
+        return
+    print(f"  ⚠️  [警告] 目标目录里没有 {input_file} —— 该脚本一旦提交会在队列里立刻 exit 1。")
+    print("      如果输入还没生成：先运行对应的生成命令（例如 `python cp2kflow.py cell`）；")
+    print("      如果名字不对：这里填的就是脚本里的 INPUT_FILE，可重新运行本命令修正。")
+
+
 def _generate_slurm_script(positionals):
     """`cp2kflow slurm [目录]`：按提问收集的细项生成提交脚本（不再需要外源 .sh 母版）。"""
     import slurmgen
@@ -39,7 +93,9 @@ def _generate_slurm_script(positionals):
     target_dir = positionals[0] if positionals else "."
     wizard._prepare_command("slurm")
     profile_name = wizard._ask_profile()
-    input_file = ui.ask("  -> 输入文件名 INPUT_FILE", default="cp2k.inp").strip() or "cp2k.inp"
+    input_default, input_source = _detect_input_file(target_dir)
+    input_file = ui.ask(f"  -> 输入文件名 INPUT_FILE  [{input_source}]",
+                        default=input_default).strip() or input_default
     output_default = os.path.splitext(input_file)[0] + ".out"
     output_file = ui.ask("  -> 输出文件名 OUTPUT_FILE", default=output_default).strip() \
         or output_default
@@ -48,6 +104,9 @@ def _generate_slurm_script(positionals):
         or profile.job_name
     profile = slurmgen.get_profile(profile_name, job_name=job_name)
     print_only = ui.ask_yes_no("  -> 是否只打印脚本内容、不落盘", default=False)
+
+    # 输入文件是否存在，在**生成阶段**就当场说清楚：缺输入不该等到队列里才 exit 1。
+    _report_input_presence(target_dir, input_file)
 
     text = slurmgen.render(profile, input_file=input_file, output_file=output_file)
     if print_only:

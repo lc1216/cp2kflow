@@ -314,3 +314,6 @@ def run_cell_opt_workflow(spin=None, charge=None, mult=None):
     print("\n" + "="*50 + f"\n🎉 全胞变胞晶格优化配置重组成功！\n -> 完全体高精脚本路径 : {cell_opt_inp_abs_path}\n"
           f" -> CHARGE={decision.charge}  MULTIPLICITY={decision.multiplicity}  "
           f"UKS={'T' if decision.uks else 'F'}\n" + "="*50)  #[cite: 7]
+    # 本命令只生成输入文件、从不提交作业：把下一步（以及要填的准确文件名）当场说清楚。
+    print("➔ 下一步：python cp2kflow.py slurm      # 输入文件名填 cell_opt.inp，再 sbatch cp2k_slurm.sh")
+    print("   （cell 只生成 cell_opt.inp，不提交作业；提交前确认脚本里的 INPUT_FILE 是 cell_opt.inp。）")
