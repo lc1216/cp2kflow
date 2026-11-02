@@ -20,6 +20,9 @@ DATA_DIR = os.environ.get("CP2K_DATA_DIR", "/home/user/conda3/cp2k-2025.1/data")
 LANTHANIDES = ("LA", "CE", "PR", "ND", "PM", "SM", "EU", "GD",
                "TB", "DY", "HO", "ER", "TM", "YB", "LU")
 
+ACTINIDES = ("AC", "TH", "PA", "U", "NP", "PU", "AM", "CM",
+             "BK", "CF", "ES", "FM", "MD", "NO", "LR")
+
 # 三价镧系离子的 Hund 规则未成对 4f 电子数（La/Lu 为 0）
 LANTHANIDE_MAGNETIZATION = {
     "LA": 0.0, "CE": 1.0, "PR": 2.0, "ND": 3.0, "PM": 4.0,
@@ -40,17 +43,21 @@ class Protocol:
     potential_file: str = ""
     lanthanide_basis: dict = field(default_factory=dict)
     lanthanide_potential: dict = field(default_factory=dict)
+    actinide_basis: dict = field(default_factory=dict)
+    actinide_potential: dict = field(default_factory=dict)
 
     def summary(self):
         lines = [f"协议: {self.name}"]
         lines.append("基组文件:")
         lines.extend(f"  - {p}" for p in self.basis_files)
         lines.append(f"赝势文件: {self.potential_file}")
-        if self.lanthanide_basis:
-            lines.append("镧系映射:")
-            for elem in sorted(self.lanthanide_basis):
-                lines.append(f"  - {elem}: BASIS_SET {self.lanthanide_basis[elem]} | "
-                             f"POTENTIAL {self.lanthanide_potential.get(elem, '?')}")
+        for label, basis_map, pot_map in (("镧系", self.lanthanide_basis, self.lanthanide_potential),
+                                          ("锕系", self.actinide_basis, self.actinide_potential)):
+            if basis_map:
+                lines.append(f"{label}映射:")
+                for elem in sorted(basis_map):
+                    lines.append(f"  - {elem}: BASIS_SET {basis_map[elem]} | "
+                                 f"POTENTIAL {pot_map.get(elem, '?')}")
         return "\n".join(lines)
 
 
@@ -101,7 +108,7 @@ def _first(entries, elem):
 
 
 def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
-                     work_dir=".", data_dir=None):
+                     work_dir=".", data_dir=None, ac_elements=()):
     """按元素与自旋选择 GTH/UZH 文件，并解析镧系的基组/赝势名。
 
     - ``ln_elements``：结构里出现的镧系元素符号（大写）；
@@ -110,6 +117,7 @@ def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
     """
     data_dir = os.path.abspath(data_dir or DATA_DIR)
     ln_elements = sorted({str(e).upper() for e in ln_elements})
+    ac_elements = sorted({str(e).upper() for e in ac_elements})
 
     if use_uzh:
         basis_files = [os.path.join(data_dir, "BASIS_MOLOPT_UZH")]
@@ -117,6 +125,8 @@ def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
         family = "UZH"
         ln_basis_source = basis_files[0]
         ln_potential_source = potential_files[0]
+        ac_basis_source = None
+        ac_potential_source = None
     else:
         basis_files = [os.path.join(data_dir, "BASIS_MOLOPT")]
         potential_files = [os.path.join(data_dir, "POTENTIAL")]
@@ -130,6 +140,13 @@ def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
             basis_files.append(ln_basis_source)
             potential_files.append(ln_potential_source)
             family = f"GTH+{ln_family}"
+
+    if ac_elements:
+        ac_basis_source = os.path.join(data_dir, "BASIS_MOLOPT_AcPP1")
+        ac_potential_source = os.path.join(data_dir, "AcPP1_POTENTIALS")
+        basis_files.append(ac_basis_source)
+        potential_files.append(ac_potential_source)
+        family = f"{family}+AcPP1"
 
     for path in basis_files + potential_files:
         if not os.path.exists(path):
@@ -159,6 +176,22 @@ def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
             protocol.lanthanide_basis[elem] = basis_name
             protocol.lanthanide_potential[elem] = potential_name
 
+    if ac_elements:
+        ac_basis_entries = parse_entries(ac_basis_source)
+        ac_potential_entries = parse_entries(ac_potential_source)
+        for elem in ac_elements:
+            basis_name = _first(ac_basis_entries, elem)
+            potential_name = _first(ac_potential_entries, elem)
+            if basis_name is None or potential_name is None:
+                raise ValueError(
+                    f"AcPP1 库中没有元素 {elem} 的"
+                    f"{'基组' if basis_name is None else '赝势'}条目："
+                    f"{ac_basis_source} / {ac_potential_source}。"
+                    "请检查 CP2K 数据文件或换用其他赝势。"
+                )
+            protocol.actinide_basis[elem] = basis_name
+            protocol.actinide_potential[elem] = potential_name
+
     return protocol
 
 
@@ -168,9 +201,12 @@ def describe_protocol_from_lines(lines):
              if "BASIS" in t.upper() and ("MOLOPT" in t.upper() or "GTH" in t.upper())]
     joined = " ".join(basis).upper()
     if "UZH" in joined:
-        return "UZH"
+        return "UZH+AcPP1" if "ACPP1" in joined else "UZH"
+    name = "GTH"
     if "LNPP1" in joined:
-        return "GTH+LnPP1（4f 价层）"
-    if "LNPP2" in joined:
-        return "GTH+LnPP2（4f 芯里）"
-    return "GTH"
+        name += "+LnPP1（4f 价层）"
+    elif "LNPP2" in joined:
+        name += "+LnPP2（4f 芯里）"
+    if "ACPP1" in joined:
+        name += "+AcPP1"
+    return name

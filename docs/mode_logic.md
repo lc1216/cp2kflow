@@ -103,13 +103,15 @@ python cp2kflow.py <命令> [参数]
    - `2`（默认）**GTH**：主族/过渡金属用 `BASIS_MOLOPT` + `POTENTIAL`；若检测到镧系，按自旋追加：
      - 考虑自旋（UKS）：`BASIS_MOLOPT_LnPP1` + `LnPP1_POTENTIALS`（4f 在价层，q 随元素变化）；
      - 不考虑自旋：`BASIS_MOLOPT_LnPP2` + `LnPP2_POTENTIALS`（4f 在芯里，统一 q11）；
+   - 若检测到**锕系**（Ac–Lr）：GTH 与 UZH 都会追加 `BASIS_MOLOPT_AcPP1` + `AcPP1_POTENTIALS`；
    - `1` **UZH**：`BASIS_MOLOPT_UZH` + `POTENTIAL_UZH`；
    - 数据目录默认 `/home/user/conda3/cp2k-2025.1/data`，可用环境变量 `CP2K_DATA_DIR` 覆盖（`basis_sets.py`）；
    - 多个基组文件会写成多行 `BASIS_SET_FILE_NAME`；`POTENTIAL_FILE_NAME` 只能一个文件，多库时自动合并为工作目录的 `POTENTIAL_merged`；
-   - 镧系的 `BASIS_SET` / `POTENTIAL` 会按所选库里的**真实条目名**重写（如 LnPP1 的 `DZV-MOLOPT-GTH` / `GTH-PBE-q18`）。
+   - 镧系/锕系的 `BASIS_SET` / `POTENTIAL` 会按所选库里的**真实条目名**重写（如 LnPP1 的 `DZV-MOLOPT-GTH` / `GTH-PBE-q18`、AcPP1 的 `DZVP-MOLOPT-SR-GTH-q14` / `GTH-PBE-q14`）。
 3. **自旋与 +U**：
    - 询问是否 UKS（默认 y）；若含过渡金属，则按内置 30 元素表（`cell_opt.py:43-54`，Sc→Hg，含 `MAG` 与 `U_MINUS_J [eV]` 默认值）列出并允许逐元素覆写。
    - 镧系按三价 Hund 规则补 `MAGNETIZATION`（Ce 1 … Gd 7 … Yb 1），并计入 `MULTIPLICITY`；4f 的 +U 不会自动加。
+   - 锕系的磁矩不自动猜测，交互式询问（默认 0），并计入 `MULTIPLICITY`。
    - 计算 `MULTIPLICITY = int(Σ 原子数 × MAG) + 1`，下限 1。
 4. **色散校正**（`cell_opt.py:101-108`）：1 = DFT-D3（零阻尼）、2 = DFT-D3(BJ)、3 = DFT-D4、4 = 关闭；对应在 `&END XC` 前注入 `&VDW_POTENTIAL`（D3/D3(BJ) 用 `dftd3.dat`，D4 不带参数文件）。
 5. **高精门禁**：
@@ -126,10 +128,10 @@ python cp2kflow.py <命令> [参数]
    - **整块删除旧 `&VDW_POTENTIAL`**，在 `&END XC` 前按所选类型重写（`&END XC` 用 token 精确匹配，避免误伤 `&END XC_FUNCTIONAL`）；
    - 整块替换 `&SCF`（按第 5 步的两种模板）；
    - 整块替换 `&CELL_OPT`：`MAX_ITER`、`OPTIMIZER BFGS`、四项收敛门禁、`&BFGS TRUST_RADIUS`；
-   - `&KIND` 内：镧系用解析出的真实基组/赝势名重写；非镧系在 UZH 协议下做 `MOLOPT-...` → `MOLOPT-PBE-GTH-qN` 规整；在 `&END KIND` 前注入过渡金属的 `MAGNETIZATION` 与 `&DFT_PLUS_U`，以及镧系的 `MAGNETIZATION`；
+   - `&KIND` 内：镧系/锕系用解析出的真实基组/赝势名重写；非镧系在 UZH 协议下做 `MOLOPT-...` → `MOLOPT-PBE-GTH-qN` 规整；在 `&END KIND` 前注入过渡金属的 `MAGNETIZATION` 与 `&DFT_PLUS_U`，以及镧系的 `MAGNETIZATION`；
    - 覆写 `BASIS_SET_FILE_NAME`（可多行，来自协议解析）/ `POTENTIAL_FILE_NAME`（多库时指向 `POTENTIAL_merged`）/ `CUTOFF 500` / `REL_CUTOFF 60` / `CHARGE 0`；
    - `MULTIPLICITY` 行后追加 `UKS .TRUE./.FALSE.`，并删除原有的 `UKS` 行（避免重复定义）。
-8. **奇偶校验**：从骨架的 `&KIND` 解析每元素价电子数（`q_map`），镧系的 q 以**实际选中的赝势**名称为准（LnPP1 随元素变化、LnPP2 统一 q11），再计算全胞总价电子 `N`；若 `(N + MULTIPLICITY) % 2 != 1`，说明自旋多重度与电子数奇偶不匹配（CP2K LSD 会 Abort），自动把 `MULTIPLICITY` 加 1。
+8. **奇偶校验**：从骨架的 `&KIND` 解析每元素价电子数（`q_map`），镧系/锕系的 q 以**实际选中的赝势**名称为准（LnPP1 随元素变化、LnPP2 统一 q11、AcPP1 随元素变化），再计算全胞总价电子 `N`；若 `(N + MULTIPLICITY) % 2 != 1`，说明自旋多重度与电子数奇偶不匹配（CP2K LSD 会 Abort），自动把 `MULTIPLICITY` 加 1。
 
 **产物**：覆盖写回的 `cell_opt.inp`（绝对路径打印）。
 
@@ -594,7 +596,7 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 <仓库根>/
 ├── cp2kflow.py                 # 入口路由
 ├── common.py                   # 结构解析 + ASE 兼容补丁
-├── basis_sets.py               # GTH/UZH 协议与镧系 LnPP1/LnPP2 配对、赝势合并
+├── basis_sets.py               # GTH/UZH 协议、镧系 LnPP1/LnPP2、锕系 AcPP1 配对与赝势合并
 ├── slurm/                      # cp2k_slurm.sh 生成器（template.sh + generator.py）
 ├── neb/                        # NEB 包：neb_endpoint.py、neb_interpolation.py、neb_relay.py、utils.py（提交/轮询/交接）
 ├── opt/                        # cell_opt.py / geo_opt.py
@@ -670,10 +672,13 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 | 2026-11-02（第 9 轮） | NEB 文件名与命令名对齐 | `neb/endpoint.py` → `neb/neb_endpoint.py`、`neb/interpolation.py` → `neb/neb_interpolation.py`、`neb/relay.py` → `neb/neb_relay.py`；`neb/__init__.py` 的导入同步；命令名不变（`neb_continue` 仍是 `neb_relay` 的别名）。 |
 | 2026-11-02（第 10 轮） | `slurm` 自动探测输入文件 | 新增 `detect_inp_files()` / `pick_default_input()`：扫描当前目录 `*.inp`，按 `cell_opt > geo_opt > aimd > dos > neb` 的优先级取默认输入并派生 `.out`；向导默认采用，输入 `n` 可改；无 `.inp` 时回退 `cell_opt.inp`/`cell_opt.out`。 |
 | 2026-11-02（第 11 轮） | 基组/赝势按 GTH/UZH 协议自动配对 | 新增 `basis_sets.py`：GTH 默认 `BASIS_MOLOPT` + `POTENTIAL`，有镧系时按自旋选 `LnPP1`（4f 价层）或 `LnPP2`（4f 芯里），UZH 走 `BASIS_MOLOPT_UZH` + `POTENTIAL_UZH`；多基组写成多行 `BASIS_SET_FILE_NAME`，多赝势自动合并为 `POTENTIAL_merged`；镧系基组/赝势名与 q 按实际文件重写，并补 Hund 磁矩与多重度。
+| 2026-11-02（第 12 轮） | 支持锕系 AcPP1 | 检测到 Ac–Lr 时自动追加 `BASIS_MOLOPT_AcPP1` + `AcPP1_POTENTIALS`（GTH 与 UZH 均生效）；锕系的 `&KIND` 基组/赝势与 q 按实际文件重写；磁矩改为交互式询问（默认 0）并计入 `MULTIPLICITY`。 |
 | 2026-11-02（第 5 轮） | AIMD 收敛门禁改为 eV 输入 | `aimd_single` 与 `aimd_grad` 统一按 eV 提问 `EPS_SCF`，默认 1.0E-5 eV；经 `common.ev_to_hartree()` 换算后，仍以 Ha 写入 `&SCF` 与 `&OUTER_SCF`。`EPS_DEFAULT` / `CUTOFF` 等非能量量纲参数保持母版继承。 |
 | 2026-11-02（第 4 轮） | `aimd_single` 支持默认目录与更稳的前置 | 不传文件夹时自动用 `aimd_<温度>`（默认 300 → `aimd_300`）；母版缺失时回退 `cell_opt.inp`，结构回退 `CONTCAR`/`POSCAR`；缺文件时给出中文错误而不是裸 `exit`；无 `cp2k_slurm.sh` 时提示先用 `slurm` 生成。 |
 | 2026-11-02（第 3 轮） | 新增 `slurm` 生成器 | 新建 `slurm/` 包（`template.sh` + `generator.py` + `__init__.py`）：`python cp2kflow.py slurm` 交互式生成当前目录的 `cp2k_slurm.sh`，也可用 `write_cp2k_slurm(...)` 静默生成；统一 LF、带覆盖保护与占位符校验。 |
 
+> 校验方式（第 12 轮）：伪造 AcPP1 数据文件后，13 项断言通过——仅锕系时加入 AcPP1、Ln+Ac 三套基组、UZH+Ac 同样追加 AcPP1、`cell` 写入 AcPP1 基组与 `U` 的 q14 条目、锕系磁矩 3 与 `MULTIPLICITY 4`、协议名与描述含 AcPP1；`py_compile` 仍通过全部 22 个 `.py`。
+>
 > 校验方式（第 11 轮）：用伪造的 CP2K 数据文件（BASIS_MOLOPT / POTENTIAL / LnPP1 / LnPP2 / UZH）跑通解析与 `cell` 重写，24 项断言全部通过：GTH 主族两件套、自旋镧系→LnPP1（`DZV-MOLOPT-GTH` / `GTH-PBE-q18`）、非自旋→LnPP2（q11）、UZH 映射、多赝势合并、`cell` 写入两行基组 + `POTENTIAL_merged`、Gd 磁矩 7 与 `MULTIPLICITY 8`、非自旋无磁矩；`py_compile` 通过全部 22 个 `.py`。真实 CP2K 数据目录下的名称仍需在集群上复核。
 >
 > 校验方式（第 10 轮）：`slurm` 自动探测 10 项断言通过——排序/排除 `tmp_*`、优先级、`cell_opt.inp` → `cell_opt.out`、`geo_opt.inp` 自动识别、两者都有时选 `cell_opt`、无 `.inp` 时回退、手动指定 `aimd.inp` 时输出派生为 `aimd.out`；`py_compile` 仍通过全部 21 个 `.py`。

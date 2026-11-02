@@ -3,7 +3,7 @@ import sys
 import re
 import subprocess
 from common import ase_read, ase_write  #
-from basis_sets import (LANTHANIDES, LANTHANIDE_MAGNETIZATION, q_of,
+from basis_sets import (ACTINIDES, LANTHANIDES, LANTHANIDE_MAGNETIZATION, q_of,
                         resolve_protocol)  #
 
 def run_cell_opt_workflow():
@@ -59,14 +59,16 @@ def run_cell_opt_workflow():
     spin_choice = input("\n2. 是否考虑自旋极化 (UKS)? [y/n, 默认y]: ").strip().lower()  #[cite: 7]
     consider_spin = False if spin_choice == 'n' else True  #[cite: 7]
 
-    # 按「协议 + 元素 + 自旋」解析基组/赝势文件与镧系条目
+    # 按「协议 + 元素 + 自旋」解析基组/赝势文件与镧系/锕系条目
     ln_elements = sorted(e for e in detected_elements if e in LANTHANIDES)  #[cite: 7]
+    ac_elements = sorted(e for e in detected_elements if e in ACTINIDES)  #[cite: 7]
     try:
         protocol = resolve_protocol(
             ln_elements,
             use_uzh=use_uzh,
             consider_spin=consider_spin,
             work_dir=pwd,
+            ac_elements=ac_elements,
         )
     except Exception as exc:
         print(f"\n[错误] 基组/赝势解析失败: {exc}")
@@ -77,8 +79,20 @@ def run_cell_opt_workflow():
     if ln_elements:
         print(f"  -> 检测到镧系元素: {', '.join(ln_elements)} "
               f"({'4f 在价层' if (not use_uzh and consider_spin) else '4f 在芯里' if not use_uzh else 'UZH 协议'})")
+
+    active_ac_mag = {}  #[cite: 7]
+    if ac_elements:
+        print(f"  -> 检测到锕系元素: {', '.join(ac_elements)}（已加入 BASIS_MOLOPT_AcPP1 + AcPP1_POTENTIALS）")
+        if consider_spin:
+            print("     锕系磁矩不会自动猜测；如已知初始 MAGNETIZATION 可在此填写（0 = 不写）:")
+            for ac_elem in ac_elements:  #[cite: 7]
+                raw_mag = input(f"     -> 【{ac_elem}】初始磁矩 [默认 0]: ").strip()  #[cite: 7]
+                try:
+                    active_ac_mag[ac_elem] = float(raw_mag) if raw_mag else 0.0  #[cite: 7]
+                except ValueError:
+                    active_ac_mag[ac_elem] = 0.0  #[cite: 7]
     
-    if consider_spin and (active_tm_configs or ln_elements):  #[cite: 7]
+    if consider_spin and (active_tm_configs or ln_elements or ac_elements):  #[cite: 7]
         if active_tm_configs:
             print("\n--------------------------------------------------------------")
             print(" 📊 检测到当前单胞包含以下过渡金属元素（已自动关联默认黄金值）:")
@@ -116,6 +130,13 @@ def run_cell_opt_workflow():
             contrib = count * unpaired_per_atom  #[cite: 7]
             total_unpaired_electrons += contrib  #[cite: 7]
             print(f"  -> 镧系 【{ln_elem:<2}】: {count:>3} 个原子 × Hund 磁矩 {unpaired_per_atom} = 贡献 {contrib:>4} 个自旋步")  #[cite: 7]
+
+        for ac_elem in ac_elements:  #[cite: 7]
+            count = element_counts[ac_elem]  #[cite: 7]
+            unpaired_per_atom = active_ac_mag.get(ac_elem, 0.0)  #[cite: 7]
+            contrib = count * unpaired_per_atom  #[cite: 7]
+            total_unpaired_electrons += contrib  #[cite: 7]
+            print(f"  -> 锕系 【{ac_elem:<2}】: {count:>3} 个原子 × 指定磁矩 {unpaired_per_atom} = 贡献 {contrib:>4} 个自旋步")  #[cite: 7]
 
         calculated_multiplicity = int(total_unpaired_electrons) + 1  #[cite: 7]
         if calculated_multiplicity < 1: calculated_multiplicity = 1  #[cite: 7]
@@ -233,6 +254,10 @@ def run_cell_opt_workflow():
         q_ln = q_of(protocol.lanthanide_potential.get(elem, ""))  #[cite: 7]
         if q_ln is not None:  #[cite: 7]
             q_map[elem] = q_ln  #[cite: 7]
+    for elem in ac_elements:  #[cite: 7]
+        q_ac = q_of(protocol.actinide_potential.get(elem, ""))  #[cite: 7]
+        if q_ac is not None:  #[cite: 7]
+            q_map[elem] = q_ac  #[cite: 7]
 
     total_valence_electrons = sum(q_map.get(elem, 0) * count for elem, count in element_counts.items())  #[cite: 7]
     
@@ -248,6 +273,8 @@ def run_cell_opt_workflow():
     else:
         print(f"  🎉 [校验通过] 总价电子数与多重度奇偶性完全匹配，物理置信度 100%。")  #[cite: 7]
 
+    ln_ac_basis = {**protocol.lanthanide_basis, **protocol.actinide_basis}  #[cite: 7]
+    ln_ac_potential = {**protocol.lanthanide_potential, **protocol.actinide_potential}  #[cite: 7]
     final_geo_lines = []  #[cite: 7]
     current_kind = None  #[cite: 7]
     current_q_suffix = ""  #[cite: 7]
@@ -391,16 +418,16 @@ def run_cell_opt_workflow():
             match_q = re.search(r'-(q\d+)', cleaned, flags=re.IGNORECASE)  #[cite: 7]
             if match_q:  #[cite: 7]
                 current_q_suffix = match_q.group(1).lower()  #[cite: 7]
-            if current_kind in protocol.lanthanide_basis:  #[cite: 7]
+            if current_kind in ln_ac_basis:  #[cite: 7]
                 indent = line[:line.find("BASIS_SET")]  #[cite: 7]
-                line = f"{indent}BASIS_SET {protocol.lanthanide_basis[current_kind]}\n"  #[cite: 7]
+                line = f"{indent}BASIS_SET {ln_ac_basis[current_kind]}\n"  #[cite: 7]
             elif use_uzh:  #[cite: 7]
                 line = re.sub(r'MOLOPT-(?:SR-GTH|GTH|PBE-GTH)-(q\d+)', r'MOLOPT-PBE-GTH-\1', line, flags=re.IGNORECASE)  #[cite: 7]
                 
         if current_kind and cleaned.startswith("POTENTIAL"):  #[cite: 7]
-            if current_kind in protocol.lanthanide_potential:  #[cite: 7]
+            if current_kind in ln_ac_potential:  #[cite: 7]
                 indent = line[:line.find("POTENTIAL")]  #[cite: 7]
-                line = f"{indent}POTENTIAL {protocol.lanthanide_potential[current_kind]}\n"  #[cite: 7]
+                line = f"{indent}POTENTIAL {ln_ac_potential[current_kind]}\n"  #[cite: 7]
             elif use_uzh and current_q_suffix:  #[cite: 7]
                 if "GTH-PBE" in cleaned and current_q_suffix not in cleaned:  #[cite: 7]
                     line = re.sub(r'(GTH-PBE)', f'\\1-{current_q_suffix}', line, flags=re.IGNORECASE)  #[cite: 7]
@@ -415,6 +442,9 @@ def run_cell_opt_workflow():
             if consider_spin and current_kind in protocol.lanthanide_basis:  #[cite: 7]
                 mag_ln = LANTHANIDE_MAGNETIZATION.get(current_kind, 0.0)  #[cite: 7]
                 if mag_ln > 0: final_geo_lines.append(f"      MAGNETIZATION {mag_ln}\n")  #[cite: 7]
+            if consider_spin and current_kind in active_ac_mag:  #[cite: 7]
+                if active_ac_mag[current_kind] > 0:  #[cite: 7]
+                    final_geo_lines.append(f"      MAGNETIZATION {active_ac_mag[current_kind]}\n")  #[cite: 7]
             current_kind = None  #[cite: 7]
             current_q_suffix = ""  #[cite: 7]
             final_geo_lines.append(line)  #[cite: 7]
