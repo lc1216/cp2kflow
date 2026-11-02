@@ -8,6 +8,7 @@
                      OUTPUT_FILE="geo_opt.out", JOB_NAME="cp2k_geo")
 """
 
+from slurm.nodes import print_node_table, query_nodes
 from slurm.generator import (
     DEFAULTS,
     INP_PRIORITY,
@@ -26,4 +27,6 @@ __all__ = [
     "render_cp2k_slurm",
     "write_cp2k_slurm",
     "run_slurm_workflow",
+    "query_nodes",
+    "print_node_table",
 ]

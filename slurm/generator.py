@@ -10,6 +10,8 @@ import os
 import re
 import stat
 
+from slurm.nodes import print_node_table, query_nodes
+
 # =========================================================================
 # 默认参数：与生产环境（cp2k-2025.1 + OpenMPI + 64×2 混合并行）保持一致
 # =========================================================================
@@ -108,11 +110,32 @@ def _ask(prompt, default):
     return answer or default
 
 
+_MEMORY_RE = re.compile(r"^\d+(?:\.\d+)?[KMGT]$", re.IGNORECASE)
+
+
+def _ask_memory(prompt, default):
+    """内存输入：纯数字默认按 GB 处理（350 -> 350G），也接受 350G/128000M。"""
+    while True:
+        answer = input(f"{prompt} [直接回车默认 {default}]: ").strip() or default
+        if answer.isdigit():
+            normalized = f"{answer}G"
+            print(f"     -> 纯数字内存已补全为 {normalized}")
+            return normalized
+        if _MEMORY_RE.match(answer):
+            return answer.upper()
+        print("     ⚠️  内存格式无效，请输入如 440G、350G、128000M")
+
+
 def run_slurm_workflow():
     """交互式向导：逐项确认参数后在当前目录生成 cp2k_slurm.sh。"""
     print("\n======================================================================================")
     print(" 🧾 Slurm 提交脚本生成器 (slurm): 为当前目录生成 cp2k_slurm.sh")
     print("======================================================================================")
+
+    print("\n  [集群节点概览]")
+    node_rows, node_error = query_nodes()
+    print_node_table(node_rows, node_error)
+    print()
 
     target = os.path.join(os.getcwd(), "cp2k_slurm.sh")
     if os.path.exists(target):
@@ -130,7 +153,7 @@ def run_slurm_workflow():
     nodes = _ask("  -> 节点数 NODES", DEFAULTS["NODES"])
     ntasks = _ask("  -> 每节点 MPI 进程数 NTASKS_PER_NODE", DEFAULTS["NTASKS_PER_NODE"])
     cpus = _ask("  -> 每进程 OpenMP 线程数 CPUS_PER_TASK", DEFAULTS["CPUS_PER_TASK"])
-    memory = _ask("  -> 内存申请 MEMORY", DEFAULTS["MEMORY"])
+    memory = _ask_memory("  -> 内存申请 MEMORY (如 440G)", DEFAULTS["MEMORY"])
     walltime = _ask("  -> 时间限制 TIME", DEFAULTS["TIME"])
     if walltime.isdigit():
         walltime = f"{walltime}:00:00"

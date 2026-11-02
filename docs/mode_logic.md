@@ -544,7 +544,7 @@ slurm/
 | --- | --- | --- |
 | `PARTITION` / `ACCOUNT` | `debug` / `admin` | 队列与账户 |
 | `NODES` / `NTASKS_PER_NODE` / `CPUS_PER_TASK` | `1` / `64` / `2` | 节点数、每节点 MPI 进程、每进程 OpenMP 线程 |
-| `MEMORY` / `TIME` | `440G` / `120:00:00` | 内存与墙钟时限（纯数字会自动补 `:00:00`） |
+| `MEMORY` / `TIME` | `440G` / `120:00:00` | 内存与墙钟时限（纯数字内存按 GB 补全，如 `350` → `350G`；纯数字时间补 `:00:00`） |
 | `JOB_NAME` | `cp2k_job` | `#SBATCH -J` |
 | `CP2K_SETUP` | `.../tools/toolchain/install/setup` | 运行前 `source` 的环境脚本 |
 | `CP2K_BIN` | `.../exe/local/cp2k.psmp` | 混合并行可执行文件 |
@@ -560,10 +560,18 @@ slurm/
 4. 向导会打印“默认任务: <inp> → <out>”，回车即采用；输入 `n` 可手动改输入/输出。
 5. 若选中的输入文件当前不存在，只提示、不阻断（方便先生成脚本再补输入）。
 
+**节点概览**：向导一开始会调用 `sinfo` 打印集群节点表（`slurm/nodes.py`）：
+
+- 列：Node / Partition / State / CPU(allocated/total) / Mem(free/total) / GPU；
+- GPU 来自 `%G`（无 GPU 显示 `-`），状态附常见中文说明；
+- 不在 Slurm 登录节点或 `sinfo` 不可用时只打印提示，不阻断向导；
+- 数据仅用于你决定分区/核数/内存/时限。
+
 **交互流程（`python cp2kflow.py slurm`）**
 
+0. 先打印上面的集群节点概览。
 1. 若当前目录已有 `cp2k_slurm.sh`，先询问是否覆盖（默认 N，取消则不做任何修改）。
-2. 依次确认调度资源 8 项与 CP2K 环境 6 项；每次回车即取默认值。
+2. 依次确认调度资源 8 项与 CP2K 环境 6 项；每次回车即取默认值；内存输入 `350` 会自动补成 `350G`，非法格式会重问。
 3. 自动探测 `.inp` 并询问是否采用默认任务（默认 Y）；拒绝则手动输入 `INPUT_FILE` 并自动派生 `OUTPUT_FILE`。
 4. 渲染模板 → 写出 `cp2k_slurm.sh`（**统一 LF 换行**，避免 Linux 上 shebang 失效；尽力补可执行位）。
 5. 打印生成路径、资源汇总与 `sbatch cp2k_slurm.sh` 提示。
@@ -673,10 +681,13 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 | 2026-11-02（第 11 轮） | 基组/赝势按 GTH/UZH 协议自动配对 | 新增 `basis_sets.py`：GTH 默认 `BASIS_MOLOPT` + `POTENTIAL`，有镧系时按自旋选 `LnPP1`（4f 价层）或 `LnPP2`（4f 芯里），UZH 走 `BASIS_MOLOPT_UZH` + `POTENTIAL_UZH`；多基组写成多行 `BASIS_SET_FILE_NAME`，多赝势自动合并为 `POTENTIAL_merged`；镧系基组/赝势名与 q 按实际文件重写，并补 Hund 磁矩与多重度。
 | 2026-11-02（第 12 轮） | 支持锕系 AcPP1 | 检测到 Ac–Lr 时自动追加 `BASIS_MOLOPT_AcPP1` + `AcPP1_POTENTIALS`（GTH 与 UZH 均生效）；锕系的 `&KIND` 基组/赝势与 q 按实际文件重写；磁矩改为交互式询问（默认 0）并计入 `MULTIPLICITY`。 |
 | 2026-11-02（第 13 轮） | 清理 `#[cite: 7]` 尾注 | 删除 `opt/cell_opt.py`（350 处）与 `opt/geo_opt.py`（130 处）行尾的 `#[cite: 7]` 注释；代码逻辑不变，`py_compile` 通过。 |
+| 2026-11-02（第 14 轮） | `slurm` 向导展示集群节点表 | 新增 `slurm/nodes.py`：调用 `sinfo` 打印每个节点的 Partition / State / CPU(已用/总) / Mem(空闲/总) / GPU；`sinfo` 不可用时提示并继续。同时内存输入纯数字按 GB 补全（`350` → `350G`），非法格式重问。 |
 | 2026-11-02（第 5 轮） | AIMD 收敛门禁改为 eV 输入 | `aimd_single` 与 `aimd_grad` 统一按 eV 提问 `EPS_SCF`，默认 1.0E-5 eV；经 `common.ev_to_hartree()` 换算后，仍以 Ha 写入 `&SCF` 与 `&OUTER_SCF`。`EPS_DEFAULT` / `CUTOFF` 等非能量量纲参数保持母版继承。 |
 | 2026-11-02（第 4 轮） | `aimd_single` 支持默认目录与更稳的前置 | 不传文件夹时自动用 `aimd_<温度>`（默认 300 → `aimd_300`）；母版缺失时回退 `cell_opt.inp`，结构回退 `CONTCAR`/`POSCAR`；缺文件时给出中文错误而不是裸 `exit`；无 `cp2k_slurm.sh` 时提示先用 `slurm` 生成。 |
 | 2026-11-02（第 3 轮） | 新增 `slurm` 生成器 | 新建 `slurm/` 包（`template.sh` + `generator.py` + `__init__.py`）：`python cp2kflow.py slurm` 交互式生成当前目录的 `cp2k_slurm.sh`，也可用 `write_cp2k_slurm(...)` 静默生成；统一 LF、带覆盖保护与占位符校验。 |
 
+> 校验方式（第 14 轮）：节点解析与向导 11 项断言通过——sinfo 三行样例解析、CPU/内存/GPU 字段、状态说明、无 `sinfo` 时降级、向导打印节点表、`350` → `350G`、非法内存重问、无 `sinfo` 仍能生成脚本；`py_compile` 通过全部 23 个 `.py`。
+>
 > 校验方式（第 13 轮）：`grep -r "\[cite: 7\]"` 在仓库 `.py` 中已无匹配；`py_compile` 通过全部 22 个 `.py`；删除的仅是行尾注释，缩进与代码未改动。
 >
 > 校验方式（第 12 轮）：伪造 AcPP1 数据文件后，13 项断言通过——仅锕系时加入 AcPP1、Ln+Ac 三套基组、UZH+Ac 同样追加 AcPP1、`cell` 写入 AcPP1 基组与 `U` 的 q14 条目、锕系磁矩 3 与 `MULTIPLICITY 4`、协议名与描述含 AcPP1；`py_compile` 仍通过全部 22 个 `.py`。
