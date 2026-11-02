@@ -1,0 +1,159 @@
+"""cp2k_slurm.sh 生成器。
+
+把 HPC 环境路径与作业参数渲染进 `slurm/template.sh`，产出可直接 `sbatch` 的
+`cp2k_slurm.sh`。既可通过 `python cp2kflow.py slurm` 交互生成，也可在代码里调用
+`write_cp2k_slurm(...)` 静默生成。
+"""
+
+import os
+import re
+import stat
+
+# =========================================================================
+# 默认参数：与生产环境（cp2k-2025.1 + OpenMPI + 64×2 混合并行）保持一致
+# =========================================================================
+DEFAULTS = {
+    "PARTITION": "debug",
+    "ACCOUNT": "admin",
+    "NODES": "1",
+    "NTASKS_PER_NODE": "64",
+    "CPUS_PER_TASK": "2",
+    "MEMORY": "440G",
+    "TIME": "120:00:00",
+    "JOB_NAME": "cp2k_job",
+    "CP2K_SETUP": "/home/user/conda3/cp2k-2025.1/tools/toolchain/install/setup",
+    "CP2K_BIN": "/home/user/conda3/cp2k-2025.1/exe/local/cp2k.psmp",
+    "CP2K_DATA_DIR": "/home/user/conda3/cp2k-2025.1/data",
+    "OMP_STACKSIZE": "512M",
+    "MPI_LAUNCHER": "mpirun",
+    "INPUT_FILE": "cell_opt.inp",
+    "OUTPUT_FILE": "cell_opt.out",
+}
+
+TEMPLATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "template.sh")
+PLACEHOLDER_RE = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
+
+
+def render_cp2k_slurm(**overrides):
+    """渲染模板并返回脚本文本（不落盘）。未知键或空值会直接报错。"""
+    unknown = set(overrides) - set(DEFAULTS)
+    if unknown:
+        raise ValueError(f"未知的 Slurm 参数: {sorted(unknown)}")
+
+    values = dict(DEFAULTS)
+    for key, val in overrides.items():
+        if val is None:
+            continue
+        text = str(val).strip()
+        if not text:
+            raise ValueError(f"参数 {key} 不能为空")
+        values[key] = text
+
+    with open(TEMPLATE_PATH, "r", encoding="utf-8") as f:
+        template = f.read()
+
+    rendered = PLACEHOLDER_RE.sub(lambda m: values.get(m.group(1), m.group(0)), template)
+    leftovers = sorted(set(PLACEHOLDER_RE.findall(rendered)))
+    if leftovers:
+        raise ValueError(f"模板中存在未填充的占位符: {leftovers}")
+    return rendered
+
+
+def write_cp2k_slurm(target_path="cp2k_slurm.sh", overwrite=False, **overrides):
+    """渲染并写出 cp2k_slurm.sh，返回绝对路径。
+
+    - `overwrite=False` 时若目标已存在会抛 FileExistsError；
+    - 统一按 LF 写出（避免 Windows 换行导致 `#!/bin/bash` 在 Linux 上失效）；
+    - 尽力补上可执行权限（Windows 上失败也不影响）。
+    """
+    text = render_cp2k_slurm(**overrides)
+
+    if os.path.exists(target_path) and not overwrite:
+        raise FileExistsError(f"目标已存在: {os.path.abspath(target_path)}")
+
+    with open(target_path, "w", encoding="utf-8", newline="\n") as f:
+        f.write(text)
+
+    try:
+        mode = os.stat(target_path).st_mode
+        os.chmod(target_path, mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
+    except OSError:
+        pass
+
+    return os.path.abspath(target_path)
+
+
+def _ask(prompt, default):
+    answer = input(f"{prompt} [直接回车默认 {default}]: ").strip()
+    return answer or default
+
+
+def run_slurm_workflow():
+    """交互式向导：逐项确认参数后在当前目录生成 cp2k_slurm.sh。"""
+    print("\n======================================================================================")
+    print(" 🧾 Slurm 提交脚本生成器 (slurm): 为当前目录生成 cp2k_slurm.sh")
+    print("======================================================================================")
+
+    target = os.path.join(os.getcwd(), "cp2k_slurm.sh")
+    if os.path.exists(target):
+        print(f"  ⚠️  当前目录已存在 cp2k_slurm.sh: {target}")
+        if input("     是否覆盖？[y/N]: ").strip().lower() != "y":
+            print("  -> 已取消，未做任何修改。")
+            return
+        overwrite = True
+    else:
+        overwrite = False
+
+    print("\n  [1/2] 调度资源参数（沿用默认将得到 1 节点 × 64 MPI × 2 OpenMP = 128 线程）:")
+    partition = _ask("  -> 分区 PARTITION", DEFAULTS["PARTITION"])
+    account = _ask("  -> 账户 ACCOUNT", DEFAULTS["ACCOUNT"])
+    nodes = _ask("  -> 节点数 NODES", DEFAULTS["NODES"])
+    ntasks = _ask("  -> 每节点 MPI 进程数 NTASKS_PER_NODE", DEFAULTS["NTASKS_PER_NODE"])
+    cpus = _ask("  -> 每进程 OpenMP 线程数 CPUS_PER_TASK", DEFAULTS["CPUS_PER_TASK"])
+    memory = _ask("  -> 内存申请 MEMORY", DEFAULTS["MEMORY"])
+    walltime = _ask("  -> 时间限制 TIME", DEFAULTS["TIME"])
+    if walltime.isdigit():
+        walltime = f"{walltime}:00:00"
+        print(f"     -> 纯数字时间已补全为: {walltime}")
+
+    print("\n  [2/2] CP2K 环境与任务文件:")
+    job_name = _ask("  -> 作业名称 JOB_NAME (建议与输入文件对应)", DEFAULTS["JOB_NAME"])
+    cp2k_setup = _ask("  -> CP2K 环境 setup 脚本", DEFAULTS["CP2K_SETUP"])
+    cp2k_bin = _ask("  -> CP2K 可执行文件 (.psmp)", DEFAULTS["CP2K_BIN"])
+    cp2k_data = _ask("  -> CP2K_DATA_DIR", DEFAULTS["CP2K_DATA_DIR"])
+    omp_stack = _ask("  -> OMP_STACKSIZE", DEFAULTS["OMP_STACKSIZE"])
+    mpi_launcher = _ask("  -> MPI 启动器 (mpirun / srun)", DEFAULTS["MPI_LAUNCHER"])
+    input_file = _ask("  -> INPUT_FILE", DEFAULTS["INPUT_FILE"])
+    default_output = os.path.splitext(input_file)[0] + ".out"
+    output_file = _ask("  -> OUTPUT_FILE", default_output)
+
+    try:
+        path = write_cp2k_slurm(
+            target_path=target,
+            overwrite=overwrite,
+            PARTITION=partition,
+            ACCOUNT=account,
+            NODES=nodes,
+            NTASKS_PER_NODE=ntasks,
+            CPUS_PER_TASK=cpus,
+            MEMORY=memory,
+            TIME=walltime,
+            JOB_NAME=job_name,
+            CP2K_SETUP=cp2k_setup,
+            CP2K_BIN=cp2k_bin,
+            CP2K_DATA_DIR=cp2k_data,
+            OMP_STACKSIZE=omp_stack,
+            MPI_LAUNCHER=mpi_launcher,
+            INPUT_FILE=input_file,
+            OUTPUT_FILE=output_file,
+        )
+    except (ValueError, FileExistsError) as exc:
+        print(f"\n❌ [生成失败] {exc}")
+        return
+
+    print("\n" + "=" * 60)
+    print(f"🎉 cp2k_slurm.sh 生成成功: {path}")
+    print(f"  -> 资源: {nodes} 节点 × {ntasks} MPI × {cpus} OpenMP，内存 {memory}，时限 {walltime}")
+    print(f"  -> 任务: {input_file} ➔ {output_file}")
+    print("  -> 后续: 可先按需修改脚本；确认后执行 `sbatch cp2k_slurm.sh`")
+    print("=" * 60 + "\n")

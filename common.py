@@ -138,3 +138,19 @@ def parse_last_frame_with_explicit_cell(folder_path, cell_vectors):
     atoms.set_cell(cell_vectors)
     atoms.set_pbc(True)
     return atoms
+
+
+# =========================================================================
+# 🔁 能量单位换算（eV <-> Hartree）：交互层用 eV 输入，.inp 内仍写 Ha
+# =========================================================================
+HARTREE_TO_EV = 27.211386245988
+
+
+def ev_to_hartree(ev):
+    """把 eV 能量换算为 CP2K 内部使用的 Hartree。"""
+    return float(ev) / HARTREE_TO_EV
+
+
+def hartree_to_ev(hartree):
+    """把 Hartree 换算为 eV（用于交互提示与日志显示）。"""
+    return float(hartree) * HARTREE_TO_EV

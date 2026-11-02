@@ -7,11 +7,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from help_menu import print_help_menu
 from opt import run_cell_opt_workflow, run_geo_opt_workflow
 from aimd import run_aimd_single_workflow, run_aimd_grad_workflow
-from neb import run_neb_workflow, run_neb_restart_workflow
+from neb import run_neb_endpoint_workflow, run_neb_interpolation_workflow, run_neb_relay_workflow
 import conv
 import restart
 import convert
 import esc
+from slurm import run_slurm_workflow
 
 if __name__ == "__main__":
     if len(sys.argv) < 2:
@@ -30,15 +31,23 @@ if __name__ == "__main__":
         run_geo_opt_workflow()
     elif cmd_arg == 'dos':
         esc.run_pdos_workflow()
+    elif cmd_arg == 'slurm':
+        run_slurm_workflow()
         
+    elif cmd_arg == 'neb_endpoint':
+        run_neb_endpoint_workflow(base_dir_arg)
+    elif cmd_arg == 'neb_interpolation':
+        run_neb_interpolation_workflow(base_dir_arg)
     elif cmd_arg == 'neb':
-        run_neb_workflow(base_dir_arg)
-    elif cmd_arg in ['neb_restart', 'neb3']:  # 兼顾向前兼容 neb3
+        # 一键模式：阶段 1（端点建模并提交）+ 阶段 2（等待收敛、插值并提交 NEB）
+        run_neb_endpoint_workflow(base_dir_arg)
+        run_neb_interpolation_workflow(base_dir_arg)
+    elif cmd_arg in ['neb_relay', 'neb_continue']:
         frame_arg = sys.argv[2] if len(sys.argv) > 2 else "-1"
-        run_neb_restart_workflow(frame_arg)
+        run_neb_relay_workflow(frame_arg)
         
     elif cmd_arg == 'aimd_single':
-        target_dir = sys.argv[2] if len(sys.argv) > 2 else "md"
+        target_dir = sys.argv[2] if len(sys.argv) > 2 else None
         run_aimd_single_workflow(target_dir)
     elif cmd_arg == 'aimd_grad':
         target_dir = sys.argv[2] if len(sys.argv) > 2 else "gradient_md"

@@ -193,7 +193,7 @@ def run_neb_energy_workflow(window_size=15):
                 print(" ❌ 【Approach 2: Filtered Topology】 物理构型警报触发")
                 print("-"*95)
                 print("  🚨 [拓扑异常] : 当前所有历史优化步均未呈现标准单峰构型。")
-                print("  💡 [优化建议] : 若能带产生严重锯齿或塌陷，可使用 `neb3` 回溯较早帧并切换 DIIS 优化算法。")
+                print("  💡 [优化建议] : 若能带产生严重锯齿或塌陷，可使用 `neb_relay` 回溯较早帧并切换 DIIS 优化算法。")
         print("="*95 + "\n")
 
 def run_neb_force_workflow():

@@ -5,14 +5,14 @@ import re
 import shutil
 from common import ase_read, ase_write, parse_cell_from_inp
 
-def run_neb3_workflow(frame_idx="-1"):
+def run_neb_relay_workflow(frame_idx="-1"):
     try: 
         idx_to_read = int(frame_idx)
     except ValueError: 
         idx_to_read = -1
         
     print("\n======================================================================================")
-    print(f"   工作流 5 (neb3): 提取第 {idx_to_read if idx_to_read != -1 else '最后'} 帧能带结构并初始化接力重启路径...")
+    print(f"   NEB-relay 接力重启: 提取第 {idx_to_read if idx_to_read != -1 else '最后'} 帧能带结构并初始化接力重启路径...")
     print("======================================================================================")
     
     xyz_candidates = list(dict.fromkeys(glob.glob("*-pos-Replica_nr_*-1.xyz") + glob.glob("*-pos-Replica_nr_*.xyz")))
@@ -165,4 +165,4 @@ def run_neb3_workflow(frame_idx="-1"):
     if os.path.exists("cp2k_slurm.sh"): 
         shutil.copy("cp2k_slurm.sh", os.path.join(new_path_dir, "cp2k_slurm.sh"))
         
-    print("\n" + "="*50 + f"\n🎉 [NEB3 重启路径组装成功]\n -> 新工作区路径 : {os.path.abspath(new_path_dir)}\n" + "="*50)
+    print("\n" + "="*50 + f"\n🎉 [NEB-relay 重启路径组装成功]\n -> 新工作区路径 : {os.path.abspath(new_path_dir)}\n" + "="*50)
