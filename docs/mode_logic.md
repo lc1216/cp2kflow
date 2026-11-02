@@ -135,7 +135,7 @@ python cp2kflow.py <命令> [参数]
 
 **产物**：覆盖写回的 `cell_opt.inp`（绝对路径打印）。
 
-**注意**：本模式**不生成/不提交** `cp2k_slurm.sh`，需要用户自行准备（或用 `python cp2kflow.py slurm` 生成）；多库时会在任务目录生成 `POTENTIAL_merged`；当前文件每行都带着 `#[cite: 7]` 尾注（外部生成痕迹），不影响执行但会污染 diff。
+**注意**：本模式**不生成/不提交** `cp2k_slurm.sh`，需要用户自行准备（或用 `python cp2kflow.py slurm` 生成）；多库时会在任务目录生成 `POTENTIAL_merged`。
 
 ---
 
@@ -643,16 +643,15 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 
 1. **`geo` 会覆写 `POSCAR`**：结构无论来自轨迹、`CONTCAR` 还是 `POSCAR`，都会以 `direct=True` 重写当前目录的 `POSCAR`（`geo_opt.py:25-26`）。
 2. **`geo` 收敛门槛继承自 cell**：现在只是把 `&CELL_OPT` 块改名为 `&GEO_OPT` 并沿用块内阈值（默认 `MAX_ITER 200`、`MAX_FORCE 1.0E-3`…），不再是旧版写入的 500 步 / `1.0E-4`；追求高精度需手改 `&GEO_OPT`。
-3. **`#[cite: 7]` 尾注污染**：`opt/cell_opt.py`、`opt/geo_opt.py` 每行末尾都带该注释（外部生成痕迹），不影响运行但会干扰 diff 与审查，建议统一清理。
-4. **CP2K 数据路径**：基组/赝势默认目录来自 `basis_sets.DATA_DIR`（可用 `CP2K_DATA_DIR` 覆盖）；`slurm/generator.py` 的 `DEFAULTS` 仍写死 `cp2k-2025.1` 路径，换机器时两处都要改。
-5. **`parse_last_frame` 取文件不排序**：`xyz_files[0]` 依赖 `glob` 返回顺序，多轨迹共存时可能选到旧文件，进而让 `geo` / `aimd_*` 用到过期结构。
-6. **裸 `sys.exit(1)` 静默退出**：`aimd_single.py:14,17,52`、`aimd_grad.py:20,55` 等多处缺少提示信息（`neb_endpoint.py` / `neb_interpolation.py` / `neb_relay.py` 的同类检查有中文错误提示），排障时需结合上下文判断。
-7. **`conv neb_energy` 的自参数耦合**：`window_size` 既由入口 `sys.argv[3]` 传参，函数内部又再读一次 `sys.argv[2]/[3]`（`conv.py:42-44`），直接以库方式调用时会行为不一致。
-8. **Multiwfn 交互序列不校验**：`cell`（`-1 4 0 q`）、`geo`（`-1 3 0 q`）、`dos`（`0 q`）、`neb_interpolation`（`-1 8 0 q`）都靠固定按键序列生成骨架，且 stdout/stderr 被丢弃；Multiwfn 版本菜单变化时会生成错误输入而不报错，只能靠人工检查产物。
-9. **`restart out` 只适用于 MD 日志**：合龙锚点是 `MD| Step number`，几何优化日志没有该行，会直接跳过。
-10. **纯数字日志保护**：`restart` 与 `conv` 都刻意排除 `222.out` 这类纯数字文件名；若你的主日志恰好是纯数字命名，将不会被识别。
-11. **`aimd_single` 自动提交、`aimd_grad` 不自动提交**：两者行为不一致，批量场景请先确认队列策略。
-12. **模型侧注意**：`cell` / `neb` 的 SCF 与力学阈值经过 eV 换算后写死为 CP2K 原生单位；若手改 `.inp` 请保持单位标注 `[eV]`、`[K]` 等不被删除，否则 CP2K 会按默认单位解释。
+3. **CP2K 数据路径**：基组/赝势默认目录来自 `basis_sets.DATA_DIR`（可用 `CP2K_DATA_DIR` 覆盖）；`slurm/generator.py` 的 `DEFAULTS` 仍写死 `cp2k-2025.1` 路径，换机器时两处都要改。
+4. **`parse_last_frame` 取文件不排序**：`xyz_files[0]` 依赖 `glob` 返回顺序，多轨迹共存时可能选到旧文件，进而让 `geo` / `aimd_*` 用到过期结构。
+5. **裸 `sys.exit(1)` 静默退出**：`aimd_single.py:14,17,52`、`aimd_grad.py:20,55` 等多处缺少提示信息（`neb_endpoint.py` / `neb_interpolation.py` / `neb_relay.py` 的同类检查有中文错误提示），排障时需结合上下文判断。
+6. **`conv neb_energy` 的自参数耦合**：`window_size` 既由入口 `sys.argv[3]` 传参，函数内部又再读一次 `sys.argv[2]/[3]`（`conv.py:42-44`），直接以库方式调用时会行为不一致。
+7. **Multiwfn 交互序列不校验**：`cell`（`-1 4 0 q`）、`geo`（`-1 3 0 q`）、`dos`（`0 q`）、`neb_interpolation`（`-1 8 0 q`）都靠固定按键序列生成骨架，且 stdout/stderr 被丢弃；Multiwfn 版本菜单变化时会生成错误输入而不报错，只能靠人工检查产物。
+8. **`restart out` 只适用于 MD 日志**：合龙锚点是 `MD| Step number`，几何优化日志没有该行，会直接跳过。
+9. **纯数字日志保护**：`restart` 与 `conv` 都刻意排除 `222.out` 这类纯数字文件名；若你的主日志恰好是纯数字命名，将不会被识别。
+10. **`aimd_single` 自动提交、`aimd_grad` 不自动提交**：两者行为不一致，批量场景请先确认队列策略。
+11. **模型侧注意**：`cell` / `neb` 的 SCF 与力学阈值经过 eV 换算后写死为 CP2K 原生单位；若手改 `.inp` 请保持单位标注 `[eV]`、`[K]` 等不被删除，否则 CP2K 会按默认单位解释。
 
 ---
 
@@ -673,10 +672,13 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 | 2026-11-02（第 10 轮） | `slurm` 自动探测输入文件 | 新增 `detect_inp_files()` / `pick_default_input()`：扫描当前目录 `*.inp`，按 `cell_opt > geo_opt > aimd > dos > neb` 的优先级取默认输入并派生 `.out`；向导默认采用，输入 `n` 可改；无 `.inp` 时回退 `cell_opt.inp`/`cell_opt.out`。 |
 | 2026-11-02（第 11 轮） | 基组/赝势按 GTH/UZH 协议自动配对 | 新增 `basis_sets.py`：GTH 默认 `BASIS_MOLOPT` + `POTENTIAL`，有镧系时按自旋选 `LnPP1`（4f 价层）或 `LnPP2`（4f 芯里），UZH 走 `BASIS_MOLOPT_UZH` + `POTENTIAL_UZH`；多基组写成多行 `BASIS_SET_FILE_NAME`，多赝势自动合并为 `POTENTIAL_merged`；镧系基组/赝势名与 q 按实际文件重写，并补 Hund 磁矩与多重度。
 | 2026-11-02（第 12 轮） | 支持锕系 AcPP1 | 检测到 Ac–Lr 时自动追加 `BASIS_MOLOPT_AcPP1` + `AcPP1_POTENTIALS`（GTH 与 UZH 均生效）；锕系的 `&KIND` 基组/赝势与 q 按实际文件重写；磁矩改为交互式询问（默认 0）并计入 `MULTIPLICITY`。 |
+| 2026-11-02（第 13 轮） | 清理 `#[cite: 7]` 尾注 | 删除 `opt/cell_opt.py`（350 处）与 `opt/geo_opt.py`（130 处）行尾的 `#[cite: 7]` 注释；代码逻辑不变，`py_compile` 通过。 |
 | 2026-11-02（第 5 轮） | AIMD 收敛门禁改为 eV 输入 | `aimd_single` 与 `aimd_grad` 统一按 eV 提问 `EPS_SCF`，默认 1.0E-5 eV；经 `common.ev_to_hartree()` 换算后，仍以 Ha 写入 `&SCF` 与 `&OUTER_SCF`。`EPS_DEFAULT` / `CUTOFF` 等非能量量纲参数保持母版继承。 |
 | 2026-11-02（第 4 轮） | `aimd_single` 支持默认目录与更稳的前置 | 不传文件夹时自动用 `aimd_<温度>`（默认 300 → `aimd_300`）；母版缺失时回退 `cell_opt.inp`，结构回退 `CONTCAR`/`POSCAR`；缺文件时给出中文错误而不是裸 `exit`；无 `cp2k_slurm.sh` 时提示先用 `slurm` 生成。 |
 | 2026-11-02（第 3 轮） | 新增 `slurm` 生成器 | 新建 `slurm/` 包（`template.sh` + `generator.py` + `__init__.py`）：`python cp2kflow.py slurm` 交互式生成当前目录的 `cp2k_slurm.sh`，也可用 `write_cp2k_slurm(...)` 静默生成；统一 LF、带覆盖保护与占位符校验。 |
 
+> 校验方式（第 13 轮）：`grep -r "\[cite: 7\]"` 在仓库 `.py` 中已无匹配；`py_compile` 通过全部 22 个 `.py`；删除的仅是行尾注释，缩进与代码未改动。
+>
 > 校验方式（第 12 轮）：伪造 AcPP1 数据文件后，13 项断言通过——仅锕系时加入 AcPP1、Ln+Ac 三套基组、UZH+Ac 同样追加 AcPP1、`cell` 写入 AcPP1 基组与 `U` 的 q14 条目、锕系磁矩 3 与 `MULTIPLICITY 4`、协议名与描述含 AcPP1；`py_compile` 仍通过全部 22 个 `.py`。
 >
 > 校验方式（第 11 轮）：用伪造的 CP2K 数据文件（BASIS_MOLOPT / POTENTIAL / LnPP1 / LnPP2 / UZH）跑通解析与 `cell` 重写，24 项断言全部通过：GTH 主族两件套、自旋镧系→LnPP1（`DZV-MOLOPT-GTH` / `GTH-PBE-q18`）、非自旋→LnPP2（q11）、UZH 映射、多赝势合并、`cell` 写入两行基组 + `POTENTIAL_merged`、Gd 磁矩 7 与 `MULTIPLICITY 8`、非自旋无磁矩；`py_compile` 通过全部 22 个 `.py`。真实 CP2K 数据目录下的名称仍需在集群上复核。
