@@ -44,7 +44,7 @@ python cp2kflow.py <命令> [参数]
 | `cell` | `cp2kflow.py:28` | `opt.cell_opt.run_cell_opt_workflow` | 无 |
 | `geo` | `cp2kflow.py:30` | `opt.geo_opt.run_geo_opt_workflow` | 无 |
 | `dos` | `cp2kflow.py:32` | `esc.run_pdos_workflow` | 无 |
-| `slurm` | `cp2kflow.py:34` | `slurm.run_slurm_workflow` | 无（交互式向导，生成当前目录的 `cp2k_slurm.sh`） |
+| `slurm` | `cp2kflow.py:34` | `slurm.run_slurm_workflow` | 无（交互式向导；自动探测 `.inp`，优先 `cell_opt.inp` → `cell_opt.out`） |
 | `neb_endpoint` | `cp2kflow.py:37` | `neb.neb_endpoint.run_neb_endpoint_workflow` | `[文件夹]`，默认 `neb`；端点建模并提交 |
 | `neb_interpolation` | `cp2kflow.py:39` | `neb.neb_interpolation.run_neb_interpolation_workflow` | `[文件夹]`，默认 `neb`；等待收敛、插值并提交 NEB |
 | `neb` | `cp2kflow.py:41` | 依次调用 `run_neb_endpoint_workflow` + `run_neb_interpolation_workflow` | `[文件夹]`，默认 `neb`；一键连跑两个阶段 |
@@ -523,7 +523,7 @@ gradient_md/
 
 ```text
 slurm/
-├── __init__.py        # 导出 DEFAULTS / render_cp2k_slurm / write_cp2k_slurm / run_slurm_workflow
+├── __init__.py        # 导出 DEFAULTS / detect_inp_files / pick_default_input / render / write / run
 ├── template.sh        # 带 {{占位符}} 的提交脚本模板（来源于生产环境 cp2k-2025.1）
 └── generator.py       # 渲染、落盘、交互式向导
 ```
@@ -540,14 +540,23 @@ slurm/
 | `CP2K_BIN` | `.../exe/local/cp2k.psmp` | 混合并行可执行文件 |
 | `CP2K_DATA_DIR` | `.../cp2k-2025.1/data` | 数据目录 |
 | `OMP_STACKSIZE` / `MPI_LAUNCHER` | `512M` / `mpirun` | 栈大小与 MPI 启动器 |
-| `INPUT_FILE` / `OUTPUT_FILE` | `cell_opt.inp` / `cell_opt.out` | 本次任务输入输出（向导会按输入名推导默认输出） |
+| `INPUT_FILE` / `OUTPUT_FILE` | 自动探测（优先 `cell_opt.inp`） / 按输入名派生 `.out` | 本次任务输入输出；目录里有 `.inp` 时自动填充，见下方“自动探测规则” |
+
+**输入文件自动探测规则**
+
+1. 扫描当前目录的 `*.inp`（排除 `tmp_*` 与 `*.restart.inp`）。
+2. 按优先级选默认输入：`cell_opt.inp` → `geo_opt.inp` → `aimd.inp` → `dos.inp` → `neb.inp`；都不匹配时取列表第一个，列表为空则回退 `cell_opt.inp`。
+3. 默认输出 = 输入文件名去掉 `.inp` 后加 `.out`（如 `cell_opt.inp` → `cell_opt.out`）。
+4. 向导会打印“默认任务: <inp> → <out>”，回车即采用；输入 `n` 可手动改输入/输出。
+5. 若选中的输入文件当前不存在，只提示、不阻断（方便先生成脚本再补输入）。
 
 **交互流程（`python cp2kflow.py slurm`）**
 
 1. 若当前目录已有 `cp2k_slurm.sh`，先询问是否覆盖（默认 N，取消则不做任何修改）。
-2. 依次确认调度资源 8 项与 CP2K 环境 / 任务文件 7 项；每次回车即取默认值。
-3. 渲染模板 → 写出 `cp2k_slurm.sh`（**统一 LF 换行**，避免 Linux 上 shebang 失效；尽力补可执行位）。
-4. 打印生成路径、资源汇总与 `sbatch cp2k_slurm.sh` 提示。
+2. 依次确认调度资源 8 项与 CP2K 环境 6 项；每次回车即取默认值。
+3. 自动探测 `.inp` 并询问是否采用默认任务（默认 Y）；拒绝则手动输入 `INPUT_FILE` 并自动派生 `OUTPUT_FILE`。
+4. 渲染模板 → 写出 `cp2k_slurm.sh`（**统一 LF 换行**，避免 Linux 上 shebang 失效；尽力补可执行位）。
+5. 打印生成路径、资源汇总与 `sbatch cp2k_slurm.sh` 提示。
 
 **程序化调用**
 
@@ -564,6 +573,8 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 - `overwrite=False` 时目标已存在会抛 `FileExistsError`。
 
 **产物**：当前目录的 `cp2k_slurm.sh`。
+
+**自动探测 API**：`detect_inp_files(directory=".")` 返回目录内 `.inp` 列表；`pick_default_input(candidates)` 按上面的优先级挑默认输入，供其他模式或脚本复用。
 
 **注意**：模板里的 CP2K 路径默认值与 `cell_opt.py` / `esc.py` 的硬编码路径一致（`cp2k-2025.1`）；换机器时在向导里改路径，或直接改 `DEFAULTS`。
 
@@ -648,10 +659,13 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 | 2026-11-02（第 7 轮） | NEB 命令/模块改为语义化英文名 | `neb1` → `neb_endpoint`（`neb/neb_endpoint.py`）、`neb2` → `neb_interp`（`neb/interp.py`）、`neb3` → `neb_restart`（`neb/restart.py`）；函数统一为 `run_neb_endpoint_workflow` / `run_neb_interp_workflow` / `run_neb_restart_workflow`；`neb` 一键模式不变；旧命令 `neb1`/`neb2`/`neb3` 不再注册。 |
 | 2026-11-02（第 8 轮） | NEB 名称按偏好细化 | `neb_interp` → `neb_interpolation`（`neb/neb_interpolation.py`）、`neb_restart` → `neb_relay`（`neb/neb_relay.py`，同时注册别名 `neb_continue`）；函数改为 `run_neb_interpolation_workflow` / `run_neb_relay_workflow`；`neb_endpoint` 与一键 `neb` 不变。 |
 | 2026-11-02（第 9 轮） | NEB 文件名与命令名对齐 | `neb/endpoint.py` → `neb/neb_endpoint.py`、`neb/interpolation.py` → `neb/neb_interpolation.py`、`neb/relay.py` → `neb/neb_relay.py`；`neb/__init__.py` 的导入同步；命令名不变（`neb_continue` 仍是 `neb_relay` 的别名）。 |
+| 2026-11-02（第 10 轮） | `slurm` 自动探测输入文件 | 新增 `detect_inp_files()` / `pick_default_input()`：扫描当前目录 `*.inp`，按 `cell_opt > geo_opt > aimd > dos > neb` 的优先级取默认输入并派生 `.out`；向导默认采用，输入 `n` 可改；无 `.inp` 时回退 `cell_opt.inp`/`cell_opt.out`。 |
 | 2026-11-02（第 5 轮） | AIMD 收敛门禁改为 eV 输入 | `aimd_single` 与 `aimd_grad` 统一按 eV 提问 `EPS_SCF`，默认 1.0E-5 eV；经 `common.ev_to_hartree()` 换算后，仍以 Ha 写入 `&SCF` 与 `&OUTER_SCF`。`EPS_DEFAULT` / `CUTOFF` 等非能量量纲参数保持母版继承。 |
 | 2026-11-02（第 4 轮） | `aimd_single` 支持默认目录与更稳的前置 | 不传文件夹时自动用 `aimd_<温度>`（默认 300 → `aimd_300`）；母版缺失时回退 `cell_opt.inp`，结构回退 `CONTCAR`/`POSCAR`；缺文件时给出中文错误而不是裸 `exit`；无 `cp2k_slurm.sh` 时提示先用 `slurm` 生成。 |
 | 2026-11-02（第 3 轮） | 新增 `slurm` 生成器 | 新建 `slurm/` 包（`template.sh` + `generator.py` + `__init__.py`）：`python cp2kflow.py slurm` 交互式生成当前目录的 `cp2k_slurm.sh`，也可用 `write_cp2k_slurm(...)` 静默生成；统一 LF、带覆盖保护与占位符校验。 |
 
+> 校验方式（第 10 轮）：`slurm` 自动探测 10 项断言通过——排序/排除 `tmp_*`、优先级、`cell_opt.inp` → `cell_opt.out`、`geo_opt.inp` 自动识别、两者都有时选 `cell_opt`、无 `.inp` 时回退、手动指定 `aimd.inp` 时输出派生为 `aimd.out`；`py_compile` 仍通过全部 21 个 `.py`。
+>
 > 校验方式（第 9 轮）：`py_compile` 通过全部 21 个 `.py`；`neb/__init__.py` 从 `neb.neb_endpoint` / `neb.neb_interpolation` / `neb.neb_relay` 导入；`import neb` 导出三个函数；`help` 与四个 NEB 命令路由不变，`neb_continue` 仍与 `neb_relay` 等价。
 >
 > 校验方式（第 8 轮）：`py_compile` 通过全部 21 个 `.py`；`import neb` 导出 `run_neb_endpoint_workflow` / `run_neb_interpolation_workflow` / `run_neb_relay_workflow`；`help` 列出 `neb_endpoint` / `neb_interpolation` / `neb_relay`（别名 `neb_continue`）/ `neb`；`neb_endpoint`、`neb_interpolation`、`neb_relay`、`neb_continue` 缺文件时均按预期退出 1。

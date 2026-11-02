@@ -10,6 +10,9 @@
 
 from slurm.generator import (
     DEFAULTS,
+    INP_PRIORITY,
+    detect_inp_files,
+    pick_default_input,
     render_cp2k_slurm,
     write_cp2k_slurm,
     run_slurm_workflow,
@@ -17,6 +20,9 @@ from slurm.generator import (
 
 __all__ = [
     "DEFAULTS",
+    "INP_PRIORITY",
+    "detect_inp_files",
+    "pick_default_input",
     "render_cp2k_slurm",
     "write_cp2k_slurm",
     "run_slurm_workflow",

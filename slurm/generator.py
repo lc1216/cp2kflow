@@ -5,6 +5,7 @@
 `write_cp2k_slurm(...)` 静默生成。
 """
 
+import glob
 import os
 import re
 import stat
@@ -83,6 +84,25 @@ def write_cp2k_slurm(target_path="cp2k_slurm.sh", overwrite=False, **overrides):
     return os.path.abspath(target_path)
 
 
+# 自动探测输入文件：同一个任务目录里通常只会放一个 CP2K 输入
+INP_PRIORITY = ("cell_opt.inp", "geo_opt.inp", "aimd.inp", "dos.inp", "neb.inp")
+
+
+def detect_inp_files(directory="."):
+    """扫描目录下的 *.inp（排除临时文件），返回排序后的文件名列表。"""
+    files = [os.path.basename(p) for p in glob.glob(os.path.join(directory, "*.inp"))]
+    files = [f for f in files if not f.startswith("tmp_") and not f.endswith(".restart.inp")]
+    return sorted(files)
+
+
+def pick_default_input(candidates):
+    """按阶段优先级挑选默认输入：cell_opt > geo_opt > aimd > dos > neb，否则取第一个。"""
+    for name in INP_PRIORITY:
+        if name in candidates:
+            return name
+    return candidates[0] if candidates else DEFAULTS["INPUT_FILE"]
+
+
 def _ask(prompt, default):
     answer = input(f"{prompt} [直接回车默认 {default}]: ").strip()
     return answer or default
@@ -123,9 +143,26 @@ def run_slurm_workflow():
     cp2k_data = _ask("  -> CP2K_DATA_DIR", DEFAULTS["CP2K_DATA_DIR"])
     omp_stack = _ask("  -> OMP_STACKSIZE", DEFAULTS["OMP_STACKSIZE"])
     mpi_launcher = _ask("  -> MPI 启动器 (mpirun / srun)", DEFAULTS["MPI_LAUNCHER"])
-    input_file = _ask("  -> INPUT_FILE", DEFAULTS["INPUT_FILE"])
-    default_output = os.path.splitext(input_file)[0] + ".out"
-    output_file = _ask("  -> OUTPUT_FILE", default_output)
+
+    # 自动探测当前目录的 .inp：有 cell_opt.inp 就默认执行它，输出 cell_opt.out
+    candidates = detect_inp_files()
+    if candidates:
+        default_input = pick_default_input(candidates)
+        default_output = os.path.splitext(default_input)[0] + ".out"
+        print(f"\n  [自动探测] 当前目录 .inp 文件: {', '.join(candidates)}")
+        print(f"     默认任务: {default_input}  →  {default_output}")
+        if input("  -> 是否使用该默认任务设置？[Y/n]: ").strip().lower() not in ("n", "no"):
+            input_file, output_file = default_input, default_output
+        else:
+            input_file = _ask("  -> INPUT_FILE", default_input)
+            output_file = _ask("  -> OUTPUT_FILE", os.path.splitext(input_file)[0] + ".out")
+    else:
+        print("\n  [自动探测] 当前目录未发现 .inp 文件，沿用默认 cell_opt.inp / cell_opt.out")
+        input_file = _ask("  -> INPUT_FILE", DEFAULTS["INPUT_FILE"])
+        output_file = _ask("  -> OUTPUT_FILE", os.path.splitext(input_file)[0] + ".out")
+
+    if not os.path.exists(input_file):
+        print(f"     ⚠️  输入文件 {input_file} 目前不存在，生成后请先确认文件名/路径。")
 
     try:
         path = write_cp2k_slurm(

@@ -18,7 +18,7 @@ def print_help_menu():
     print("   - python cp2kflow.py dos                  : 超胞纯 Gamma 点高级 evGW0 态密度与准粒子能隙计算初始化 (Multiwfn 自动托管建档与 UZH 基组缝合)")
     print("")
     print("【🧾 SLURM 模块 - 提交脚本生成】")
-    print("   - python cp2kflow.py slurm                : 交互式生成 cp2k_slurm.sh (分区/账户/核数/内存/时限/输入输出/CP2K 环境路径)")
+    print("   - python cp2kflow.py slurm                : 交互式生成 cp2k_slurm.sh (自动探测 .inp，默认取 cell_opt.inp → cell_opt.out；可改分区/核数/时限/CP2K 路径)")
     print("")
     print("【🧭 NEB 模块 - 过渡态橡皮筋能带寻径】")
     print("   - python cp2kflow.py neb_endpoint [文件夹]        : 阶段 1 端点建模 (衍生 IS/FS 缺陷结构、写 geo_opt.inp 并提交端点优化)")
