@@ -3,6 +3,8 @@ import sys
 import re
 import subprocess
 from common import ase_read, ase_write  #
+from basis_sets import (LANTHANIDES, LANTHANIDE_MAGNETIZATION, q_of,
+                        resolve_protocol)  #
 
 def run_cell_opt_workflow():
     print("\n==================================================")
@@ -26,19 +28,15 @@ def run_cell_opt_workflow():
     
     print("\n--------------------------------------------------------------")
     print(" 📄 伪势与基组协议集配置面板 (UZH / GTH):")
-    print("     [1] 全新高精 UZH 协议集 (BASIS_MOLOPT_UZH & POTENTIAL_UZH - 推荐)")
-    print("     [2] 传统经典 GTH 常规集 (BASIS_MOLOPT & POTENTIAL)")
+    print("     [1] UZH 协议集 (BASIS_MOLOPT_UZH + POTENTIAL_UZH)")
+    print("     [2] GTH 常规集 (BASIS_MOLOPT + POTENTIAL；镧系按自旋自动选 LnPP1/LnPP2) [默认]")
     print("--------------------------------------------------------------")
-    protocol_choice = input("1. 请选择协议集类型序号 [1/2, 默认1]: ").strip() or "1"  #[cite: 7]
-    
-    if protocol_choice == "2":  #[cite: 7]
-        basis_file_path = "/home/user/conda3/cp2k-2025.1/data/BASIS_MOLOPT"  #[cite: 7]
-        potential_file_path = "/home/user/conda3/cp2k-2025.1/data/POTENTIAL"  #[cite: 7]
-        print("     ➔ [协议集锁定]: 传统经典 GTH 常规基组与势函数库。")  #[cite: 7]
+    protocol_choice = input("1. 请选择协议集类型序号 [1/2, 默认2]: ").strip() or "2"  #[cite: 7]
+    use_uzh = (protocol_choice != "2")  #[cite: 7]
+    if use_uzh:
+        print("     ➔ [协议集锁定]: UZH 协议（基组/赝势均来自 UZH 库）。")
     else:
-        basis_file_path = "/home/user/conda3/cp2k-2025.1/data/BASIS_MOLOPT_UZH"  #[cite: 7]
-        potential_file_path = "/home/user/conda3/cp2k-2025.1/data/POTENTIAL_UZH"  #[cite: 7]
-        print("     ➔ [协议集锁定]: 强力注入苏黎世大学 UZH 闭环高精矫正协议集库！")  #[cite: 7]
+        print("     ➔ [协议集锁定]: GTH 常规集；镧系元素将按是否自旋自动切换 LnPP1/LnPP2。")
         
     transition_metals_master = {  #[cite: 7]
         "SC": {"MAG": 1.0, "U": 1.5}, "TI": {"MAG": 1.0, "U": 2.0}, "V":  {"MAG": 2.0, "U": 2.0},  #[cite: 7]
@@ -60,28 +58,48 @@ def run_cell_opt_workflow():
             
     spin_choice = input("\n2. 是否考虑自旋极化 (UKS)? [y/n, 默认y]: ").strip().lower()  #[cite: 7]
     consider_spin = False if spin_choice == 'n' else True  #[cite: 7]
+
+    # 按「协议 + 元素 + 自旋」解析基组/赝势文件与镧系条目
+    ln_elements = sorted(e for e in detected_elements if e in LANTHANIDES)  #[cite: 7]
+    try:
+        protocol = resolve_protocol(
+            ln_elements,
+            use_uzh=use_uzh,
+            consider_spin=consider_spin,
+            work_dir=pwd,
+        )
+    except Exception as exc:
+        print(f"\n[错误] 基组/赝势解析失败: {exc}")
+        print("       请检查 CP2K 数据目录（默认 /home/user/conda3/cp2k-2025.1/data）或用 CP2K_DATA_DIR 指定。")
+        sys.exit(1)
+    print("\n" + protocol.summary())
+
+    if ln_elements:
+        print(f"  -> 检测到镧系元素: {', '.join(ln_elements)} "
+              f"({'4f 在价层' if (not use_uzh and consider_spin) else '4f 在芯里' if not use_uzh else 'UZH 协议'})")
     
-    if consider_spin and active_tm_configs:  #[cite: 7]
-        print("\n--------------------------------------------------------------")
-        print(" 📊 检测到当前单胞包含以下过渡金属元素（已自动关联默认黄金值）:")
-        print(" 元素   | 默认初始磁矩 (MAGNETIZATION) | 默认 Hubbard U (U_MINUS_J) [eV]")
-        print(" -------+----------------------------+------------------------")
-        for elem in active_tm_configs:  #[cite: 7]
-            print(f"  {elem:<5} | {active_tm_configs[elem]['MAG']:<26} | {active_tm_configs[elem]['U']:<22}")  #[cite: 7]
-        print("--------------------------------------------------------------")
-        
-        use_default = input("3. 是否直接沿用上述默认的 Hubbard U 与磁矩配置? [y/n, 默认y]: ").strip().lower()  #[cite: 7]
-        if use_default == 'n':  #[cite: 7]
-            print("\n[手动微调调校区] 请逐个配置数值（💡若直接按回车，将自动采用上述默认值）:")
+    if consider_spin and (active_tm_configs or ln_elements):  #[cite: 7]
+        if active_tm_configs:
+            print("\n--------------------------------------------------------------")
+            print(" 📊 检测到当前单胞包含以下过渡金属元素（已自动关联默认黄金值）:")
+            print(" 元素   | 默认初始磁矩 (MAGNETIZATION) | 默认 Hubbard U (U_MINUS_J) [eV]")
+            print(" -------+----------------------------+------------------------")
             for elem in active_tm_configs:  #[cite: 7]
-                mag_in = input(f" -> 【{elem}】的初始磁矩 MAGNETIZATION (回车默认 {active_tm_configs[elem]['MAG']}): ").strip()  #[cite: 7]
-                u_in = input(f" -> 【{elem}】的 Hubbard U [eV] (回车默认 {active_tm_configs[elem]['U']}): ").strip()  #[cite: 7]
-                if mag_in:  #[cite: 7]
-                    try: active_tm_configs[elem]["MAG"] = float(mag_in)  #[cite: 7]
-                    except ValueError: pass  #[cite: 7]
-                if u_in:  #[cite: 7]
-                    try: active_tm_configs[elem]["U"] = float(u_in)  #[cite: 7]
-                    except ValueError: pass  #[cite: 7]
+                print(f"  {elem:<5} | {active_tm_configs[elem]['MAG']:<26} | {active_tm_configs[elem]['U']:<22}")  #[cite: 7]
+            print("--------------------------------------------------------------")
+
+            use_default = input("3. 是否直接沿用上述默认的 Hubbard U 与磁矩配置? [y/n, 默认y]: ").strip().lower()  #[cite: 7]
+            if use_default == 'n':  #[cite: 7]
+                print("\n[手动微调调校区] 请逐个配置数值（💡若直接按回车，将自动采用上述默认值）:")
+                for elem in active_tm_configs:  #[cite: 7]
+                    mag_in = input(f" -> 【{elem}】的初始磁矩 MAGNETIZATION (回车默认 {active_tm_configs[elem]['MAG']}): ").strip()  #[cite: 7]
+                    u_in = input(f" -> 【{elem}】的 Hubbard U [eV] (回车默认 {active_tm_configs[elem]['U']}): ").strip()  #[cite: 7]
+                    if mag_in:  #[cite: 7]
+                        try: active_tm_configs[elem]["MAG"] = float(mag_in)  #[cite: 7]
+                        except ValueError: pass  #[cite: 7]
+                    if u_in:  #[cite: 7]
+                        try: active_tm_configs[elem]["U"] = float(u_in)  #[cite: 7]
+                        except ValueError: pass  #[cite: 7]
 
         total_unpaired_electrons = 0  #[cite: 7]
         print("\n[物理账本同步] 正在依据最终配置自适应核算整胞未成对电子配额:")
@@ -91,7 +109,14 @@ def run_cell_opt_workflow():
             contrib = count * unpaired_per_atom  #[cite: 7]
             total_unpaired_electrons += contrib  #[cite: 7]
             print(f"  -> 元素 【{tm_elem:<2}】: {count:>3} 个原子 × 自定义磁矩 {unpaired_per_atom} = 贡献 {contrib:>4} 个自旋步")  #[cite: 7]
-            
+
+        for ln_elem in ln_elements:  #[cite: 7]
+            count = element_counts[ln_elem]  #[cite: 7]
+            unpaired_per_atom = LANTHANIDE_MAGNETIZATION.get(ln_elem, 0.0)  #[cite: 7]
+            contrib = count * unpaired_per_atom  #[cite: 7]
+            total_unpaired_electrons += contrib  #[cite: 7]
+            print(f"  -> 镧系 【{ln_elem:<2}】: {count:>3} 个原子 × Hund 磁矩 {unpaired_per_atom} = 贡献 {contrib:>4} 个自旋步")  #[cite: 7]
+
         calculated_multiplicity = int(total_unpaired_electrons) + 1  #[cite: 7]
         if calculated_multiplicity < 1: calculated_multiplicity = 1  #[cite: 7]
         print(f" 🔥 [公式锁死成功] 依据量子化学自旋规则，自动锁死 MULTIPLICITY = {calculated_multiplicity}")  #[cite: 7]
@@ -203,6 +228,12 @@ def run_cell_opt_workflow():
     for elem in detected_elements:  #[cite: 7]
         if elem not in q_map: q_map[elem] = fallback_q.get(elem, 0)  #[cite: 7]
 
+    # 镧系的 q 以实际选中的赝势为准（LnPP1 的 q 随元素变化，LnPP2 统一 q11）
+    for elem in ln_elements:  #[cite: 7]
+        q_ln = q_of(protocol.lanthanide_potential.get(elem, ""))  #[cite: 7]
+        if q_ln is not None:  #[cite: 7]
+            q_map[elem] = q_ln  #[cite: 7]
+
     total_valence_electrons = sum(q_map.get(elem, 0) * count for elem, count in element_counts.items())  #[cite: 7]
     
     print("\n[📢 电子对账单] 正在核对全胞总价电子数的自旋奇偶契合度:")
@@ -224,6 +255,8 @@ def run_cell_opt_workflow():
     skip_cell_opt_block = False  #[cite: 7]
     skip_kpoints_block = False  #[cite: 7]
     skip_vdw_block = False  #[cite: 7]
+    basis_files_written = False  #[cite: 7]
+    potential_written = False  #[cite: 7]
     idx = 0  #[cite: 7]
     
     while idx < len(geo_lines):  #[cite: 7]
@@ -358,11 +391,17 @@ def run_cell_opt_workflow():
             match_q = re.search(r'-(q\d+)', cleaned, flags=re.IGNORECASE)  #[cite: 7]
             if match_q:  #[cite: 7]
                 current_q_suffix = match_q.group(1).lower()  #[cite: 7]
-            if protocol_choice == "1":  #[cite: 7]
+            if current_kind in protocol.lanthanide_basis:  #[cite: 7]
+                indent = line[:line.find("BASIS_SET")]  #[cite: 7]
+                line = f"{indent}BASIS_SET {protocol.lanthanide_basis[current_kind]}\n"  #[cite: 7]
+            elif use_uzh:  #[cite: 7]
                 line = re.sub(r'MOLOPT-(?:SR-GTH|GTH|PBE-GTH)-(q\d+)', r'MOLOPT-PBE-GTH-\1', line, flags=re.IGNORECASE)  #[cite: 7]
                 
         if current_kind and cleaned.startswith("POTENTIAL"):  #[cite: 7]
-            if protocol_choice == "1" and current_q_suffix:  #[cite: 7]
+            if current_kind in protocol.lanthanide_potential:  #[cite: 7]
+                indent = line[:line.find("POTENTIAL")]  #[cite: 7]
+                line = f"{indent}POTENTIAL {protocol.lanthanide_potential[current_kind]}\n"  #[cite: 7]
+            elif use_uzh and current_q_suffix:  #[cite: 7]
                 if "GTH-PBE" in cleaned and current_q_suffix not in cleaned:  #[cite: 7]
                     line = re.sub(r'(GTH-PBE)', f'\\1-{current_q_suffix}', line, flags=re.IGNORECASE)  #[cite: 7]
                 
@@ -373,15 +412,25 @@ def run_cell_opt_workflow():
                 if cfg["U"] > 0:  #[cite: 7]
                     final_geo_lines.append("      &DFT_PLUS_U\n        L 2\n")  #[cite: 7]
                     final_geo_lines.append(f"        U_MINUS_J [eV] {cfg['U']}\n      &END DFT_PLUS_U\n")  #[cite: 7]
+            if consider_spin and current_kind in protocol.lanthanide_basis:  #[cite: 7]
+                mag_ln = LANTHANIDE_MAGNETIZATION.get(current_kind, 0.0)  #[cite: 7]
+                if mag_ln > 0: final_geo_lines.append(f"      MAGNETIZATION {mag_ln}\n")  #[cite: 7]
             current_kind = None  #[cite: 7]
             current_q_suffix = ""  #[cite: 7]
             final_geo_lines.append(line)  #[cite: 7]
             idx += 1; continue  #[cite: 7]
             
         if cleaned.startswith("BASIS_SET_FILE_NAME"):  #[cite: 7]
-            final_geo_lines.append(f"    BASIS_SET_FILE_NAME  {basis_file_path}\n"); idx += 1; continue  #[cite: 7]
+            if not basis_files_written:  #[cite: 7]
+                for bf_path in protocol.basis_files:  #[cite: 7]
+                    final_geo_lines.append(f"    BASIS_SET_FILE_NAME  {bf_path}\n")  #[cite: 7]
+                basis_files_written = True  #[cite: 7]
+            idx += 1; continue  #[cite: 7]
         if cleaned.startswith("POTENTIAL_FILE_NAME"):  #[cite: 7]
-            final_geo_lines.append(f"    POTENTIAL_FILE_NAME  {potential_file_path}\n"); idx += 1; continue  #[cite: 7]
+            if not potential_written:  #[cite: 7]
+                final_geo_lines.append(f"    POTENTIAL_FILE_NAME  {protocol.potential_file}\n")  #[cite: 7]
+                potential_written = True  #[cite: 7]
+            idx += 1; continue  #[cite: 7]
             
         if cleaned.startswith("CUTOFF"):  #[cite: 7]
             final_geo_lines.append("    cutoff  500\n"); idx += 1; continue  #[cite: 7]
@@ -396,6 +445,18 @@ def run_cell_opt_workflow():
             idx += 1; continue  #[cite: 7]
             
         if cleaned.startswith("UKS"):  #[cite: 7]
+            idx += 1; continue  #[cite: 7]
+
+        end_dft_tokens = cleaned.split()  #[cite: 7]
+        if len(end_dft_tokens) >= 2 and end_dft_tokens[0] == "&END" and end_dft_tokens[1] == "DFT":  #[cite: 7]
+            if not basis_files_written:  #[cite: 7]
+                for bf_path in protocol.basis_files:  #[cite: 7]
+                    final_geo_lines.append(f"    BASIS_SET_FILE_NAME  {bf_path}\n")  #[cite: 7]
+                basis_files_written = True  #[cite: 7]
+            if not potential_written:  #[cite: 7]
+                final_geo_lines.append(f"    POTENTIAL_FILE_NAME  {protocol.potential_file}\n")  #[cite: 7]
+                potential_written = True  #[cite: 7]
+            final_geo_lines.append(line)  #[cite: 7]
             idx += 1; continue  #[cite: 7]
             
         final_geo_lines.append(line)  #[cite: 7]

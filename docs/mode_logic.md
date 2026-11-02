@@ -25,7 +25,7 @@
 | 运行平台为 Linux 超算节点 | 依赖 `bash -ic` 启动 Multiwfn、`sbatch`、`squeue`；Windows 下除纯解析类命令（`conv`、`convert`、`slurm`）外均不可用 |
 | 工作目录 = 任务目录 | 所有模式都用 `os.getcwd()` / `.` 作为数据源，不做参数化的目录遍历（NEB、AIMD 除外） |
 | 提交脚本 `cp2k_slurm.sh` 由用户提供或生成 | 各模式靠它继承 `#SBATCH -t`、`--ntasks-per-node`，并改写 `INPUT_FILE=` / `OUTPUT_FILE=`；`python cp2kflow.py slurm` 可交互生成（见 §3.12） |
-| CP2K 数据目录硬编码 | `cell_opt.py` / `esc.py` 写死了 `/home/user/conda3/cp2k-2025.1/data/...`（注意 README 里记录的是 2026.1 编译版，两处版本号并不一致） |
+| CP2K 数据目录 | 默认 `/home/user/conda3/cp2k-2025.1/data`（`basis_sets.DATA_DIR`，可用 `CP2K_DATA_DIR` 覆盖）；`slurm/generator.py` 的 `DEFAULTS` 仍硬编码（README 记录的是 2026.1 编译版，版本号不一致） |
 | 结构格式约定 | VASP `POSCAR` / `CONTCAR` 用 ASE 读写；轨迹用 CP2K 的 `*.xyz`（注释行含 `i = N`）、`*.cell`（首列 Step）、`*.ener`、`*.pdb` |
 | 依赖库 | `numpy`、`scipy`、`ase`（`common.py` 导入失败会直接打印 traceback 并 `sys.exit(1)`） |
 
@@ -92,16 +92,24 @@ python cp2kflow.py <命令> [参数]
 
 ### 3.1 `cell` —— 全胞变胞优化初始化（`opt/cell_opt.py:7`）
 
-**目标**：以 `POSCAR` 为起点，让 Multiwfn 生成一份 CP2K 变胞优化输入骨架，再整体重写成“高精自旋 + DFT+U + 严格收敛”的 `cell_opt.inp`（当前版本不再包含色散校正配置）。
+**目标**：以 `POSCAR` 为起点，让 Multiwfn 生成一份 CP2K 变胞优化输入骨架，再整体重写成“高精自旋 + DFT+U + 严格收敛”的 `cell_opt.inp`；基组/赝势按 GTH 或 UZH 协议自动配对（含镧系 LnPP1/LnPP2 自动选择）。
 
 **前置**：当前目录存在 `POSCAR`（否则 `exit(1)`）；`Multiwfn` 在 `bash -ic` 环境下可执行。
 
 **执行链**
 
 1. **元素统计**：ASE 读 `POSCAR`，得到 `符号 -> 数量` 映射与去重元素表。
-2. **协议集选择**：`1` = UZH（`BASIS_MOLOPT_UZH` + `POTENTIAL_UZH`）；`2` = 传统 GTH（`BASIS_MOLOPT` + `POTENTIAL`）。路径写死为 `/home/user/conda3/cp2k-2025.1/data/`。
+2. **协议集选择（先于其他参数）**：
+   - `2`（默认）**GTH**：主族/过渡金属用 `BASIS_MOLOPT` + `POTENTIAL`；若检测到镧系，按自旋追加：
+     - 考虑自旋（UKS）：`BASIS_MOLOPT_LnPP1` + `LnPP1_POTENTIALS`（4f 在价层，q 随元素变化）；
+     - 不考虑自旋：`BASIS_MOLOPT_LnPP2` + `LnPP2_POTENTIALS`（4f 在芯里，统一 q11）；
+   - `1` **UZH**：`BASIS_MOLOPT_UZH` + `POTENTIAL_UZH`；
+   - 数据目录默认 `/home/user/conda3/cp2k-2025.1/data`，可用环境变量 `CP2K_DATA_DIR` 覆盖（`basis_sets.py`）；
+   - 多个基组文件会写成多行 `BASIS_SET_FILE_NAME`；`POTENTIAL_FILE_NAME` 只能一个文件，多库时自动合并为工作目录的 `POTENTIAL_merged`；
+   - 镧系的 `BASIS_SET` / `POTENTIAL` 会按所选库里的**真实条目名**重写（如 LnPP1 的 `DZV-MOLOPT-GTH` / `GTH-PBE-q18`）。
 3. **自旋与 +U**：
    - 询问是否 UKS（默认 y）；若含过渡金属，则按内置 30 元素表（`cell_opt.py:43-54`，Sc→Hg，含 `MAG` 与 `U_MINUS_J [eV]` 默认值）列出并允许逐元素覆写。
+   - 镧系按三价 Hund 规则补 `MAGNETIZATION`（Ce 1 … Gd 7 … Yb 1），并计入 `MULTIPLICITY`；4f 的 +U 不会自动加。
    - 计算 `MULTIPLICITY = int(Σ 原子数 × MAG) + 1`，下限 1。
 4. **色散校正**（`cell_opt.py:101-108`）：1 = DFT-D3（零阻尼）、2 = DFT-D3(BJ)、3 = DFT-D4、4 = 关闭；对应在 `&END XC` 前注入 `&VDW_POTENTIAL`（D3/D3(BJ) 用 `dftd3.dat`，D4 不带参数文件）。
 5. **高精门禁**：
@@ -118,14 +126,14 @@ python cp2kflow.py <命令> [参数]
    - **整块删除旧 `&VDW_POTENTIAL`**，在 `&END XC` 前按所选类型重写（`&END XC` 用 token 精确匹配，避免误伤 `&END XC_FUNCTIONAL`）；
    - 整块替换 `&SCF`（按第 5 步的两种模板）；
    - 整块替换 `&CELL_OPT`：`MAX_ITER`、`OPTIMIZER BFGS`、四项收敛门禁、`&BFGS TRUST_RADIUS`；
-   - `&KIND` 内：协议 1 时把 `MOLOPT-(SR-GTH|GTH|PBE-GTH)-qN` 规整为 `MOLOPT-PBE-GTH-qN`，并给 `GTH-PBE` 补 `-qN` 后缀；在 `&END KIND` 前按元素注入 `MAGNETIZATION` 与 `&DFT_PLUS_U L 2 / U_MINUS_J [eV]`；
-   - 覆写 `BASIS_SET_FILE_NAME` / `POTENTIAL_FILE_NAME` / `CUTOFF 500` / `REL_CUTOFF 60` / `CHARGE 0`；
+   - `&KIND` 内：镧系用解析出的真实基组/赝势名重写；非镧系在 UZH 协议下做 `MOLOPT-...` → `MOLOPT-PBE-GTH-qN` 规整；在 `&END KIND` 前注入过渡金属的 `MAGNETIZATION` 与 `&DFT_PLUS_U`，以及镧系的 `MAGNETIZATION`；
+   - 覆写 `BASIS_SET_FILE_NAME`（可多行，来自协议解析）/ `POTENTIAL_FILE_NAME`（多库时指向 `POTENTIAL_merged`）/ `CUTOFF 500` / `REL_CUTOFF 60` / `CHARGE 0`；
    - `MULTIPLICITY` 行后追加 `UKS .TRUE./.FALSE.`，并删除原有的 `UKS` 行（避免重复定义）。
-8. **奇偶校验**：从生成的 `&KIND` 中解析 `POTENTIAL ... -Q(\d+)` 得到每元素价电子数（`q_map`，缺失时用内置 fallback 表），计算全胞总价电子 `N`；若 `(N + MULTIPLICITY) % 2 != 1`，说明自旋多重度与电子数奇偶不匹配（CP2K LSD 会 Abort），自动把 `MULTIPLICITY` 加 1。
+8. **奇偶校验**：从骨架的 `&KIND` 解析每元素价电子数（`q_map`），镧系的 q 以**实际选中的赝势**名称为准（LnPP1 随元素变化、LnPP2 统一 q11），再计算全胞总价电子 `N`；若 `(N + MULTIPLICITY) % 2 != 1`，说明自旋多重度与电子数奇偶不匹配（CP2K LSD 会 Abort），自动把 `MULTIPLICITY` 加 1。
 
 **产物**：覆盖写回的 `cell_opt.inp`（绝对路径打印）。
 
-**注意**：本模式**不生成/不提交** `cp2k_slurm.sh`，需要用户自行准备（或用 `python cp2kflow.py slurm` 生成）；当前文件每行都带着 `#[cite: 7]` 尾注（外部生成痕迹），不影响执行但会污染 diff。
+**注意**：本模式**不生成/不提交** `cp2k_slurm.sh`，需要用户自行准备（或用 `python cp2kflow.py slurm` 生成）；多库时会在任务目录生成 `POTENTIAL_merged`；当前文件每行都带着 `#[cite: 7]` 尾注（外部生成痕迹），不影响执行但会污染 diff。
 
 ---
 
@@ -133,7 +141,7 @@ python cp2kflow.py <命令> [参数]
 
 **目标**：把 `cell_opt.inp` 改造成固定晶格的 `geo_opt.inp`——只把 `&CELL_OPT` 门禁换名为 `&GEO_OPT`，并用 Multiwfn 重新生成 `&CELL` / `&COORD`，其余电子步、+U、基组全部原样继承。
 
-**前置**：母版 `cell_opt.inp`（缺失时退而取 `*cell_opt*.inp` 或目录内任一非 `geo_opt`/`neb`/`dos` 的 `*.inp`）。
+**前置**：母版 `cell_opt.inp`（缺失时退而取 `*cell_opt*.inp` 或目录内任一非 `geo_opt`/`neb`/`dos` 的 `*.inp`）。运行时会打印从母版继承的协议（GTH / GTH+LnPP1 / GTH+LnPP2 / UZH）。
 
 **结构来源**（`geo_opt.py:13-26`）：
 
@@ -176,7 +184,7 @@ python cp2kflow.py <命令> [参数]
 2. **建目录**：创建 `dos/`，把结构复制成 `dos/POSCAR`。
 3. **Slurm 同步**：复制 `cp2k_slurm.sh` 到 `dos/`，用正则改写三处：`INPUT_FILE="dos.inp"`、`OUTPUT_FILE="dos.out"`、`#SBATCH -J cp2k_dos`；没有 `cp2k_slurm.sh` 时只提示、跳过（不阻断）。
 4. **母版参数继承**：在**当前目录**找第一个含 `cell_opt`/`geo_opt` 的 `*.inp`（否则取任意非 `dos.inp` 的 `*.inp`），提取：
-   `BASIS_SET_FILE_NAME`、`POTENTIAL_FILE_NAME`、`CHARGE`、`MULTIPLICITY`、`UKS`、`CUTOFF`、`REL_CUTOFF`、`EPS_SCF`、`EPS_DEFAULT`，以及**每个 `&KIND` 块的正文行**（保留 `MAGNETIZATION`、基组、`&DFT_PLUS_U`）。
+   **全部** `BASIS_SET_FILE_NAME`（父目录可能有多行，如 `BASIS_MOLOPT` + `BASIS_MOLOPT_LnPP1`）、`POTENTIAL_FILE_NAME`、`CHARGE`、`MULTIPLICITY`、`UKS`、`CUTOFF`、`REL_CUTOFF`、`EPS_SCF`、`EPS_DEFAULT`，以及**每个 `&KIND` 块的正文行**（保留 `MAGNETIZATION`、基组、`&DFT_PLUS_U`）。
    找不到母版时使用内置默认：UZH 基组/赝势、`charge 0`、`mult 1`、`UKS .FALSE.`、`cutoff 500`、`rel_cutoff 60`、`EPS_SCF 1.0E-6`、`EPS_DEFAULT 1.0E-11`。
 5. **Multiwfn 生成骨架**：`chdir dos/` → 喂入 `POSCAR\ncp2k\ndos.inp\n0\nq`（`esc.py:124-139`），同样只校验文件存在。
 6. **只提取几何**：从 Multiwfn 产物中抓 `&CELL` 与 `&COORD` 两块内容，其余全部丢弃。
@@ -576,7 +584,7 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 
 **自动探测 API**：`detect_inp_files(directory=".")` 返回目录内 `.inp` 列表；`pick_default_input(candidates)` 按上面的优先级挑默认输入，供其他模式或脚本复用。
 
-**注意**：模板里的 CP2K 路径默认值与 `cell_opt.py` / `esc.py` 的硬编码路径一致（`cp2k-2025.1`）；换机器时在向导里改路径，或直接改 `DEFAULTS`。
+**注意**：模板里的 CP2K 路径默认值仍是 `cp2k-2025.1` 硬编码（与 `basis_sets.DATA_DIR` 的默认一致）；换机器时在向导里改路径，或直接改 `DEFAULTS` / 设置 `CP2K_DATA_DIR`。
 
 ---
 
@@ -586,6 +594,7 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 <仓库根>/
 ├── cp2kflow.py                 # 入口路由
 ├── common.py                   # 结构解析 + ASE 兼容补丁
+├── basis_sets.py               # GTH/UZH 协议与镧系 LnPP1/LnPP2 配对、赝势合并
 ├── slurm/                      # cp2k_slurm.sh 生成器（template.sh + generator.py）
 ├── neb/                        # NEB 包：neb_endpoint.py、neb_interpolation.py、neb_relay.py、utils.py（提交/轮询/交接）
 ├── opt/                        # cell_opt.py / geo_opt.py
@@ -633,7 +642,7 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 1. **`geo` 会覆写 `POSCAR`**：结构无论来自轨迹、`CONTCAR` 还是 `POSCAR`，都会以 `direct=True` 重写当前目录的 `POSCAR`（`geo_opt.py:25-26`）。
 2. **`geo` 收敛门槛继承自 cell**：现在只是把 `&CELL_OPT` 块改名为 `&GEO_OPT` 并沿用块内阈值（默认 `MAX_ITER 200`、`MAX_FORCE 1.0E-3`…），不再是旧版写入的 500 步 / `1.0E-4`；追求高精度需手改 `&GEO_OPT`。
 3. **`#[cite: 7]` 尾注污染**：`opt/cell_opt.py`、`opt/geo_opt.py` 每行末尾都带该注释（外部生成痕迹），不影响运行但会干扰 diff 与审查，建议统一清理。
-4. **硬编码路径**：`/home/user/conda3/cp2k-2025.1/data/...` 出现在 `cell_opt.py:35-40`、`esc.py:54-55` 与 `slurm/generator.py` 的 `DEFAULTS`；换机器/换 CP2K 版本时三处都要改（README 记录的是 2026.1 编译版，与此处版本号不一致）。
+4. **CP2K 数据路径**：基组/赝势默认目录来自 `basis_sets.DATA_DIR`（可用 `CP2K_DATA_DIR` 覆盖）；`slurm/generator.py` 的 `DEFAULTS` 仍写死 `cp2k-2025.1` 路径，换机器时两处都要改。
 5. **`parse_last_frame` 取文件不排序**：`xyz_files[0]` 依赖 `glob` 返回顺序，多轨迹共存时可能选到旧文件，进而让 `geo` / `aimd_*` 用到过期结构。
 6. **裸 `sys.exit(1)` 静默退出**：`aimd_single.py:14,17,52`、`aimd_grad.py:20,55` 等多处缺少提示信息（`neb_endpoint.py` / `neb_interpolation.py` / `neb_relay.py` 的同类检查有中文错误提示），排障时需结合上下文判断。
 7. **`conv neb_energy` 的自参数耦合**：`window_size` 既由入口 `sys.argv[3]` 传参，函数内部又再读一次 `sys.argv[2]/[3]`（`conv.py:42-44`），直接以库方式调用时会行为不一致。
@@ -660,10 +669,13 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 | 2026-11-02（第 8 轮） | NEB 名称按偏好细化 | `neb_interp` → `neb_interpolation`（`neb/neb_interpolation.py`）、`neb_restart` → `neb_relay`（`neb/neb_relay.py`，同时注册别名 `neb_continue`）；函数改为 `run_neb_interpolation_workflow` / `run_neb_relay_workflow`；`neb_endpoint` 与一键 `neb` 不变。 |
 | 2026-11-02（第 9 轮） | NEB 文件名与命令名对齐 | `neb/endpoint.py` → `neb/neb_endpoint.py`、`neb/interpolation.py` → `neb/neb_interpolation.py`、`neb/relay.py` → `neb/neb_relay.py`；`neb/__init__.py` 的导入同步；命令名不变（`neb_continue` 仍是 `neb_relay` 的别名）。 |
 | 2026-11-02（第 10 轮） | `slurm` 自动探测输入文件 | 新增 `detect_inp_files()` / `pick_default_input()`：扫描当前目录 `*.inp`，按 `cell_opt > geo_opt > aimd > dos > neb` 的优先级取默认输入并派生 `.out`；向导默认采用，输入 `n` 可改；无 `.inp` 时回退 `cell_opt.inp`/`cell_opt.out`。 |
+| 2026-11-02（第 11 轮） | 基组/赝势按 GTH/UZH 协议自动配对 | 新增 `basis_sets.py`：GTH 默认 `BASIS_MOLOPT` + `POTENTIAL`，有镧系时按自旋选 `LnPP1`（4f 价层）或 `LnPP2`（4f 芯里），UZH 走 `BASIS_MOLOPT_UZH` + `POTENTIAL_UZH`；多基组写成多行 `BASIS_SET_FILE_NAME`，多赝势自动合并为 `POTENTIAL_merged`；镧系基组/赝势名与 q 按实际文件重写，并补 Hund 磁矩与多重度。
 | 2026-11-02（第 5 轮） | AIMD 收敛门禁改为 eV 输入 | `aimd_single` 与 `aimd_grad` 统一按 eV 提问 `EPS_SCF`，默认 1.0E-5 eV；经 `common.ev_to_hartree()` 换算后，仍以 Ha 写入 `&SCF` 与 `&OUTER_SCF`。`EPS_DEFAULT` / `CUTOFF` 等非能量量纲参数保持母版继承。 |
 | 2026-11-02（第 4 轮） | `aimd_single` 支持默认目录与更稳的前置 | 不传文件夹时自动用 `aimd_<温度>`（默认 300 → `aimd_300`）；母版缺失时回退 `cell_opt.inp`，结构回退 `CONTCAR`/`POSCAR`；缺文件时给出中文错误而不是裸 `exit`；无 `cp2k_slurm.sh` 时提示先用 `slurm` 生成。 |
 | 2026-11-02（第 3 轮） | 新增 `slurm` 生成器 | 新建 `slurm/` 包（`template.sh` + `generator.py` + `__init__.py`）：`python cp2kflow.py slurm` 交互式生成当前目录的 `cp2k_slurm.sh`，也可用 `write_cp2k_slurm(...)` 静默生成；统一 LF、带覆盖保护与占位符校验。 |
 
+> 校验方式（第 11 轮）：用伪造的 CP2K 数据文件（BASIS_MOLOPT / POTENTIAL / LnPP1 / LnPP2 / UZH）跑通解析与 `cell` 重写，24 项断言全部通过：GTH 主族两件套、自旋镧系→LnPP1（`DZV-MOLOPT-GTH` / `GTH-PBE-q18`）、非自旋→LnPP2（q11）、UZH 映射、多赝势合并、`cell` 写入两行基组 + `POTENTIAL_merged`、Gd 磁矩 7 与 `MULTIPLICITY 8`、非自旋无磁矩；`py_compile` 通过全部 22 个 `.py`。真实 CP2K 数据目录下的名称仍需在集群上复核。
+>
 > 校验方式（第 10 轮）：`slurm` 自动探测 10 项断言通过——排序/排除 `tmp_*`、优先级、`cell_opt.inp` → `cell_opt.out`、`geo_opt.inp` 自动识别、两者都有时选 `cell_opt`、无 `.inp` 时回退、手动指定 `aimd.inp` 时输出派生为 `aimd.out`；`py_compile` 仍通过全部 21 个 `.py`。
 >
 > 校验方式（第 9 轮）：`py_compile` 通过全部 21 个 `.py`；`neb/__init__.py` 从 `neb.neb_endpoint` / `neb.neb_interpolation` / `neb.neb_relay` 导入；`import neb` 导出三个函数；`help` 与四个 NEB 命令路由不变，`neb_continue` 仍与 `neb_relay` 等价。

@@ -3,6 +3,7 @@ import sys
 import glob
 import subprocess
 from common import ase_read, ase_write, parse_last_frame  #[cite: 7]
+from basis_sets import describe_protocol_from_lines  #[cite: 7]
 
 def run_geo_opt_workflow():
     print("\n==================================================")
@@ -38,6 +39,8 @@ def run_geo_opt_workflow():
             sys.exit(1)  #[cite: 7]
             
     print(f"  ➔ [母版挂载]: 成功锁定变胞控制流源头: {os.path.basename(cell_opt_template)}")  #[cite: 7]
+    with open(cell_opt_template, 'r', encoding='utf-8') as f_hint:  #[cite: 7]
+        print(f"  ➔ [协议继承]: {describe_protocol_from_lines(f_hint.readlines())}")  #[cite: 7]
     
     tmp_multiwfn_inp = os.path.join(pwd, "tmp_multiwfn.inp")  #[cite: 7]
     commands = [poscar_abs_path, "cp2k", tmp_multiwfn_inp, "-1", "3", "0", "q"]  #[cite: 7]

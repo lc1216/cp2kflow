@@ -4,6 +4,7 @@ import shutil
 import subprocess
 import re
 import glob
+from basis_sets import DATA_DIR
 
 def run_pdos_workflow():
     print("\n==================================================")
@@ -51,8 +52,8 @@ def run_pdos_workflow():
         print("  ⚠️  [脚本同步提示]: 未在当前目录下发现 cp2k_slurm.sh，跳过同步修改流程")
 
     # 1. 初始化高精度自适应继承账本
-    basis_set_file = "/home/user/conda3/cp2k-2025.1/data/BASIS_MOLOPT_UZH"
-    potential_file = "/home/user/conda3/cp2k-2025.1/data/POTENTIAL_UZH"
+    basis_set_files = []
+    potential_file = os.path.join(DATA_DIR, "POTENTIAL_UZH")
     charge_val = "0"
     mult_val = "1"
     uks_val = " .FALSE."
@@ -85,7 +86,7 @@ def run_pdos_workflow():
             cl = clean_line.upper()
             
             if cl.startswith("BASIS_SET_FILE_NAME"):
-                basis_set_file = clean_line.split(None, 1)[1].strip()
+                basis_set_files.append(clean_line.split(None, 1)[1].strip())
             elif cl.startswith("POTENTIAL_FILE_NAME"):
                 potential_file = clean_line.split(None, 1)[1].strip()
             elif cl.startswith("CHARGE"):
@@ -202,7 +203,10 @@ def run_pdos_workflow():
     
     # &DFT 电子步控制块沉底
     final_lines.append("  &DFT\n")
-    final_lines.append(f"    BASIS_SET_FILE_NAME  {basis_set_file}\n")
+    if not basis_set_files:
+        basis_set_files = [os.path.join(DATA_DIR, "BASIS_MOLOPT_UZH")]
+    for bf_path in basis_set_files:
+        final_lines.append(f"    BASIS_SET_FILE_NAME  {bf_path}\n")
     final_lines.append(f"    POTENTIAL_FILE_NAME  {potential_file}\n")
     final_lines.append(f"    CHARGE        {charge_val}\n")
     final_lines.append(f"    MULTIPLICITY  {mult_val}\n")
