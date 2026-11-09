@@ -182,3 +182,22 @@ def stage_relative_data_files(src_dir, dst_dir, inp_path):
                 shutil.copy2(src, dst)
                 copied.append(name)
     return copied
+
+
+def parse_eps_scf(text, default_ev=1.0e-5):
+    """解析 EPS_SCF 输入：裸数字/eV 视为 eV，Ha 后缀视为 Hartree。
+
+    支持 ``1.0E-5``、``1.0E-5eV``、``1.0E-6Ha``、``1.0E-6 hartree``。
+    返回 ``(hartree, unit)``，unit 为 ``"eV"`` 或 ``"Ha"``。
+    """
+    s = str(text).strip().replace(" ", "")
+    m = re.match(r"^([0-9.eE+\-]+)([A-Za-z.]*)$", s)
+    if not m:
+        raise ValueError(f"无法解析 EPS_SCF: {text!r}")
+    value = float(m.group(1))
+    unit = m.group(2).lower()
+    if unit in ("", "ev"):
+        return value / HARTREE_TO_EV, "eV"
+    if unit in ("ha", "hartree", "eh", "au", "a.u."):
+        return value, "Ha"
+    raise ValueError(f"无法识别 EPS_SCF 单位: {m.group(2)!r}")

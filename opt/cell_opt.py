@@ -2,7 +2,7 @@ import os
 import sys
 import re
 import subprocess
-from common import ase_read, ase_write  #
+from common import ase_read, ase_write, parse_eps_scf  #
 from basis_sets import (ACTINIDES, LANTHANIDES, LANTHANIDE_MAGNETIZATION, q_of,
                         resolve_protocol)  #
 
@@ -165,17 +165,18 @@ def run_cell_opt_workflow():
     max_iter_input = input("  -> 请输入变胞优化最大几何迭代步数 MAX_ITER     [直接回车默认 200]: ").strip() or "200"
     trust_radius_input = input("  -> 请输入离子步最大步长限制 TRUST_RADIUS (单位: Angstrom) [直接回车默认 0.1]: ").strip() or "0.1"
     
-    eps_scf_ev_raw = input("  -> 请输入电子自洽步收敛判定精度 EPS_SCF (单位: eV) [直接回车默认 1.0E-5]: ").strip() or "1.0E-5"
+    eps_scf_raw = input("  -> 请输入电子自洽步收敛判定精度 EPS_SCF [默认 1.0E-5 eV；也可写 1.0E-6Ha]: ").strip() or "1.0E-5"
     try:
-        eps_scf_ev = float(eps_scf_ev_raw)
+        eps_scf_hartree, eps_scf_unit = parse_eps_scf(eps_scf_raw)
     except ValueError:
-        print("     ⚠️  输入格式有误，自动退化至系统推荐默认值: 1.0E-5 eV")
-        eps_scf_ev = 1.0e-5
-    
-    eps_scf_hartree = eps_scf_ev / 27.2114
+        print("     ⚠️  输入格式有误，自动退化至默认值: 1.0E-5 eV")
+        eps_scf_hartree, eps_scf_unit = parse_eps_scf("1.0E-5")
     eps_scf_input = f"{eps_scf_hartree:.2E}"
-    print(f"     ➔ [单位转换对账]: {eps_scf_ev_raw} eV ──自动换装──> {eps_scf_input} Hartree")
-    
+    if eps_scf_unit == "Ha":
+        print(f"     ➔ [单位对账]: {eps_scf_raw} 已是 Hartree，不转换 -> {eps_scf_input} Ha")
+    else:
+        print(f"     ➔ [单位换算]: {eps_scf_raw} eV ──> {eps_scf_input} Ha")
+
     max_scf_input  = input("  -> 请输入电子自洽最大迭代步数 MAX_SCF         [直接回车默认 500]: ").strip() or "500"
     
     print("\n  -> 请选择电子步自洽求解算法控制策略:")

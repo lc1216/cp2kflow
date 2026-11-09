@@ -3,7 +3,7 @@ import sys
 import random
 import re
 import subprocess
-from common import ase_read, ase_write, parse_last_frame, ev_to_hartree, stage_relative_data_files
+from common import ase_read, ase_write, parse_last_frame, ev_to_hartree, stage_relative_data_files, parse_eps_scf
 from aimd.utils import rebuild_inp_for_aimd
 
 def run_aimd_single_workflow(target_dir=None):
@@ -125,14 +125,19 @@ def run_aimd_single_workflow(target_dir=None):
     print("\n  [收敛门禁] 按你的习惯用 eV 输入，写入 .inp 时自动换算成 Ha：")
     print("     - EPS_SCF：电子步总能量收敛，同时写入 &SCF 与 &OUTER_SCF 两层")
     print("     - EPS_DEFAULT（积分精度）与 CUTOFF / REL_CUTOFF（截断能）不是能量收敛量，继续继承母版")
-    eps_scf_ev_raw = input("  -> 请输入 EPS_SCF (eV) [直接回车默认 1.0E-5 eV ≈ 3.675E-7 Ha]: ").strip() or "1.0E-5"
+    eps_scf_raw = input("  -> 请输入 EPS_SCF [默认 1.0E-5 eV；也可写 1.0E-6Ha]: ").strip() or "1.0E-5"
     try:
-        eps_scf_ev = float(eps_scf_ev_raw)
-        eps_scf_val = f"{ev_to_hartree(eps_scf_ev):.3E}"
-        print(f"     ➔ [单位换算]: {eps_scf_ev_raw} eV ──> {eps_scf_val} Ha（内外层 SCF 同时生效）")
+        eps_scf_hartree, eps_scf_unit = parse_eps_scf(eps_scf_raw)
+        eps_scf_val = f"{eps_scf_hartree:.3E}"
+        if eps_scf_unit == "Ha":
+            print(f"     ➔ [单位对账]: {eps_scf_raw} 已是 Hartree，不转换 -> {eps_scf_val} Ha")
+        else:
+            print(f"     ➔ [单位换算]: {eps_scf_raw} eV ──> {eps_scf_val} Ha（内外层 SCF 同时生效）")
     except ValueError:
-        eps_scf_val = f"{ev_to_hartree(1.0e-5):.3E}"
+        eps_scf_hartree, eps_scf_unit = parse_eps_scf("1.0E-5")
+        eps_scf_val = f"{eps_scf_hartree:.3E}"
         print(f"     ⚠️  输入格式有误，自动退化至默认值 1.0E-5 eV (={eps_scf_val} Ha)")
+
     print_forces = True if input("  -> 是否输出受力轨迹文件 (Forces Trajectory)? [y/n]: ").strip().lower() == 'y' else False
 
     # Slurm 运行时间设置

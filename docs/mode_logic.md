@@ -118,7 +118,7 @@ python cp2kflow.py <命令> [参数]
 4. **色散校正**（`cell_opt.py:101-108`）：1 = DFT-D3（零阻尼）、2 = DFT-D3(BJ)、3 = DFT-D4、4 = 关闭；对应在 `&END XC` 前注入 `&VDW_POTENTIAL`（D3/D3(BJ) 用 `dftd3.dat`，D4 不带参数文件）。
 5. **高精门禁**：
    - `MAX_ITER`（200）、`TRUST_RADIUS`（0.1 Å）；
-   - `EPS_SCF` 以 **eV 输入**，除以 `27.2114` 转 Hartree（`cell_opt.py:123`）；
+   - `EPS_SCF` 支持 **eV 或 Ha** 输入：裸数字/`eV` 后缀按 eV 转 Hartree，`Ha`/`hartree` 后缀直接使用（`common.parse_eps_scf`）；
    - `MAX_SCF`（500）；
    - SCF 算法二选一：`OT ON`（DIIS，或 CG + `LINE_SEARCH 2PNT`，`PRECONDITIONER FULL_SINGLE_INVERSE`，带 `&OUTER_SCF` `MAX_SCF 10`）或 `OT OFF` + `ADDED_MOS -1` + `&SMEAR FERMI_DIRAC`（默认 580 K）+ `BROYDEN_MIXING ALPHA 0.03 NBROYDEN 8`；
    - 收敛标准按 **eV/Å 输入**，换算 `MAX_FORCE = 目标 / 51.422067`（Hartree/Bohr），其余三项按比例：`RMS_FORCE = MAX/1.5`、`MAX_DR = MAX/2.25`、`RMS_DR = MAX/4.5`；若目标恰为 0.05 则直接用预置经典四元组 `1.0E-3 / 6.5E-4 / 4.4E-4 / 2.2E-4`。
@@ -321,7 +321,7 @@ NEB 按阶段拆成三个文件 / 命令，避免一个函数里混着“造端�
    - **重新配平**：UKS 时 `CHARGE 0`、`MULT = 1 if 总价电子偶 else 2`；非 UKS 时 `N 偶 → (0,1)`、`N 奇 → (1,1)`。
 3. **SCF 策略**（仅当母版开启 OT 时询问）：1 保持（继承 OT-CG）/ 2 换 `ot_diis` / 3 关 OT 走 `diis_diag`。
 4. **MD 参数**：`STEPS 10000`、`TIMESTEP 1.0 fs`、`TEMPERATURE 300 K`、`ENSEMBLE NVT`、输出/重启频率（10 / 1000）、`BACKUP_COPIES 2`、CSVR `TIMECON 50.0`、`PRESSURE 1.0 bar`、控压 `TIMECON 100.0`、`print_forces` y/n。温度答完后若未指定目录，立即定名 `aimd_<温度>`。
-5. **收敛门禁（eV 输入 → Ha 落盘）**：只问一个 `EPS_SCF (eV)`，默认 `1.0E-5 eV`（≈`3.675E-07 Ha`）；用 `common.ev_to_hartree()` 换算后同时写进 `&SCF` 与 `&OUTER_SCF` 两层。`EPS_DEFAULT`（无量纲）与 `CUTOFF` / `REL_CUTOFF`（Ry）不是能量收敛量，继续继承母版；非法输入自动回退默认值。
+5. **收敛门禁（eV/Ha 输入 → Ha 落盘）**：只问一个 `EPS_SCF`，默认 `1.0E-5 eV`（≈`3.675E-07 Ha`）；裸数字/`eV` 后缀用 `common.parse_eps_scf()` 换算，`Ha` 后缀直接使用；结果同时写进 `&SCF` 与 `&OUTER_SCF` 两层。`EPS_DEFAULT`（无量纲）与 `CUTOFF` / `REL_CUTOFF`（Ry）不是能量收敛量，继续继承母版；非法输入自动回退默认值。
 6. **Slurm 时限**：从 `#SBATCH -t` 继承默认值（无则 `120:00:00`），纯数字补 `:00:00`。
 7. **调用 `rebuild_inp_for_aimd`**（`aimd/utils.py:1`，见 §3.8）生成正文。
 8. 写 `<目录>/aimd.inp`、`<目录>/cp2k_slurm.sh`（`INPUT_FILE="aimd.inp"` / `OUTPUT_FILE="aimd.out"`，插入或替换 `#SBATCH -t`）。
@@ -331,7 +331,7 @@ NEB 按阶段拆成三个文件 / 命令，避免一个函数里混着“造端�
 
 | 参数 | 交互单位 | .inp 中的单位 | 说明 |
 | --- | --- | --- | --- |
-| `&SCF EPS_SCF` | **eV** | Ha | 电子步总能量收敛，默认 1.0E-5 eV ≈ 3.675E-07 Ha |
+| `&SCF EPS_SCF` | **eV 或 Ha** | Ha | 电子步总能量收敛；裸数字/`eV` 按 eV 换算，`Ha` 直接用；默认 1.0E-5 eV ≈ 3.675E-07 Ha |
 | `&OUTER_SCF EPS_SCF` | **eV**（同一个值） | Ha | OT 外循环，与内层同值写入 |
 | `&SCF MAX_SCF` | 步数 | 步数 | 最大迭代次数，不是能量判据 |
 | `&QS EPS_DEFAULT` | 无量纲 | 无量纲 | 积分精度，继承母版，不能做 eV 换算 |

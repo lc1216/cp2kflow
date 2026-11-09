@@ -2,7 +2,7 @@ import os
 import sys
 import random
 import re
-from common import ase_read, parse_last_frame, ev_to_hartree, stage_relative_data_files
+from common import ase_read, parse_last_frame, ev_to_hartree, stage_relative_data_files, parse_eps_scf
 from aimd.utils import rebuild_inp_for_aimd
 
 def run_aimd_grad_workflow(target_dir="gradient_md"):
@@ -142,12 +142,17 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
     print("  -> SCF 收敛判定标准按 eV 输入，写入 .inp 时自动换算为 Ha")
     print("     该值同时写入 &SCF 与 &OUTER_SCF 两层；EPS_DEFAULT / CUTOFF 不是能量量纲，继续继承母版")
     print("     [默认推荐]: 常规 AIMD 平衡精度 1.0E-5 eV (≈ 3.675E-7 Hartree)")
-    eps_scf_ev_str = input("  -> 请输入 EPS_SCF 能量收敛门禁 (eV) [默认 1.0E-5]: ").strip() or "1.0E-5"
+    eps_scf_raw = input("  -> 请输入 EPS_SCF [默认 1.0E-5 eV；也可写 1.0E-6Ha]: ").strip() or "1.0E-5"
     try:
-        eps_scf_val = f"{ev_to_hartree(float(eps_scf_ev_str)):.3E}"
-        print(f"     ➔ [单位换算]: {eps_scf_ev_str} eV ──> {eps_scf_val} Ha")
+        eps_scf_hartree, eps_scf_unit = parse_eps_scf(eps_scf_raw)
+        eps_scf_val = f"{eps_scf_hartree:.3E}"
+        if eps_scf_unit == "Ha":
+            print(f"     ➔ [单位对账]: {eps_scf_raw} 已是 Hartree，不转换 -> {eps_scf_val} Ha")
+        else:
+            print(f"     ➔ [单位换算]: {eps_scf_raw} eV ──> {eps_scf_val} Ha")
     except ValueError:
-        eps_scf_val = f"{ev_to_hartree(1.0e-5):.3E}"
+        eps_scf_hartree, eps_scf_unit = parse_eps_scf("1.0E-5")
+        eps_scf_val = f"{eps_scf_hartree:.3E}"
         print(f"     ⚠️  输入格式有误，自动退化至默认值 1.0E-5 eV (={eps_scf_val} Ha)")
 
     print_freq = input("  -> 轨迹/晶胞落盘频率 (MD 步数) [默认 10]: ").strip() or "10"
