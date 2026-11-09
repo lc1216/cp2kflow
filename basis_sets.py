@@ -197,9 +197,10 @@ def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
     if f_elements:
         # 基组：base + LnPP/AcPP 合并成一个 newbasis
         basis_target = os.path.join(work_dir, "newbasis")
-        basis_file = merge_files(basis_sources, basis_target,
-                                 exclude_elements=f_elements,
-                                 keep_paths=[p for p in (ln_basis_source, ac_basis_source) if p])
+        merge_files(basis_sources, basis_target,
+                    exclude_elements=f_elements,
+                    keep_paths=[p for p in (ln_basis_source, ac_basis_source) if p])
+        basis_file = "newbasis"   # 相对路径：CP2K 的 @ 预处理器会破坏含 @ 的绝对路径
         # 赝势：base + LnPP/AcPP 合并成一个 newpotentials（可被环境变量覆盖）
         override = os.environ.get("CP2KFLOW_POTENTIAL_FILE", "").strip()
         if override:
@@ -209,9 +210,10 @@ def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
             potential_file = override
         else:
             potential_target = os.path.join(work_dir, "newpotentials")
-            potential_file = merge_files(potential_sources, potential_target,
-                                         exclude_elements=f_elements,
-                                         keep_paths=[p for p in (ln_potential_source, ac_potential_source) if p])
+            merge_files(potential_sources, potential_target,
+                        exclude_elements=f_elements,
+                        keep_paths=[p for p in (ln_potential_source, ac_potential_source) if p])
+            potential_file = "newpotentials"   # 相对路径，避免路径中的 @ 被 CP2K 预处理
             potential_merged = True
         basis_files = [basis_file]
     else:
