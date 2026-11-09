@@ -191,7 +191,7 @@ def run_slurm_workflow():
         if ("GTH-PBE-q11" in _inp_text or "LnPP2" in _inp_text) and ntasks.isdigit() and int(ntasks) >= 64:
             print("\n  ⚠️  检测到 LnPP2/4f-in-core，且 MPI 进程数为 64。")
             print("      CP2K 2025.1 在 64 进程下可能在 calculate_rho_core 触发 CPASSERT；")
-            print("      建议先用 8/16/32 进程测试，稳定后再提高并行数。")
+            print("      建议先用 8/16/32/48 进程测试，稳定后再提高并行数。")
     except OSError:
         pass
 
