@@ -184,6 +184,17 @@ def run_slurm_workflow():
         input_file = _ask("  -> INPUT_FILE", DEFAULTS["INPUT_FILE"])
         output_file = _ask("  -> OUTPUT_FILE", os.path.splitext(input_file)[0] + ".out")
 
+    # 4f-in-core/LnPP2 + 64 MPI 在 CP2K 2025.1 可能触发 calculate_rho_core CPASSERT
+    try:
+        with open(input_file, "r", encoding="utf-8", errors="ignore") as f:
+            _inp_text = f.read()
+        if ("GTH-PBE-q11" in _inp_text or "LnPP2" in _inp_text) and ntasks.isdigit() and int(ntasks) >= 64:
+            print("\n  ⚠️  检测到 LnPP2/4f-in-core，且 MPI 进程数为 64。")
+            print("      CP2K 2025.1 在 64 进程下可能在 calculate_rho_core 触发 CPASSERT；")
+            print("      建议先用 8/16/32 进程测试，稳定后再提高并行数。")
+    except OSError:
+        pass
+
     if not os.path.exists(input_file):
         print(f"     ⚠️  输入文件 {input_file} 目前不存在，生成后请先确认文件名/路径。")
 
