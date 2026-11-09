@@ -78,9 +78,9 @@ def run_cell_opt_workflow():
 
     if ln_elements and not consider_spin:
         print("\n⚠️  [4f-in-core 提醒] 当前选了非自旋 LnPP2（4f 在芯里）。")
-        print("    单点 ENERGY 通常正常，但 CP2K 2025.1 的力/应力计算可能在")
-        print("    calculate_rho_core 触发 CPASSERT；若 CELL_OPT 崩溃，可先跑")
-        print("    RUN_TYPE ENERGY 验证，或换 CP2K 构建 / 改用自旋 LnPP1。")
+        print("    单点 ENERGY 通常正常；若 CELL_OPT 在 calculate_rho_core 触发 CPASSERT，")
+        print("    先把 MPI 进程降到 8/16/32（64 进程可能触发并行网格问题），")
+        print("    仍失败再换 CP2K 构建 / 改用自旋 LnPP1。")
 
     if ln_elements:
         print(f"  -> 检测到镧系元素: {', '.join(ln_elements)} "
