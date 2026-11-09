@@ -152,8 +152,8 @@ def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
         basis_files = [os.path.join(data_dir, "BASIS_MOLOPT_UZH")]
         potential_files = [os.path.join(data_dir, "POTENTIAL_UZH")]
         family = "UZH"
-        ln_basis_source = basis_files[0]
-        ln_potential_source = potential_files[0]
+        ln_basis_source = basis_files[0] if ln_elements else None
+        ln_potential_source = potential_files[0] if ln_elements else None
         ac_basis_source = None
         ac_potential_source = None
     else:
@@ -162,6 +162,8 @@ def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
         family = "GTH"
         ln_basis_source = None
         ln_potential_source = None
+        ac_basis_source = None
+        ac_potential_source = None
         if ln_elements:
             ln_family = "LnPP1" if consider_spin else "LnPP2"
             ln_basis_source = os.path.join(data_dir, f"BASIS_MOLOPT_{ln_family}")
