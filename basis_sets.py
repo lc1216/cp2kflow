@@ -95,12 +95,35 @@ def q_of(name):
     return int(m.group(1)) if m else None
 
 
-def merge_potentials(paths, target_path):
-    """把多个赝势文件拼成一个（CP2K 只接受单个 POTENTIAL_FILE_NAME）。"""
+def filter_potential_text(text, exclude_elements):
+    """从赝势文本里删掉指定元素的整块（避免基础库与 LnPP/AcPP 重复定义同一元素）。"""
+    exclude = {str(e).upper() for e in exclude_elements}
+    if not exclude:
+        return text
+    out = []
+    skipping = False
+    for line in text.splitlines():
+        m = ENTRY_RE.match(line.strip())
+        if m and not line.startswith((" ", "\t")) and not line.lstrip().startswith("#"):
+            skipping = m.group(1).upper() in exclude
+        if not skipping:
+            out.append(line)
+    return "\n".join(out) + "\n"
+
+
+def merge_potentials(paths, target_path, exclude_elements=(), keep_paths=()):
+    """把多个赝势文件拼成一个（CP2K 只接受单个 POTENTIAL_FILE_NAME）。
+
+    ``keep_paths`` 里的文件（LnPP/AcPP）原样保留；其余基础库会过滤掉
+    ``exclude_elements`` 的条目，防止同一元素（如 Gd）出现两套赝势。
+    """
+    keep_paths = {os.path.abspath(p) for p in keep_paths}
     with open(target_path, "w", encoding="utf-8", newline="\n") as out:
         for path in paths:
             with open(path, "r", encoding="utf-8", errors="ignore") as f:
                 text = f.read()
+            if os.path.abspath(path) not in keep_paths:
+                text = filter_potential_text(text, exclude_elements)
             out.write(text)
             if not text.endswith("\n"):
                 out.write("\n")
@@ -172,7 +195,11 @@ def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
             target = os.path.join(work_dir, "POTENTIAL")
             if os.path.exists(target):
                 target = os.path.join(work_dir, "POTENTIAL_local")
-            potential_file = merge_potentials(potential_files, target)
+            keep_paths = [p for p in (ln_potential_source, ac_potential_source) if p]
+            exclude = set(ln_elements) | set(ac_elements)
+            potential_file = merge_potentials(potential_files, target,
+                                              exclude_elements=exclude,
+                                              keep_paths=keep_paths)
             potential_merged = True
     else:
         potential_file = potential_files[0]

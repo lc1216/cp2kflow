@@ -107,6 +107,7 @@ python cp2kflow.py <命令> [参数]
    - `1` **UZH**：`BASIS_MOLOPT_UZH` + `POTENTIAL_UZH`；
    - 数据目录默认 `/home/user/conda3/cp2k-2025.1/data`，可用环境变量 `CP2K_DATA_DIR` 覆盖（`basis_sets.py`）；
    - 多个基组文件会写成多行 `BASIS_SET_FILE_NAME`（CP2K 支持多个基组文件）；`POTENTIAL_FILE_NAME` 是单值关键字，CP2K **不支持**写多个，多库时合并为工作目录的 `POTENTIAL`（已存在则 `POTENTIAL_local`），也可用环境变量 `CP2KFLOW_POTENTIAL_FILE` 指定一个现成的全集赝势文件；
+   - 合并时会**过滤掉基础库中的镧系/锕系条目**，避免同一元素出现两套赝势（例如基础库的 `Gd GTH-PBE-q18` 与 LnPP2 的 `Gd GTH-PBE-q11` 同时存在，CP2K 的核心密度计算可能取错）；
    - 镧系/锕系的 `BASIS_SET` / `POTENTIAL` 会按所选库里的**真实条目名**重写（如 LnPP1 的 `DZV-MOLOPT-GTH` / `GTH-PBE-q18`、AcPP1 的 `DZVP-MOLOPT-SR-GTH-q14` / `GTH-PBE-q14`）。
 3. **自旋与 +U**：
    - 询问是否 UKS（默认 y）；若含过渡金属，则按内置 30 元素表（`cell_opt.py:43-54`，Sc→Hg，含 `MAG` 与 `U_MINUS_J [eV]` 默认值）列出并允许逐元素覆写。
@@ -685,10 +686,13 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 | 2026-11-02（第 13 轮） | 清理 `#[cite: 7]` 尾注 | 删除 `opt/cell_opt.py`（350 处）与 `opt/geo_opt.py`（130 处）行尾的 `#[cite: 7]` 注释；代码逻辑不变，`py_compile` 通过。 |
 | 2026-11-02（第 14 轮） | `slurm` 向导展示集群节点表 | 新增 `slurm/nodes.py`：调用 `sinfo` 打印每个节点的 Partition / State / CPU(已用/总) / Mem(空闲/总) / GPU；`sinfo` 不可用时提示并继续。同时内存输入纯数字按 GB 补全（`350` → `350G`），非法格式重问。 |
 | 2026-11-02（第 15 轮） | 赝势合并文件名改为 `POTENTIAL` | 多库时不再生成 `POTENTIAL_merged`，改为任务目录的 `POTENTIAL`（已存在时 `POTENTIAL_local`）；新增环境变量 `CP2KFLOW_POTENTIAL_FILE` 可指定现成的全集赝势文件；基组仍用多行 `BASIS_SET_FILE_NAME` 直接指向各库。 |
+| 2026-11-09（第 16 轮） | 合并赝势时过滤重复 f 元素 | 基础库与 LnPP/AcPP 合并时，先从基础库中删掉该体系的镧系/锕系条目，只保留 LnPP/AcPP 提供的那一套；避免 `Gd q18` 与 `q11` 同时存在导致 CP2K 核心密度（calculate_rho_core）断言。 |
 | 2026-11-02（第 5 轮） | AIMD 收敛门禁改为 eV 输入 | `aimd_single` 与 `aimd_grad` 统一按 eV 提问 `EPS_SCF`，默认 1.0E-5 eV；经 `common.ev_to_hartree()` 换算后，仍以 Ha 写入 `&SCF` 与 `&OUTER_SCF`。`EPS_DEFAULT` / `CUTOFF` 等非能量量纲参数保持母版继承。 |
 | 2026-11-02（第 4 轮） | `aimd_single` 支持默认目录与更稳的前置 | 不传文件夹时自动用 `aimd_<温度>`（默认 300 → `aimd_300`）；母版缺失时回退 `cell_opt.inp`，结构回退 `CONTCAR`/`POSCAR`；缺文件时给出中文错误而不是裸 `exit`；无 `cp2k_slurm.sh` 时提示先用 `slurm` 生成。 |
 | 2026-11-02（第 3 轮） | 新增 `slurm` 生成器 | 新建 `slurm/` 包（`template.sh` + `generator.py` + `__init__.py`）：`python cp2kflow.py slurm` 交互式生成当前目录的 `cp2k_slurm.sh`，也可用 `write_cp2k_slurm(...)` 静默生成；统一 LF、带覆盖保护与占位符校验。 |
 
+> 校验方式（第 16 轮）：伪造“基础库 Gd q18 + LnPP2 Gd q11 + 基础库 U + AcPP1 U”的合并场景，5 项断言通过——合并后 Gd 只剩 q11、U 只剩 AcPP1 的 q14、Na 来自基础库、q18 被过滤、三个基组文件正常；`py_compile` 通过 23 个 `.py`。
+>
 > 校验方式（第 15 轮）：多赝势场景 5 项断言通过——生成 `POTENTIAL`（无 `_merged`）、内容含 Na+Gd、`POTENTIAL` 已存在时改用 `POTENTIAL_local`、`CP2KFLOW_POTENTIAL_FILE` 覆盖生效；`py_compile` 通过全部 23 个 `.py`。
 >
 > 校验方式（第 14 轮）：节点解析与向导 11 项断言通过——sinfo 三行样例解析、CPU/内存/GPU 字段、状态说明、无 `sinfo` 时降级、向导打印节点表、`350` → `350G`、非法内存重问、无 `sinfo` 仍能生成脚本；`py_compile` 通过全部 23 个 `.py`。
