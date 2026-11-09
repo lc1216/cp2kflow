@@ -11,7 +11,7 @@ def print_help_menu():
     print("使用主入口命令: python cp2kflow.py <提示词/命令> [可选参数]")
     print("")
     print("【⚙️ OPT 模块 - 结构几何弛豫优化】")
-    print("   - python cp2kflow.py cell                 : 全胞变胞晶格优化初始化 (GTH/UZH 协议自动配对，镧系/锕系自动选 LnPP1/LnPP2/AcPP1；自适应 UKS、Hubbard U 与 MULTIPLICITY)")
+    print("   - python cp2kflow.py cell                 : 全胞变胞晶格优化初始化 (GTH/UZH 协议自动配对，镧系/锕系自动选 LnPP1/LnPP2/AcPP1；自适应 UKS、Hubbard U 与 MULTIPLICITY；可选 Multiwfn 基组，有 f 元素默认 2)")
     print("   - python cp2kflow.py geo              : 固定单胞高精度优化校准 (1对1精准缝合置换母版高级电子步与高精 SCF/混合网格参数)")
     print("")
     print("【⚛️ ESC 模块 - 高阶电子结构计算】")

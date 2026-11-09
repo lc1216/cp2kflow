@@ -122,8 +122,8 @@ python cp2kflow.py <命令> [参数]
    - `MAX_SCF`（500）；
    - SCF 算法二选一：`OT ON`（DIIS，或 CG + `LINE_SEARCH 2PNT`，`PRECONDITIONER FULL_SINGLE_INVERSE`，带 `&OUTER_SCF` `MAX_SCF 10`）或 `OT OFF` + `ADDED_MOS -1` + `&SMEAR FERMI_DIRAC`（默认 580 K）+ `BROYDEN_MIXING ALPHA 0.03 NBROYDEN 8`；
    - 收敛标准按 **eV/Å 输入**，换算 `MAX_FORCE = 目标 / 51.422067`（Hartree/Bohr），其余三项按比例：`RMS_FORCE = MAX/1.5`、`MAX_DR = MAX/2.25`、`RMS_DR = MAX/4.5`；若目标恰为 0.05 则直接用预置经典四元组 `1.0E-3 / 6.5E-4 / 4.4E-4 / 2.2E-4`。
-6. **调用 Multiwfn 生成骨架**：`subprocess.run(["bash","-ic","Multiwfn"], input="POSCAR\ncp2k\n<abs>/cell_opt.inp\n-1\n4\n0\nq\n")`，stdout/stderr 全部丢弃（`cell_opt.py:170-176`）。随后只检查文件是否生成。
-   - 这串 `-1 / 4 / 0 / q` 是**模拟人工点菜单的固定按键序列**（边界条件 → 任务模板 → 收尾），具体菜单语义随 Multiwfn 版本变化；脚本不做校验，若菜单顺序变了就会生成错误骨架而不报错，只能靠后续文本重写兜底。
+6. **调用 Multiwfn 生成骨架**：`subprocess.run(["bash","-ic","Multiwfn"], input="POSCAR\ncp2k\n<abs>/cell_opt.inp\n-1\n4\n[2\n<basis>\n]0\nq\n")`，stdout/stderr 全部丢弃（`cell_opt.py:170-176`）。随后只检查文件是否生成。
+   - 这串 `-1 / 4 / [2 / <basis>] / 0 / q` 是**模拟人工点菜单的固定按键序列**；`2 / <basis>` 可选，用于显式指定 Multiwfn 基组（有镧系/锕系时默认选 `2` = `DZVP-MOLOPT-SR-GTH`，否则不发送、沿用 Multiwfn 原默认）（边界条件 → 任务模板 → 收尾），具体菜单语义随 Multiwfn 版本变化；脚本不做校验，若菜单顺序变了就会生成错误骨架而不报错，只能靠后续文本重写兜底。
 7. **文本重写（核心）**：逐行扫描刚生成的 `cell_opt.inp`，维护 `skip_scf_block` / `skip_cell_opt_block` / `skip_kpoints_block` / `skip_vdw_block` 状态：
    - `&FORCE_EVAL` 后注入 `STRESS_TENSOR ANALYTICAL`，并删除旧的 `&STRESS_TENSOR`；
    - **整块删除 `&KPOINTS`**（锁死纯 Γ 点）；
@@ -659,7 +659,7 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 4. **`parse_last_frame` 取文件不排序**：`xyz_files[0]` 依赖 `glob` 返回顺序，多轨迹共存时可能选到旧文件，进而让 `geo` / `aimd_*` 用到过期结构。
 5. **裸 `sys.exit(1)` 静默退出**：`aimd_single.py:14,17,52`、`aimd_grad.py:20,55` 等多处缺少提示信息（`neb_endpoint.py` / `neb_interpolation.py` / `neb_relay.py` 的同类检查有中文错误提示），排障时需结合上下文判断。
 6. **`conv neb_energy` 的自参数耦合**：`window_size` 既由入口 `sys.argv[3]` 传参，函数内部又再读一次 `sys.argv[2]/[3]`（`conv.py:42-44`），直接以库方式调用时会行为不一致。
-7. **Multiwfn 交互序列不校验**：`cell`（`-1 4 0 q`）、`geo`（`-1 3 0 q`）、`dos`（`0 q`）、`neb_interpolation`（`-1 8 0 q`）都靠固定按键序列生成骨架，且 stdout/stderr 被丢弃；Multiwfn 版本菜单变化时会生成错误输入而不报错，只能靠人工检查产物。
+7. **Multiwfn 交互序列不校验**：`cell`（`-1 4 [2 <basis>] 0 q`）、`geo`（`-1 3 0 q`）、`dos`（`0 q`）、`neb_interpolation`（`-1 8 0 q`）都靠固定按键序列生成骨架，且 stdout/stderr 被丢弃；Multiwfn 版本菜单变化时会生成错误输入而不报错，只能靠人工检查产物。
 8. **`restart out` 只适用于 MD 日志**：合龙锚点是 `MD| Step number`，几何优化日志没有该行，会直接跳过。
 9. **纯数字日志保护**：`restart` 与 `conv` 都刻意排除 `222.out` 这类纯数字文件名；若你的主日志恰好是纯数字命名，将不会被识别。
 10. **`aimd_single` 自动提交、`aimd_grad` 不自动提交**：两者行为不一致，批量场景请先确认队列策略。
@@ -689,10 +689,13 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 | 2026-11-02（第 15 轮） | 赝势合并文件名改为 `POTENTIAL` | 多库时不再生成 `POTENTIAL_merged`，改为任务目录的 `POTENTIAL`（已存在时 `POTENTIAL_local`）；新增环境变量 `CP2KFLOW_POTENTIAL_FILE` 可指定现成的全集赝势文件；基组仍用多行 `BASIS_SET_FILE_NAME` 直接指向各库。 |
 | 2026-11-09（第 16 轮） | 合并赝势时过滤重复 f 元素 | 基础库与 LnPP/AcPP 合并时，先从基础库中删掉该体系的镧系/锕系条目，只保留 LnPP/AcPP 提供的那一套；避免 `Gd q18` 与 `q11` 同时存在导致 CP2K 核心密度（calculate_rho_core）断言。 |
 | 2026-11-09（第 17 轮） | f 元素基组/赝势合并为 `newbasis` / `newpotentials` | 按集群实践：基础 `BASIS_MOLOPT` 与 LnPP/AcPP 基组合并成 `newbasis`，`GTH_POTENTIALS` 与 LnPP/AcPP 赝势合并成 `newpotentials`；合并时过滤基础库里的 f 元素块；输入只保留单行基组/赝势文件；`&KIND` 使用文件里的实际 q 名（如 `DZVP-MOLOPT-GTH-q11` / `GTH-PBE-q11`）。 |
+| 2026-11-09（第 18 轮） | `cell` 增加 Multiwfn 基组选择 | 在调用 Multiwfn 前增加基组编号输入：直接回车时有镧系/锕系默认 `2`（`DZVP-MOLOPT-SR-GTH`），否则不发送基组命令、沿用 Multiwfn 原默认；显式输入编号则发送 `2 <编号>`。同时把 `BASIS_SET_FILE_NAME`/`POTENTIAL_FILE_NAME` 强制写在 `&DFT` 之后。 |
 | 2026-11-02（第 5 轮） | AIMD 收敛门禁改为 eV 输入 | `aimd_single` 与 `aimd_grad` 统一按 eV 提问 `EPS_SCF`，默认 1.0E-5 eV；经 `common.ev_to_hartree()` 换算后，仍以 Ha 写入 `&SCF` 与 `&OUTER_SCF`。`EPS_DEFAULT` / `CUTOFF` 等非能量量纲参数保持母版继承。 |
 | 2026-11-02（第 4 轮） | `aimd_single` 支持默认目录与更稳的前置 | 不传文件夹时自动用 `aimd_<温度>`（默认 300 → `aimd_300`）；母版缺失时回退 `cell_opt.inp`，结构回退 `CONTCAR`/`POSCAR`；缺文件时给出中文错误而不是裸 `exit`；无 `cp2k_slurm.sh` 时提示先用 `slurm` 生成。 |
 | 2026-11-02（第 3 轮） | 新增 `slurm` 生成器 | 新建 `slurm/` 包（`template.sh` + `generator.py` + `__init__.py`）：`python cp2kflow.py slurm` 交互式生成当前目录的 `cp2k_slurm.sh`，也可用 `write_cp2k_slurm(...)` 静默生成；统一 LF、带覆盖保护与占位符校验。 |
 
+> 校验方式（第 18 轮）：伪造 Na+Gd 数据与 Multiwfn 管道，6 项断言通过——输入流含 `2\n2\n0\nq`、`&DFT` 后紧跟 `newbasis`、`POTENTIAL_FILE_NAME` 指向 `newpotentials`、Gd q11 基组/赝势写对；无镧系时不发基组命令；`py_compile` 通过 23 个 `.py`。
+>
 > 校验方式（第 17 轮）：伪造 Na+Gd 与 Ac 两套数据，9 项断言通过——单行 `newbasis`、`newpotentials`、Gd 非自旋 q11 基组/赝势、输入无 q18、`newbasis`/`newpotentials` 已过滤基础库 Gd q18 且保留 Na、Ac 映射为 q11；`py_compile` 通过 23 个 `.py`。
 >
 > 校验方式（第 16 轮）：伪造“基础库 Gd q18 + LnPP2 Gd q11 + 基础库 U + AcPP1 U”的合并场景，5 项断言通过——合并后 Gd 只剩 q11、U 只剩 AcPP1 的 q14、Na 来自基础库、q18 被过滤、三个基组文件正常；`py_compile` 通过 23 个 `.py`。

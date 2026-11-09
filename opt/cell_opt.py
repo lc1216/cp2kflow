@@ -213,8 +213,23 @@ def run_cell_opt_workflow():
             max_force_val = target_ev / 51.422067
             max_force, rms_force, max_dr, rms_dr = f"{max_force_val:.2E}", f"{(max_force_val / 1.5):.2E}", f"{(max_force_val / 2.25):.2E}", f"{(max_force_val / 4.5):.2E}"
 
+    # Multiwfn 基组选择：有 f 元素时默认 2（DZVP-MOLOPT-SR-GTH），否则保持 Multiwfn 原默认
+    default_basis = "2" if (ln_elements or ac_elements) else ""
+    basis_hint = "2 (DZVP-MOLOPT-SR-GTH)" if default_basis else "保持 Multiwfn 原默认"
+    basis_choice = input(f"\n  -> 请选择 Multiwfn 基组编号（见 Multiwfn 菜单，直接回车={basis_hint}）: ").strip()
+    if basis_choice and not re.fullmatch(r"-?\d+", basis_choice):
+        print("     ⚠️  基组编号格式有误，改用默认值")
+        basis_choice = default_basis
+    if not basis_choice:
+        basis_choice = default_basis
+    if basis_choice:
+        print(f"     ➔ [Multiwfn 基组锁定]: {basis_choice}")
+
     print("\n[📢 管道启动] 正在调用绝对路径加载 POSCAR 并推入 Multiwfn 控制管线...")
-    commands = [poscar_abs_path, "cp2k", cell_opt_inp_abs_path, "-1", "4", "0", "q"]
+    commands = [poscar_abs_path, "cp2k", cell_opt_inp_abs_path, "-1", "4"]
+    if basis_choice:
+        commands += ["2", basis_choice]
+    commands += ["0", "q"]
     input_stream = "\n".join(commands) + "\n"
     try:
         subprocess.run(["bash", "-ic", "Multiwfn"], input=input_stream, text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
