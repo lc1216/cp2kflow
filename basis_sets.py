@@ -7,7 +7,8 @@
 - UZH：BASIS_MOLOPT_UZH + POTENTIAL_UZH。
 
 CP2K 的 POTENTIAL_FILE_NAME 只能写一个文件，因此需要多库时会把它们合并成
-工作目录下的 POTENTIAL_merged，并把该路径写入输入。
+工作目录下的 POTENTIAL（若已存在则 POTENTIAL_local），并把该路径写入输入；
+也可用环境变量 CP2KFLOW_POTENTIAL_FILE 直接指定一个现成的全集赝势文件。
 """
 
 import os
@@ -45,12 +46,17 @@ class Protocol:
     lanthanide_potential: dict = field(default_factory=dict)
     actinide_basis: dict = field(default_factory=dict)
     actinide_potential: dict = field(default_factory=dict)
+    potential_sources: list = field(default_factory=list)
+    potential_merged: bool = False
 
     def summary(self):
         lines = [f"协议: {self.name}"]
         lines.append("基组文件:")
         lines.extend(f"  - {p}" for p in self.basis_files)
         lines.append(f"赝势文件: {self.potential_file}")
+        if self.potential_merged:
+            lines.append("  （CP2K 只支持单个 POTENTIAL_FILE_NAME，以下文件已合并到上面这个）")
+            lines.extend(f"    + {p}" for p in self.potential_sources)
         for label, basis_map, pot_map in (("镧系", self.lanthanide_basis, self.lanthanide_potential),
                                           ("锕系", self.actinide_basis, self.actinide_potential)):
             if basis_map:
@@ -152,13 +158,27 @@ def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
         if not os.path.exists(path):
             raise FileNotFoundError(f"找不到 CP2K 数据文件: {path}")
 
+    potential_merged = False
     if len(potential_files) > 1:
-        os.makedirs(work_dir, exist_ok=True)
-        potential_file = merge_potentials(potential_files, os.path.join(work_dir, "POTENTIAL_merged"))
+        # 允许用户直接指定一个自己准备的“全集”赝势文件，避免生成合并文件
+        override = os.environ.get("CP2KFLOW_POTENTIAL_FILE", "").strip()
+        if override:
+            override = os.path.abspath(override)
+            if not os.path.exists(override):
+                raise FileNotFoundError(f"CP2KFLOW_POTENTIAL_FILE 指向的文件不存在: {override}")
+            potential_file = override
+        else:
+            os.makedirs(work_dir, exist_ok=True)
+            target = os.path.join(work_dir, "POTENTIAL")
+            if os.path.exists(target):
+                target = os.path.join(work_dir, "POTENTIAL_local")
+            potential_file = merge_potentials(potential_files, target)
+            potential_merged = True
     else:
         potential_file = potential_files[0]
 
-    protocol = Protocol(name=family, basis_files=basis_files, potential_file=potential_file)
+    protocol = Protocol(name=family, basis_files=basis_files, potential_file=potential_file,
+                        potential_sources=list(potential_files), potential_merged=potential_merged)
 
     if ln_elements:
         ln_basis_entries = parse_entries(ln_basis_source)

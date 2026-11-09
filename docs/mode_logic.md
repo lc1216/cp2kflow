@@ -106,7 +106,7 @@ python cp2kflow.py <命令> [参数]
    - 若检测到**锕系**（Ac–Lr）：GTH 与 UZH 都会追加 `BASIS_MOLOPT_AcPP1` + `AcPP1_POTENTIALS`；
    - `1` **UZH**：`BASIS_MOLOPT_UZH` + `POTENTIAL_UZH`；
    - 数据目录默认 `/home/user/conda3/cp2k-2025.1/data`，可用环境变量 `CP2K_DATA_DIR` 覆盖（`basis_sets.py`）；
-   - 多个基组文件会写成多行 `BASIS_SET_FILE_NAME`；`POTENTIAL_FILE_NAME` 只能一个文件，多库时自动合并为工作目录的 `POTENTIAL_merged`；
+   - 多个基组文件会写成多行 `BASIS_SET_FILE_NAME`（CP2K 支持多个基组文件）；`POTENTIAL_FILE_NAME` 是单值关键字，CP2K **不支持**写多个，多库时合并为工作目录的 `POTENTIAL`（已存在则 `POTENTIAL_local`），也可用环境变量 `CP2KFLOW_POTENTIAL_FILE` 指定一个现成的全集赝势文件；
    - 镧系/锕系的 `BASIS_SET` / `POTENTIAL` 会按所选库里的**真实条目名**重写（如 LnPP1 的 `DZV-MOLOPT-GTH` / `GTH-PBE-q18`、AcPP1 的 `DZVP-MOLOPT-SR-GTH-q14` / `GTH-PBE-q14`）。
 3. **自旋与 +U**：
    - 询问是否 UKS（默认 y）；若含过渡金属，则按内置 30 元素表（`cell_opt.py:43-54`，Sc→Hg，含 `MAG` 与 `U_MINUS_J [eV]` 默认值）列出并允许逐元素覆写。
@@ -129,13 +129,15 @@ python cp2kflow.py <命令> [参数]
    - 整块替换 `&SCF`（按第 5 步的两种模板）；
    - 整块替换 `&CELL_OPT`：`MAX_ITER`、`OPTIMIZER BFGS`、四项收敛门禁、`&BFGS TRUST_RADIUS`；
    - `&KIND` 内：镧系/锕系用解析出的真实基组/赝势名重写；非镧系在 UZH 协议下做 `MOLOPT-...` → `MOLOPT-PBE-GTH-qN` 规整；在 `&END KIND` 前注入过渡金属的 `MAGNETIZATION` 与 `&DFT_PLUS_U`，以及镧系的 `MAGNETIZATION`；
-   - 覆写 `BASIS_SET_FILE_NAME`（可多行，来自协议解析）/ `POTENTIAL_FILE_NAME`（多库时指向 `POTENTIAL_merged`）/ `CUTOFF 500` / `REL_CUTOFF 60` / `CHARGE 0`；
+   - 覆写 `BASIS_SET_FILE_NAME`（可多行，来自协议解析）/ `POTENTIAL_FILE_NAME`（多库时指向合并后的 `POTENTIAL` 或 `POTENTIAL_local`）/ `CUTOFF 500` / `REL_CUTOFF 60` / `CHARGE 0`；
    - `MULTIPLICITY` 行后追加 `UKS .TRUE./.FALSE.`，并删除原有的 `UKS` 行（避免重复定义）。
 8. **奇偶校验**：从骨架的 `&KIND` 解析每元素价电子数（`q_map`），镧系/锕系的 q 以**实际选中的赝势**名称为准（LnPP1 随元素变化、LnPP2 统一 q11、AcPP1 随元素变化），再计算全胞总价电子 `N`；若 `(N + MULTIPLICITY) % 2 != 1`，说明自旋多重度与电子数奇偶不匹配（CP2K LSD 会 Abort），自动把 `MULTIPLICITY` 加 1。
 
 **产物**：覆盖写回的 `cell_opt.inp`（绝对路径打印）。
 
-**注意**：本模式**不生成/不提交** `cp2k_slurm.sh`，需要用户自行准备（或用 `python cp2kflow.py slurm` 生成）；多库时会在任务目录生成 `POTENTIAL_merged`。
+> CP2K 限制：`BASIS_SET_FILE_NAME` 可以重复多次（所以镧系/锕系基组能直接写各自路径），但 `POTENTIAL_FILE_NAME` 只能出现一次（参见 [CP2K-user: cannot use multiple Potential files](https://lists.cp2k.org/archives/cp2k-user/2024-August/020674.html)）；两套赝势必须落到同一个文件里。若你已有现成的全集赝势文件，可设 `CP2KFLOW_POTENTIAL_FILE=/path/to/file` 直接使用，不再生成合并文件。
+
+**注意**：本模式**不生成/不提交** `cp2k_slurm.sh`，需要用户自行准备（或用 `python cp2kflow.py slurm` 生成）；多库时会在任务目录生成 `POTENTIAL`（或 `POTENTIAL_local`）；这是因为 CP2K 的 `POTENTIAL_FILE_NAME` 只能接受一个文件，无法像基组那样写多行。
 
 ---
 
@@ -682,10 +684,13 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 | 2026-11-02（第 12 轮） | 支持锕系 AcPP1 | 检测到 Ac–Lr 时自动追加 `BASIS_MOLOPT_AcPP1` + `AcPP1_POTENTIALS`（GTH 与 UZH 均生效）；锕系的 `&KIND` 基组/赝势与 q 按实际文件重写；磁矩改为交互式询问（默认 0）并计入 `MULTIPLICITY`。 |
 | 2026-11-02（第 13 轮） | 清理 `#[cite: 7]` 尾注 | 删除 `opt/cell_opt.py`（350 处）与 `opt/geo_opt.py`（130 处）行尾的 `#[cite: 7]` 注释；代码逻辑不变，`py_compile` 通过。 |
 | 2026-11-02（第 14 轮） | `slurm` 向导展示集群节点表 | 新增 `slurm/nodes.py`：调用 `sinfo` 打印每个节点的 Partition / State / CPU(已用/总) / Mem(空闲/总) / GPU；`sinfo` 不可用时提示并继续。同时内存输入纯数字按 GB 补全（`350` → `350G`），非法格式重问。 |
+| 2026-11-02（第 15 轮） | 赝势合并文件名改为 `POTENTIAL` | 多库时不再生成 `POTENTIAL_merged`，改为任务目录的 `POTENTIAL`（已存在时 `POTENTIAL_local`）；新增环境变量 `CP2KFLOW_POTENTIAL_FILE` 可指定现成的全集赝势文件；基组仍用多行 `BASIS_SET_FILE_NAME` 直接指向各库。 |
 | 2026-11-02（第 5 轮） | AIMD 收敛门禁改为 eV 输入 | `aimd_single` 与 `aimd_grad` 统一按 eV 提问 `EPS_SCF`，默认 1.0E-5 eV；经 `common.ev_to_hartree()` 换算后，仍以 Ha 写入 `&SCF` 与 `&OUTER_SCF`。`EPS_DEFAULT` / `CUTOFF` 等非能量量纲参数保持母版继承。 |
 | 2026-11-02（第 4 轮） | `aimd_single` 支持默认目录与更稳的前置 | 不传文件夹时自动用 `aimd_<温度>`（默认 300 → `aimd_300`）；母版缺失时回退 `cell_opt.inp`，结构回退 `CONTCAR`/`POSCAR`；缺文件时给出中文错误而不是裸 `exit`；无 `cp2k_slurm.sh` 时提示先用 `slurm` 生成。 |
 | 2026-11-02（第 3 轮） | 新增 `slurm` 生成器 | 新建 `slurm/` 包（`template.sh` + `generator.py` + `__init__.py`）：`python cp2kflow.py slurm` 交互式生成当前目录的 `cp2k_slurm.sh`，也可用 `write_cp2k_slurm(...)` 静默生成；统一 LF、带覆盖保护与占位符校验。 |
 
+> 校验方式（第 15 轮）：多赝势场景 5 项断言通过——生成 `POTENTIAL`（无 `_merged`）、内容含 Na+Gd、`POTENTIAL` 已存在时改用 `POTENTIAL_local`、`CP2KFLOW_POTENTIAL_FILE` 覆盖生效；`py_compile` 通过全部 23 个 `.py`。
+>
 > 校验方式（第 14 轮）：节点解析与向导 11 项断言通过——sinfo 三行样例解析、CPU/内存/GPU 字段、状态说明、无 `sinfo` 时降级、向导打印节点表、`350` → `350G`、非法内存重问、无 `sinfo` 仍能生成脚本；`py_compile` 通过全部 23 个 `.py`。
 >
 > 校验方式（第 13 轮）：`grep -r "\[cite: 7\]"` 在仓库 `.py` 中已无匹配；`py_compile` 通过全部 22 个 `.py`；删除的仅是行尾注释，缩进与代码未改动。
