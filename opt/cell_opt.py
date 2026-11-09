@@ -450,6 +450,17 @@ def run_cell_opt_workflow():
             final_geo_lines.append(line)
             idx += 1; continue
             
+        if cleaned.startswith("&DFT") and not cleaned.startswith("&DFT_PLUS_U"):
+            final_geo_lines.append(line)
+            if not basis_files_written:
+                for bf_path in protocol.basis_files:
+                    final_geo_lines.append(f"    BASIS_SET_FILE_NAME  {bf_path}\n")
+                basis_files_written = True
+            if not potential_written:
+                final_geo_lines.append(f"    POTENTIAL_FILE_NAME  {protocol.potential_file}\n")
+                potential_written = True
+            idx += 1; continue
+
         if cleaned.startswith("BASIS_SET_FILE_NAME"):
             if not basis_files_written:
                 for bf_path in protocol.basis_files:
