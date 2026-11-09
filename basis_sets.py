@@ -95,40 +95,46 @@ def q_of(name):
     return int(m.group(1)) if m else None
 
 
-def filter_potential_text(text, exclude_elements):
-    """从赝势文本里删掉指定元素的整块（避免基础库与 LnPP/AcPP 重复定义同一元素）。"""
+def filter_element_blocks(text, exclude_elements):
+    """删掉指定元素的整块（基组/赝势文件通用），避免基础库与 LnPP/AcPP 重复定义。"""
     exclude = {str(e).upper() for e in exclude_elements}
     if not exclude:
         return text
     out = []
     skipping = False
     for line in text.splitlines():
-        m = ENTRY_RE.match(line.strip())
-        if m and not line.startswith((" ", "\t")) and not line.lstrip().startswith("#"):
+        stripped = line.lstrip()
+        if stripped.startswith("#"):
+            if not skipping:
+                out.append(line)
+            continue
+        m = ENTRY_RE.match(stripped)
+        if m:
             skipping = m.group(1).upper() in exclude
         if not skipping:
             out.append(line)
     return "\n".join(out) + "\n"
 
 
-def merge_potentials(paths, target_path, exclude_elements=(), keep_paths=()):
-    """把多个赝势文件拼成一个（CP2K 只接受单个 POTENTIAL_FILE_NAME）。
-
-    ``keep_paths`` 里的文件（LnPP/AcPP）原样保留；其余基础库会过滤掉
-    ``exclude_elements`` 的条目，防止同一元素（如 Gd）出现两套赝势。
-    """
+def merge_files(paths, target_path, exclude_elements=(), keep_paths=()):
+    """把多个基组/赝势文件拼成一个；基础库会过滤 exclude_elements，keep_paths 原样保留。"""
     keep_paths = {os.path.abspath(p) for p in keep_paths}
     with open(target_path, "w", encoding="utf-8", newline="\n") as out:
         for path in paths:
             with open(path, "r", encoding="utf-8", errors="ignore") as f:
                 text = f.read()
             if os.path.abspath(path) not in keep_paths:
-                text = filter_potential_text(text, exclude_elements)
+                text = filter_element_blocks(text, exclude_elements)
             out.write(text)
             if not text.endswith("\n"):
                 out.write("\n")
             out.write("\n")
     return os.path.abspath(target_path)
+
+
+def merge_potentials(paths, target_path, exclude_elements=(), keep_paths=()):
+    """兼容旧调用：等价于 merge_files。"""
+    return merge_files(paths, target_path, exclude_elements=exclude_elements, keep_paths=keep_paths)
 
 
 def _first(entries, elem):
@@ -149,16 +155,19 @@ def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
     ac_elements = sorted({str(e).upper() for e in ac_elements})
 
     if use_uzh:
-        basis_files = [os.path.join(data_dir, "BASIS_MOLOPT_UZH")]
-        potential_files = [os.path.join(data_dir, "POTENTIAL_UZH")]
+        base_basis = os.path.join(data_dir, "BASIS_MOLOPT_UZH")
+        base_potential = os.path.join(data_dir, "POTENTIAL_UZH")
         family = "UZH"
-        ln_basis_source = basis_files[0] if ln_elements else None
-        ln_potential_source = potential_files[0] if ln_elements else None
+        ln_basis_source = base_basis if ln_elements else None
+        ln_potential_source = base_potential if ln_elements else None
         ac_basis_source = None
         ac_potential_source = None
     else:
-        basis_files = [os.path.join(data_dir, "BASIS_MOLOPT")]
-        potential_files = [os.path.join(data_dir, "POTENTIAL")]
+        base_basis = os.path.join(data_dir, "BASIS_MOLOPT")
+        if os.path.exists(os.path.join(data_dir, "GTH_POTENTIALS")):
+            base_potential = os.path.join(data_dir, "GTH_POTENTIALS")
+        else:
+            base_potential = os.path.join(data_dir, "POTENTIAL")
         family = "GTH"
         ln_basis_source = None
         ln_potential_source = None
@@ -168,24 +177,30 @@ def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
             ln_family = "LnPP1" if consider_spin else "LnPP2"
             ln_basis_source = os.path.join(data_dir, f"BASIS_MOLOPT_{ln_family}")
             ln_potential_source = os.path.join(data_dir, f"{ln_family}_POTENTIALS")
-            basis_files.append(ln_basis_source)
-            potential_files.append(ln_potential_source)
             family = f"GTH+{ln_family}"
 
     if ac_elements:
         ac_basis_source = os.path.join(data_dir, "BASIS_MOLOPT_AcPP1")
         ac_potential_source = os.path.join(data_dir, "AcPP1_POTENTIALS")
-        basis_files.append(ac_basis_source)
-        potential_files.append(ac_potential_source)
         family = f"{family}+AcPP1"
 
-    for path in basis_files + potential_files:
+    basis_sources = [base_basis] + [p for p in (ln_basis_source, ac_basis_source) if p]
+    potential_sources = [base_potential] + [p for p in (ln_potential_source, ac_potential_source) if p]
+
+    for path in basis_sources + potential_sources:
         if not os.path.exists(path):
             raise FileNotFoundError(f"找不到 CP2K 数据文件: {path}")
 
+    f_elements = set(ln_elements) | set(ac_elements)
     potential_merged = False
-    if len(potential_files) > 1:
-        # 允许用户直接指定一个自己准备的“全集”赝势文件，避免生成合并文件
+
+    if f_elements:
+        # 基组：base + LnPP/AcPP 合并成一个 newbasis
+        basis_target = os.path.join(work_dir, "newbasis")
+        basis_file = merge_files(basis_sources, basis_target,
+                                 exclude_elements=f_elements,
+                                 keep_paths=[p for p in (ln_basis_source, ac_basis_source) if p])
+        # 赝势：base + LnPP/AcPP 合并成一个 newpotentials（可被环境变量覆盖）
         override = os.environ.get("CP2KFLOW_POTENTIAL_FILE", "").strip()
         if override:
             override = os.path.abspath(override)
@@ -193,21 +208,19 @@ def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
                 raise FileNotFoundError(f"CP2KFLOW_POTENTIAL_FILE 指向的文件不存在: {override}")
             potential_file = override
         else:
-            os.makedirs(work_dir, exist_ok=True)
-            target = os.path.join(work_dir, "POTENTIAL")
-            if os.path.exists(target):
-                target = os.path.join(work_dir, "POTENTIAL_local")
-            keep_paths = [p for p in (ln_potential_source, ac_potential_source) if p]
-            exclude = set(ln_elements) | set(ac_elements)
-            potential_file = merge_potentials(potential_files, target,
-                                              exclude_elements=exclude,
-                                              keep_paths=keep_paths)
+            potential_target = os.path.join(work_dir, "newpotentials")
+            potential_file = merge_files(potential_sources, potential_target,
+                                         exclude_elements=f_elements,
+                                         keep_paths=[p for p in (ln_potential_source, ac_potential_source) if p])
             potential_merged = True
+        basis_files = [basis_file]
     else:
-        potential_file = potential_files[0]
+        basis_files = [base_basis]
+        potential_file = os.environ.get("CP2KFLOW_POTENTIAL_FILE", "").strip() or base_potential
+        potential_file = os.path.abspath(potential_file) if os.path.exists(potential_file) else potential_file
 
     protocol = Protocol(name=family, basis_files=basis_files, potential_file=potential_file,
-                        potential_sources=list(potential_files), potential_merged=potential_merged)
+                        potential_sources=list(potential_sources), potential_merged=potential_merged)
 
     if ln_elements:
         ln_basis_entries = parse_entries(ln_basis_source)
