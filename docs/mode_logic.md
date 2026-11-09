@@ -690,10 +690,13 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 | 2026-11-09（第 16 轮） | 合并赝势时过滤重复 f 元素 | 基础库与 LnPP/AcPP 合并时，先从基础库中删掉该体系的镧系/锕系条目，只保留 LnPP/AcPP 提供的那一套；避免 `Gd q18` 与 `q11` 同时存在导致 CP2K 核心密度（calculate_rho_core）断言。 |
 | 2026-11-09（第 17 轮） | f 元素基组/赝势合并为 `newbasis` / `newpotentials` | 按集群实践：基础 `BASIS_MOLOPT` 与 LnPP/AcPP 基组合并成 `newbasis`，`GTH_POTENTIALS` 与 LnPP/AcPP 赝势合并成 `newpotentials`；合并时过滤基础库里的 f 元素块；输入只保留单行基组/赝势文件；`&KIND` 使用文件里的实际 q 名（如 `DZVP-MOLOPT-GTH-q11` / `GTH-PBE-q11`）。 |
 | 2026-11-09（第 18 轮） | `cell` 增加 Multiwfn 基组选择 | 在调用 Multiwfn 前增加基组编号输入：直接回车时有镧系/锕系默认 `2`（`DZVP-MOLOPT-SR-GTH`），否则不发送基组命令、沿用 Multiwfn 原默认；显式输入编号则发送 `2 <编号>`。同时把 `BASIS_SET_FILE_NAME`/`POTENTIAL_FILE_NAME` 强制写在 `&DFT` 之后。 |
+| 2026-11-09（第 19 轮） | `cell` 保证 `&DFT` 在 `&SUBSYS` 之前 | Multiwfn 2026 把 `&SUBSYS` 放在 `&DFT` 前面，CP2K 读 `&KIND` 时还没看到 `BASIS_SET_FILE_NAME`，会回退到默认 `BASIS_SET`。生成输入后自动把 `&DFT` 整块移到 `&SUBSYS` 之前。 |
 | 2026-11-02（第 5 轮） | AIMD 收敛门禁改为 eV 输入 | `aimd_single` 与 `aimd_grad` 统一按 eV 提问 `EPS_SCF`，默认 1.0E-5 eV；经 `common.ev_to_hartree()` 换算后，仍以 Ha 写入 `&SCF` 与 `&OUTER_SCF`。`EPS_DEFAULT` / `CUTOFF` 等非能量量纲参数保持母版继承。 |
 | 2026-11-02（第 4 轮） | `aimd_single` 支持默认目录与更稳的前置 | 不传文件夹时自动用 `aimd_<温度>`（默认 300 → `aimd_300`）；母版缺失时回退 `cell_opt.inp`，结构回退 `CONTCAR`/`POSCAR`；缺文件时给出中文错误而不是裸 `exit`；无 `cp2k_slurm.sh` 时提示先用 `slurm` 生成。 |
 | 2026-11-02（第 3 轮） | 新增 `slurm` 生成器 | 新建 `slurm/` 包（`template.sh` + `generator.py` + `__init__.py`）：`python cp2kflow.py slurm` 交互式生成当前目录的 `cp2k_slurm.sh`，也可用 `write_cp2k_slurm(...)` 静默生成；统一 LF、带覆盖保护与占位符校验。 |
 
+> 校验方式（第 19 轮）：用“`&SUBSYS` 在 `&DFT` 前”的 Multiwfn 风格骨架跑 `cell`，6 项断言通过——`&DFT` 行号小于 `&SUBSYS`、`&DFT` 只出现一次、文件行紧随 `&DFT`、`&KIND` 仍在 `&SUBSYS` 内、Gd q11 基组/赝势正确；`py_compile` 通过 23 个 `.py`。
+>
 > 校验方式（第 18 轮）：伪造 Na+Gd 数据与 Multiwfn 管道，6 项断言通过——输入流含 `2\n2\n0\nq`、`&DFT` 后紧跟 `newbasis`、`POTENTIAL_FILE_NAME` 指向 `newpotentials`、Gd q11 基组/赝势写对；无镧系时不发基组命令；`py_compile` 通过 23 个 `.py`。
 >
 > 校验方式（第 17 轮）：伪造 Na+Gd 与 Ac 两套数据，9 项断言通过——单行 `newbasis`、`newpotentials`、Gd 非自旋 q11 基组/赝势、输入无 q18、`newbasis`/`newpotentials` 已过滤基础库 Gd q18 且保留 Na、Ac 映射为 q11；`py_compile` 通过 23 个 `.py`。
