@@ -6,39 +6,6 @@ from common import ase_read, ase_write  #
 from basis_sets import (ACTINIDES, LANTHANIDES, LANTHANIDE_MAGNETIZATION, q_of,
                         resolve_protocol)  #
 
-def ensure_dft_before_subsys(path):
-    """把 &DFT 块移到 &SUBSYS 之前。
-
-    CP2K 在读取 &SUBSYS/&KIND 时就需要 BASIS_SET_FILE_NAME/POTENTIAL_FILE_NAME
-    已知；Multiwfn 2026 的输入把 &SUBSYS 放在 &DFT 前面时，需要先移动。
-    """
-    with open(path, "r", encoding="utf-8") as f:
-        lines = f.read().splitlines()
-
-    dft_start = dft_end = subsys_start = None
-    for i, line in enumerate(lines):
-        s = line.strip()
-        if s == "&DFT" and dft_start is None:
-            dft_start = i
-        elif s == "&END DFT" and dft_start is not None and dft_end is None:
-            dft_end = i
-        elif s == "&SUBSYS" and subsys_start is None:
-            subsys_start = i
-
-    if None in (dft_start, dft_end, subsys_start) or dft_start < subsys_start:
-        return False
-
-    dft_block = lines[dft_start:dft_end + 1]
-    rest = lines[:dft_start] + lines[dft_end + 1:]
-    new_subsys = next((i for i, l in enumerate(rest) if l.strip() == "&SUBSYS"), None)
-    if new_subsys is None:
-        return False
-    new_lines = rest[:new_subsys] + dft_block + [""] + rest[new_subsys:]
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(new_lines) + "\n")
-    return True
-
-
 def run_cell_opt_workflow():
     print("\n==================================================")
     print("     工作流: cell_opt 全胞优化生成与高精自旋配置      ")
@@ -552,6 +519,4 @@ def run_cell_opt_workflow():
         idx += 1
         
     with open(cell_opt_inp_abs_path, 'w', encoding='utf-8') as f: f.writelines(final_geo_lines)
-    if ensure_dft_before_subsys(cell_opt_inp_abs_path):
-        print("  -> 已将 &DFT 移到 &SUBSYS 之前（保证 CP2K 先读到基组/赝势文件）")
     print("\n" + "="*50 + f"\n🎉 全胞变胞晶格优化配置重组成功！\n -> 完全体高精脚本路径 : {cell_opt_inp_abs_path}\n" + "="*50)
