@@ -5,6 +5,7 @@ import subprocess
 import re
 import glob
 from basis_sets import DATA_DIR
+from common import stage_relative_data_files
 
 def run_pdos_workflow():
     print("\n==================================================")
@@ -256,6 +257,7 @@ def run_pdos_workflow():
     
     with open("dos.inp", 'w', encoding='utf-8') as f:
         f.writelines(final_lines)
+    stage_relative_data_files(cwd, dos_dir, os.path.join(dos_dir, "dos.inp"))
         
     os.chdir(cwd)
     print("\n" + "="*50 + "\n🎉 超胞纯 Gamma 点规范化继承版 GW-DOS 规整完毕！\n -> 完美缩位控制流及 Slurm 脚本已安全落盘 : dos/\n" + "="*50)

@@ -2,7 +2,7 @@ import os
 import sys
 import random
 import re
-from common import ase_read, parse_last_frame, ev_to_hartree
+from common import ase_read, parse_last_frame, ev_to_hartree, stage_relative_data_files
 from aimd.utils import rebuild_inp_for_aimd
 
 def run_aimd_grad_workflow(target_dir="gradient_md"):
@@ -255,6 +255,7 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
 
         with open(os.path.join(sub_dir, "aimd.inp"), 'w', encoding='utf-8') as f:
             f.writelines(aimd_inp)
+        stage_relative_data_files(os.getcwd(), sub_dir, os.path.join(sub_dir, "aimd.inp"))
 
         if os.path.exists("cp2k_slurm.sh"):
             with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:

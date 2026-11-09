@@ -3,7 +3,7 @@ import sys
 import glob
 import re
 import shutil
-from common import ase_read, ase_write, parse_cell_from_inp
+from common import ase_read, ase_write, parse_cell_from_inp, stage_relative_data_files
 
 def run_neb_relay_workflow(frame_idx="-1"):
     try: 
@@ -161,6 +161,7 @@ def run_neb_relay_workflow(frame_idx="-1"):
         
     with open(os.path.join(new_path_dir, "neb.inp"), 'w', encoding='utf-8') as f: 
         f.writelines(final_neb_lines)
+    stage_relative_data_files(os.getcwd(), new_path_dir, os.path.join(new_path_dir, "neb.inp"))
         
     if os.path.exists("cp2k_slurm.sh"): 
         shutil.copy("cp2k_slurm.sh", os.path.join(new_path_dir, "cp2k_slurm.sh"))

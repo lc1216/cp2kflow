@@ -6,7 +6,7 @@ import time
 
 import numpy as np
 
-from common import ase_write, find_mic, NEB, parse_cell_from_inp
+from common import ase_write, find_mic, NEB, parse_cell_from_inp, stage_relative_data_files
 from neb.utils import (
     check_opt_convergence,
     is_job_running,
@@ -276,6 +276,7 @@ def run_neb_interpolation_workflow(base_dir="neb"):
             idx += 1
         with open(abs_neb_inp, 'w', encoding='utf-8') as f:
             f.writelines(final_neb_lines)
+        stage_relative_data_files(os.getcwd(), path_dir, abs_neb_inp)
     else:
         print("[错误] Multiwfn 未能生成 neb.inp 骨架，请检查 Multiwfn 是否可用。")
         sys.exit(1)

@@ -2,7 +2,7 @@ import os
 import re
 import sys
 
-from common import ase_read
+from common import ase_read, stage_relative_data_files
 from neb.utils import read_walltime_from_script, submit_slurm_job, write_job_state
 
 
@@ -143,6 +143,7 @@ def run_neb_endpoint_workflow(base_dir="neb"):
 
         with open(os.path.join(d, "geo_opt.inp"), 'w', encoding='utf-8') as f:
             f.writelines(new_inp_lines)
+        stage_relative_data_files(os.getcwd(), d, os.path.join(d, "geo_opt.inp"))
 
         if os.path.exists("cp2k_slurm.sh"):
             with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f_sh:

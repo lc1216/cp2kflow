@@ -3,7 +3,7 @@ import sys
 import random
 import re
 import subprocess
-from common import ase_read, ase_write, parse_last_frame, ev_to_hartree
+from common import ase_read, ase_write, parse_last_frame, ev_to_hartree, stage_relative_data_files
 from aimd.utils import rebuild_inp_for_aimd
 
 def run_aimd_single_workflow(target_dir=None):
@@ -159,6 +159,7 @@ def run_aimd_single_workflow(target_dir=None):
         print(f"  ⚠️  [目录已存在]: {target_dir} 中的 aimd.inp 将被覆盖。")
     os.makedirs(target_dir, exist_ok=True)
     with open(os.path.join(target_dir, "aimd.inp"), 'w', encoding='utf-8') as f: f.writelines(aimd_inp_content)
+    stage_relative_data_files(os.getcwd(), target_dir, os.path.join(target_dir, "aimd.inp"))
     
     if os.path.exists("cp2k_slurm.sh"):
         with open("cp2k_slurm.sh", 'r', encoding='utf-8') as f: lines = f.readlines()

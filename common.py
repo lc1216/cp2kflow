@@ -154,3 +154,31 @@ def ev_to_hartree(ev):
 def hartree_to_ev(hartree):
     """把 Hartree 换算为 eV（用于交互提示与日志显示）。"""
     return float(hartree) * HARTREE_TO_EV
+
+def stage_relative_data_files(src_dir, dst_dir, inp_path):
+    """把输入里相对路径的 BASIS_SET_FILE_NAME / POTENTIAL_FILE_NAME 文件复制到子目录。
+
+    newbasis/newpotentials 现在是相对路径；AIMD/NEB/DOS 会在子目录里运行，
+    如果不复制，CP2K 会在子目录找不到这些文件。
+    """
+    import shutil
+    if not os.path.exists(inp_path):
+        return []
+    copied = []
+    with open(inp_path, "r", encoding="utf-8", errors="ignore") as f:
+        for line in f:
+            s = line.strip()
+            if not (s.startswith("BASIS_SET_FILE_NAME") or s.startswith("POTENTIAL_FILE_NAME")):
+                continue
+            parts = s.split(None, 1)
+            if len(parts) < 2:
+                continue
+            name = parts[1].strip()
+            if os.path.isabs(name) or name.startswith(".."):
+                continue
+            src = os.path.join(src_dir, name)
+            dst = os.path.join(dst_dir, name)
+            if os.path.exists(src) and not os.path.exists(dst):
+                shutil.copy2(src, dst)
+                copied.append(name)
+    return copied
