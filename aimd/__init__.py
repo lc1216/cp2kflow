@@ -1,3 +1,4 @@
 from aimd.aimd_single import run_aimd_single_workflow
 from aimd.aimd_grad import run_aimd_grad_workflow
 from aimd.aimd_restart import run_aimd_restart_workflow
+from aimd.aimd_merge import run_aimd_merge_workflow

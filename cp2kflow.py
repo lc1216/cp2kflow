@@ -6,7 +6,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from help_menu import print_help_menu
 from opt import run_cell_opt_workflow, run_geo_opt_workflow
-from aimd import run_aimd_single_workflow, run_aimd_grad_workflow, run_aimd_restart_workflow
+from aimd import run_aimd_single_workflow, run_aimd_grad_workflow, run_aimd_restart_workflow, run_aimd_merge_workflow
 from neb import run_neb_endpoint_workflow, run_neb_interpolation_workflow, run_neb_relay_workflow
 import conv
 import restart
@@ -55,6 +55,11 @@ if __name__ == "__main__":
     elif cmd_arg == 'aimd_restart':
         src_dir = sys.argv[2] if len(sys.argv) > 2 else "."
         run_aimd_restart_workflow(src_dir)
+    elif cmd_arg == 'aimd_merge':
+        old_dir = sys.argv[2] if len(sys.argv) > 2 else None
+        restart_dir = sys.argv[3] if len(sys.argv) > 3 else None
+        target_dir = sys.argv[4] if len(sys.argv) > 4 else None
+        run_aimd_merge_workflow(old_dir, restart_dir, target_dir)
         
     elif cmd_arg == 'restart':
         if len(sys.argv) > 2:
