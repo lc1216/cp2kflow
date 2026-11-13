@@ -43,6 +43,18 @@ def _parse_md_steps(path):
     return None
 
 
+def _checkpoint_from_restart(path):
+    """读 aimd-1.restart 里的 STEP_START_VAL（CP2K 真正续算的起始步）。"""
+    if not path or not os.path.exists(path):
+        return None
+    for line in _read_text(path).splitlines():
+        s = line.split("#")[0].strip()
+        m = re.match(r"STEP_START_VAL\s+(\d+)", s, re.IGNORECASE)
+        if m:
+            return int(m.group(1))
+    return None
+
+
 def _completed_from_ener(path):
     if not os.path.exists(path):
         return None
@@ -167,11 +179,14 @@ def run_aimd_restart_workflow(src_dir="."):
 
     restart_steps = _parse_md_steps(restart)
     inp_steps = _parse_md_steps(os.path.join(src, "aimd.inp"))
-    completed = _completed_from_ener(os.path.join(src, "aimd-1.ener"))
-    if completed is None:
-        completed = _completed_from_out(os.path.join(src, "aimd.out"))
-    if completed is None:
-        completed = 0
+    completed_output = _completed_from_ener(os.path.join(src, "aimd-1.ener"))
+    if completed_output is None:
+        completed_output = _completed_from_out(os.path.join(src, "aimd.out"))
+    if completed_output is None:
+        completed_output = 0
+
+    checkpoint = _checkpoint_from_restart(restart)
+    completed = checkpoint if checkpoint is not None else completed_output
 
     total = max([x for x in (restart_steps, inp_steps) if x], default=0)
     if total <= completed and restart_steps:
@@ -186,7 +201,14 @@ def run_aimd_restart_workflow(src_dir="."):
     print("=" * 60)
     print(f"  源目录      : {src}")
     print(f"  restart 文件: {os.path.basename(restart)}")
-    print(f"  已完成步数  : {completed}")
+    if checkpoint is not None:
+        print(f"  断点步数    : {checkpoint}  （来自 aimd-1.restart 的 STEP_START_VAL）")
+        print(f"  输出最后步  : {completed_output}  （来自 .ener / .out，仅作参考）")
+        if completed_output > checkpoint:
+            print(f"  ⚠️  输出比断点多 {completed_output - checkpoint} 步；restart 只能从 {checkpoint + 1} 开始，")
+            print("     断点之后、下一次 restart 之前的步数无法从 restart 恢复。")
+    else:
+        print(f"  已完成步数  : {completed_output}  （restart 无 STEP_START_VAL，按输出最后一步）")
     print(f"  预设总步数  : {total}")
     print(f"  剩余步数    : {remaining}")
     if remaining <= 0:
@@ -214,7 +236,8 @@ def run_aimd_restart_workflow(src_dir="."):
         _rewrite_slurm(slurm, "aimd_restart.out")
 
     print(f"\n  新目录      : {target}")
-    print(f"  restart STEPS 已固定为 {total}，CP2K 只补跑 {remaining} 步")
+    start = completed + 1
+    print(f"  restart STEPS 已固定为 {total}，CP2K 将从第 {start} 步开始，补跑 {remaining} 步")
 
     if not os.path.exists(slurm):
         print("\n[提示] 目标目录没有 cp2k_slurm.sh，请手动提交：")
