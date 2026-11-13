@@ -31,6 +31,7 @@ def print_help_menu():
     print("                   AIMD 模块将自动寻找并读取优化收敛后的结构文件 (geo_opt-1.restart)。")
     print("    - python cp2kflow.py aimd_single [文件夹] : 单点缺陷动力学特异化造样 (文件夹缺省为 aimd_<温度>；EPS_SCF 按 eV 输入、写入 .inp 自动转 Ha；支持定点/随机空位剔除，注入 ASPC 外推机制、CSVR 控温与 Slurm 自动递交)")
     print("    - python cp2kflow.py aimd_grad   [文件夹] : 梯度累计扣取批量 AIMD (支持 0/1 奇偶模式、阶梯步长累计裁剪、随机种子死锁与 eV 门禁)")
+    print("    - python cp2kflow.py aimd_restart [目录]   : AIMD 中断续算 (读 aimd-1.restart / aimd-1.ener 自动统计已完成/总步数；新建 _restart 目录，只补跑剩余步数，不覆盖旧文件)")
     print("")
     print("【🔄 RESTART 模块 - 原地断点接力大闸】")
     print("   - python cp2kflow.py restart              : 原地独立接力续跑控制 (自适应捞取最新 *.restart 断点树，自动备份历史主日志为 .out.bak，一键衍生 cp2k_restart.sh 并生成手动递交引导)")
