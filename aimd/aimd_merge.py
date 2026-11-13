@@ -164,6 +164,18 @@ def _merge_out(old_path, new_path, out_path, cutoff):
     _write_lines(out_path, old[:old_cut] + [marker] + new[new_start:])
 
 
+def _find_restart_file(restart_dir, name):
+    """续算目录里 out 可能叫 aimd_restart.out。"""
+    candidates = [name]
+    if name == "aimd.out":
+        candidates = ["aimd_restart.out", "aimd.out"]
+    for cand in candidates:
+        p = os.path.join(restart_dir, cand)
+        if os.path.exists(p):
+            return p
+    return None
+
+
 def run_aimd_merge_workflow(old_dir=None, restart_dir=None, target_dir=None):
     old_dir = os.path.abspath(old_dir or "aimd_900")
     restart_dir = os.path.abspath(restart_dir or (old_dir.rstrip(os.sep) + "_restart"))
@@ -203,8 +215,8 @@ def run_aimd_merge_workflow(old_dir=None, restart_dir=None, target_dir=None):
 
     for old_name, out_name, func in pairs:
         old_path = os.path.join(old_dir, old_name)
-        new_path = os.path.join(restart_dir, old_name)
-        if not os.path.exists(old_path) or not os.path.exists(new_path):
+        new_path = _find_restart_file(restart_dir, old_name)
+        if not os.path.exists(old_path) or not new_path:
             print(f"  ⚠️  跳过 {old_name}: 源文件不齐")
             continue
         out_path = os.path.join(target_dir, out_name)
