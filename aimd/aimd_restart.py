@@ -148,97 +148,13 @@ def _rewrite_restart(path, total_steps, wfn_name):
         f.write("\n".join(out) + "\n")
 
 
-def _build_restart_input(src_dir, target_dir, total_steps, wfn_name):
-    """用原始 aimd.inp 重建续算输入，保留 &PRINT 轨迹/晶胞输出，并加 &EXT_RESTART。"""
-    src_inp = os.path.join(src_dir, "aimd.inp")
-    if os.path.exists(src_inp):
-        base_text = _read_text(src_inp)
-    else:
-        base_text = _read_text(os.path.join(target_dir, "aimd-1.restart"))
-        print("  ⚠️  未找到 aimd.inp，改用 aimd-1.restart 作为模板；打印段可能缺失。")
-
-    lines = base_text.splitlines()
-    out = []
-    in_md = False
-    in_ext = False
-    in_dft = False
-    saw_steps = False
-    saw_wfn = False
-
-    for line in lines:
-        s = line.split("#")[0].strip()
-        upper = s.upper()
-
-        if upper == "&EXT_RESTART":
-            in_ext = True
-            continue
-        if in_ext:
-            if upper.startswith("&END EXT_RESTART"):
-                in_ext = False
-            continue
-
-        if upper == "&MD":
-            in_md = True
-            out.append(line)
-            continue
-        if in_md and upper.startswith("&END MD"):
-            if not saw_steps:
-                out.append(f"    STEPS {total_steps}")
-            in_md = False
-            out.append(line)
-            continue
-        if in_md and upper.startswith("STEPS"):
-            indent = line[:len(line) - len(line.lstrip())]
-            out.append(f"{indent}STEPS {total_steps}")
-            saw_steps = True
-            continue
-
-        if upper == "&DFT":
-            in_dft = True
-            out.append(line)
-            if wfn_name and not saw_wfn:
-                out.append(f"    WFN_RESTART_FILE_NAME {wfn_name}")
-                saw_wfn = True
-            continue
-        if in_dft and upper.startswith("&END DFT"):
-            in_dft = False
-            out.append(line)
-            continue
-        if in_dft and upper.startswith("WFN_RESTART_FILE_NAME"):
-            if wfn_name:
-                out.append(f"    WFN_RESTART_FILE_NAME {wfn_name}")
-                saw_wfn = True
-            continue
-
-        out.append(line)
-
-    if wfn_name and not saw_wfn:
-        # 没有 &DFT 时，至少写一个顶层 WFN 行不可靠，跳过
-        pass
-
-    out.extend([
-        "",
-        "&EXT_RESTART",
-        "  RESTART_FILE_NAME aimd-1.restart",
-        "  RESTART_DEFAULT .TRUE.",
-        "  RESTART_COUNTERS .TRUE.",
-        "&END EXT_RESTART",
-        "",
-    ])
-
-    path = os.path.join(target_dir, "aimd_restart.inp")
-    with open(path, "w", encoding="utf-8", newline="\n") as f:
-        f.write("\n".join(out) + "\n")
-    return path
-
-
-def _rewrite_slurm(path, input_name, output_name):
+def _rewrite_slurm(path, output_name):
     lines = _read_text(path).splitlines()
     out = []
     for line in lines:
         s = line.strip()
         if s.startswith("INPUT_FILE="):
-            out.append(f'INPUT_FILE="{input_name}"')
+            out.append('INPUT_FILE="aimd-1.restart"')
         elif s.startswith("OUTPUT_FILE="):
             out.append(f'OUTPUT_FILE="{output_name}"')
         elif s.startswith("#SBATCH -J"):
@@ -313,11 +229,11 @@ def run_aimd_restart_workflow(src_dir="."):
         if os.path.exists(p):
             shutil.copy2(p, os.path.join(target, name))
 
-    # 用原始 aimd.inp 重建续算输入，保留 &PRINT（轨迹/晶胞），加 &EXT_RESTART
-    _build_restart_input(src, target, total, "aimd-RESTART.wfn" if wfn else "")
+    # 基组/赝势如果是相对路径，复制后同目录可用
+    _rewrite_restart(os.path.join(target, "aimd-1.restart"), total, "aimd-RESTART.wfn" if wfn else "")
     slurm = os.path.join(target, "cp2k_slurm.sh")
     if os.path.exists(slurm):
-        _rewrite_slurm(slurm, "aimd_restart.inp", "aimd_restart.out")
+        _rewrite_slurm(slurm, "aimd_restart.out")
 
     print(f"\n  新目录      : {target}")
     start = completed + 1
