@@ -30,25 +30,60 @@ def _write_lines(path, lines):
         f.writelines(lines)
 
 
-def _restart_start(restart_dir):
-    """返回续算第一步（例如 STEP_START_VAL 6000 -> 6001）。"""
+def _checkpoint_start(restart_dir):
+    """CP2K 最新 restart 状态对应的下一步（STEP_START_VAL + 1）。"""
     restart = os.path.join(restart_dir, "aimd-1.restart")
     if os.path.exists(restart):
         for line in _read_lines(restart):
             m = re.match(r"\s*STEP_START_VAL\s+(\d+)", line, re.IGNORECASE)
             if m:
                 return int(m.group(1)) + 1
+    return None
 
-    ener = os.path.join(restart_dir, "aimd-1.ener")
-    if os.path.exists(ener):
-        for line in _read_lines(ener):
-            s = line.strip()
-            if not s or s.startswith("#"):
-                continue
-            parts = s.split()
-            if parts[0].isdigit():
-                return int(parts[0])
-    return 1
+
+def _first_table_step(path):
+    if not os.path.exists(path):
+        return None
+    for line in _read_lines(path):
+        s = line.strip()
+        if not s or s.startswith("#"):
+            continue
+        parts = s.split()
+        if parts[0].isdigit():
+            return int(parts[0])
+    return None
+
+
+def _first_xyz_step(path):
+    if not os.path.exists(path):
+        return None
+    lines = _read_lines(path)
+    i = 0
+    while i + 1 < len(lines):
+        if lines[i].strip().isdigit():
+            step = _step_from_xyz_comment(lines[i + 1])
+            if step is not None:
+                return step
+        i += 1
+    return None
+
+
+def _restart_start(restart_dir):
+    """返回续算数据真正开始的第一步。
+
+    注意：后续若在原目录再次 restart，STEP_START_VAL 会变成最新断点（如 11000），
+    但 aimd-1.ener 里仍保留从 6001 开始的完整数据；合并必须按数据起点 6001 接，
+    不能按最新断点 11001 接，否则 6001-11000 会被丢掉。
+    """
+    for name, fn in (
+        ("aimd-1.ener", _first_table_step),
+        ("aimd-1.cell", _first_table_step),
+        ("aimd-pos-1.xyz", _first_xyz_step),
+    ):
+        step = fn(os.path.join(restart_dir, name))
+        if step is not None:
+            return step
+    return _checkpoint_start(restart_dir) or 1
 
 
 def _table_lines(path, cutoff, keep_ge=False):
@@ -194,6 +229,7 @@ def run_aimd_merge_workflow(old_dir=None, restart_dir=None, target_dir=None):
         sys.exit(1)
 
     start = _restart_start(restart_dir)
+    checkpoint = _checkpoint_start(restart_dir)
     cutoff = start - 1
     print("\n" + "=" * 60)
     print("AIMD 续算合并")
@@ -202,6 +238,8 @@ def run_aimd_merge_workflow(old_dir=None, restart_dir=None, target_dir=None):
     print(f"  续算目录  : {restart_dir}")
     print(f"  输出目录  : {target_dir}")
     print(f"  续算起点  : {start}")
+    if checkpoint is not None and checkpoint != start:
+        print(f"  restart 最新断点: {checkpoint}；但 .ener 从 {start} 起有完整数据，按 {start} 合并")
     print(f"  主目录保留: step <= {cutoff}")
     print(f"  续算保留  : step >= {start}")
 
