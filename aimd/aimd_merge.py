@@ -18,6 +18,7 @@
 import os
 import re
 import sys
+import tarfile
 
 
 def _read_lines(path):
@@ -211,6 +212,20 @@ def _find_restart_file(restart_dir, name):
     return None
 
 
+def _make_archive(target_dir, names):
+    """把四个合并文件打包为 <merged目录名>.tar.gz，放在 merged 目录内。"""
+    archive = os.path.join(
+        target_dir,
+        os.path.basename(target_dir.rstrip(os.sep)) + ".tar.gz",
+    )
+    with tarfile.open(archive, "w:gz") as tar:
+        for name in names:
+            path = os.path.join(target_dir, name)
+            if os.path.exists(path):
+                tar.add(path, arcname=name)
+    return archive
+
+
 def run_aimd_merge_workflow(old_dir=None, restart_dir=None, target_dir=None):
     old_dir = os.path.abspath(old_dir or "aimd_900")
     restart_dir = os.path.abspath(restart_dir or (old_dir.rstrip(os.sep) + "_restart"))
@@ -224,9 +239,10 @@ def run_aimd_merge_workflow(old_dir=None, restart_dir=None, target_dir=None):
     if target_dir is None:
         target_dir = old_dir.rstrip(os.sep) + "_merged"
     target_dir = os.path.abspath(target_dir)
-    if os.path.exists(target_dir):
-        print(f"[错误] 输出目录已存在，拒绝覆盖: {target_dir}")
+    if os.path.exists(target_dir) and not os.path.isdir(target_dir):
+        print(f"[错误] 输出路径已存在且不是目录: {target_dir}")
         sys.exit(1)
+    target_exists = os.path.isdir(target_dir)
 
     start = _restart_start(restart_dir)
     checkpoint = _checkpoint_start(restart_dir)
@@ -243,7 +259,9 @@ def run_aimd_merge_workflow(old_dir=None, restart_dir=None, target_dir=None):
     print(f"  主目录保留: step <= {cutoff}")
     print(f"  续算保留  : step >= {start}")
 
-    os.makedirs(target_dir)
+    os.makedirs(target_dir, exist_ok=True)
+    if target_exists:
+        print("  [更新模式] 输出目录已存在，将覆盖四个数据文件与打包文件")
     pairs = [
         ("aimd-1.ener", "aimd-1.ener", _merge_table),
         ("aimd-1.cell", "aimd-1.cell", _merge_table),
@@ -268,7 +286,10 @@ def run_aimd_merge_workflow(old_dir=None, restart_dir=None, target_dir=None):
             a, b = func(old_path, new_path, out_path, cutoff)
             print(f"  {out_name}: 主目录 {a} 行 + 续算 {b} 行")
 
+    out_names = ["aimd-1.ener", "aimd-1.cell", "aimd-pos-1.xyz", "aimd.out"]
+    archive = _make_archive(target_dir, out_names)
     print(f"\n✅ 合并完成: {target_dir}")
+    print(f"   打包文件: {archive}（含 {', '.join(out_names)}）")
     print("   源目录 aimd_900 / aimd_900_restart 未做任何修改。")
 
 

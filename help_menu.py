@@ -32,7 +32,7 @@ def print_help_menu():
     print("    - python cp2kflow.py aimd_single [文件夹] : 单点缺陷动力学特异化造样 (文件夹缺省为 aimd_<温度>；EPS_SCF 按 eV 输入、写入 .inp 自动转 Ha；支持定点/随机空位剔除，注入 ASPC 外推机制、CSVR 控温与 Slurm 自动递交)")
     print("    - python cp2kflow.py aimd_grad   [文件夹] : 梯度累计扣取批量 AIMD (支持 0/1 奇偶模式、阶梯步长累计裁剪、随机种子死锁与 eV 门禁)")
     print("    - python cp2kflow.py aimd_restart [目录]   : AIMD 中断续算 (优先读 aimd-1.restart 的 STEP_START_VAL 作为断点，.ener 仅作输出参考；新建 _restart 目录，只补跑剩余步数，不覆盖旧文件)")
-    print("    - python cp2kflow.py aimd_merge [主目录] [续算目录] [输出目录] : 合并 AIMD 主算与续算的 ener/cell/xyz/out；主目录只保留断点前，续算从断点接上，源目录只读")
+    print("    - python cp2kflow.py aimd_merge [主目录] [续算目录] [输出目录] : 合并 AIMD 主算与续算的 ener/cell/xyz/out；主目录只保留断点前，续算从断点接上，源目录只读；重复执行自动更新，并打包为 <merged>.tar.gz")
     print("")
     print("【🔄 RESTART 模块 - 原地断点接力大闸】")
     print("   - python cp2kflow.py restart              : 原地独立接力续跑控制 (自适应捞取最新 *.restart 断点树，自动备份历史主日志为 .out.bak，一键衍生 cp2k_restart.sh 并生成手动递交引导)")
