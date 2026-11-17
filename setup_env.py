@@ -233,7 +233,8 @@ def run_setup_workflow(mode="cpu"):
 
     setup = os.environ.get("CP2KFLOW_CP2K_SETUP")
     if setup is None:
-        setup = _setup_script(binary) if _needs_setup(binary) else ""
+        # 默认自动使用 CP2K 工具链的 setup；不想用时显式 export 为空字符串
+        setup = _setup_script(binary)
     setup = setup.strip()
 
     mpirun = os.environ.get("CP2KFLOW_MPI_LAUNCHER", "").strip() or _mpirun()

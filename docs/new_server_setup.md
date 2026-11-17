@@ -162,6 +162,8 @@ python cp2kflow.py slurm gpu
 ```
 
 - `setup gpu` 写 `~/.cp2kflow/env_gpu.sh`，优先找 `build-gpu/bin/cp2k.psmp`，默认 `CP2KFLOW_GRES=gpu:1`、`NTASKS=8`、`CPUS_PER_TASK=4`；
+- 如果 CP2K 目录下存在 `tools/toolchain/install/setup`，`setup` 会自动把它写进配置，Slurm 脚本里会自动 `source`，不需要手动 export；
+- 不想 source 时：`export CP2KFLOW_CP2K_SETUP=""` 后再运行 `setup`；
 - `slurm gpu` 只读 `env_gpu.sh`，生成带 `#SBATCH --gres=gpu:1` 的脚本；
 - `setup` / `slurm` 仍然只读写 `env.sh`，CPU 配置不受影响。
 
