@@ -33,6 +33,14 @@ DEFAULTS = {
     "OUTPUT_FILE": "cell_opt.out",
 }
 
+ENV_PREFIX = "CP2KFLOW_"
+
+
+def _default(key):
+    """环境变量优先，便于在不同服务器复用同一份代码。"""
+    return os.environ.get(ENV_PREFIX + key, DEFAULTS[key])
+
+
 TEMPLATE_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "template.sh")
 PLACEHOLDER_RE = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
 
@@ -43,14 +51,27 @@ def render_cp2k_slurm(**overrides):
     if unknown:
         raise ValueError(f"未知的 Slurm 参数: {sorted(unknown)}")
 
-    values = dict(DEFAULTS)
+    values = {k: _default(k) for k in DEFAULTS}
     for key, val in overrides.items():
         if val is None:
             continue
         text = str(val).strip()
-        if not text:
+        if not text and key not in ("CP2K_SETUP", "PARTITION", "ACCOUNT"):
             raise ValueError(f"参数 {key} 不能为空")
         values[key] = text
+
+    values["PARTITION_LINE"] = (
+        f"#SBATCH -p {values['PARTITION']}                 # 分区（队列）"
+        if values["PARTITION"] else "# 未指定分区，使用集群默认分区"
+    )
+    values["ACCOUNT_LINE"] = (
+        f"#SBATCH -A {values['ACCOUNT']}                 # 账户/项目名"
+        if values["ACCOUNT"] else "# 未指定账户，使用默认账户"
+    )
+    if values["CP2K_SETUP"]:
+        values["CP2K_SETUP_BLOCK"] = f'source "{values["CP2K_SETUP"]}"'
+    else:
+        values["CP2K_SETUP_BLOCK"] = "# 未配置 CP2K setup（直接使用当前 conda/系统环境）"
 
     with open(TEMPLATE_PATH, "r", encoding="utf-8") as f:
         template = f.read()
@@ -102,7 +123,7 @@ def pick_default_input(candidates):
     for name in INP_PRIORITY:
         if name in candidates:
             return name
-    return candidates[0] if candidates else DEFAULTS["INPUT_FILE"]
+    return candidates[0] if candidates else _default("INPUT_FILE")
 
 
 def _ask(prompt, default):
@@ -148,24 +169,24 @@ def run_slurm_workflow():
         overwrite = False
 
     print("\n  [1/2] 调度资源参数（沿用默认将得到 1 节点 × 64 MPI × 2 OpenMP = 128 线程）:")
-    partition = _ask("  -> 分区 PARTITION", DEFAULTS["PARTITION"])
-    account = _ask("  -> 账户 ACCOUNT", DEFAULTS["ACCOUNT"])
-    nodes = _ask("  -> 节点数 NODES", DEFAULTS["NODES"])
-    ntasks = _ask("  -> 每节点 MPI 进程数 NTASKS_PER_NODE", DEFAULTS["NTASKS_PER_NODE"])
-    cpus = _ask("  -> 每进程 OpenMP 线程数 CPUS_PER_TASK", DEFAULTS["CPUS_PER_TASK"])
-    memory = _ask_memory("  -> 内存申请 MEMORY (如 440G)", DEFAULTS["MEMORY"])
-    walltime = _ask("  -> 时间限制 TIME", DEFAULTS["TIME"])
+    partition = _ask("  -> 分区 PARTITION", _default("PARTITION"))
+    account = _ask("  -> 账户 ACCOUNT", _default("ACCOUNT"))
+    nodes = _ask("  -> 节点数 NODES", _default("NODES"))
+    ntasks = _ask("  -> 每节点 MPI 进程数 NTASKS_PER_NODE", _default("NTASKS_PER_NODE"))
+    cpus = _ask("  -> 每进程 OpenMP 线程数 CPUS_PER_TASK", _default("CPUS_PER_TASK"))
+    memory = _ask_memory("  -> 内存申请 MEMORY (如 440G)", _default("MEMORY"))
+    walltime = _ask("  -> 时间限制 TIME", _default("TIME"))
     if walltime.isdigit():
         walltime = f"{walltime}:00:00"
         print(f"     -> 纯数字时间已补全为: {walltime}")
 
     print("\n  [2/2] CP2K 环境与任务文件:")
-    job_name = _ask("  -> 作业名称 JOB_NAME (建议与输入文件对应)", DEFAULTS["JOB_NAME"])
-    cp2k_setup = _ask("  -> CP2K 环境 setup 脚本", DEFAULTS["CP2K_SETUP"])
-    cp2k_bin = _ask("  -> CP2K 可执行文件 (.psmp)", DEFAULTS["CP2K_BIN"])
-    cp2k_data = _ask("  -> CP2K_DATA_DIR", DEFAULTS["CP2K_DATA_DIR"])
-    omp_stack = _ask("  -> OMP_STACKSIZE", DEFAULTS["OMP_STACKSIZE"])
-    mpi_launcher = _ask("  -> MPI 启动器 (mpirun / srun)", DEFAULTS["MPI_LAUNCHER"])
+    job_name = _ask("  -> 作业名称 JOB_NAME (建议与输入文件对应)", _default("JOB_NAME"))
+    cp2k_setup = _ask("  -> CP2K 环境 setup 脚本", _default("CP2K_SETUP"))
+    cp2k_bin = _ask("  -> CP2K 可执行文件 (.psmp)", _default("CP2K_BIN"))
+    cp2k_data = _ask("  -> CP2K_DATA_DIR", _default("CP2K_DATA_DIR"))
+    omp_stack = _ask("  -> OMP_STACKSIZE", _default("OMP_STACKSIZE"))
+    mpi_launcher = _ask("  -> MPI 启动器 (mpirun / srun)", _default("MPI_LAUNCHER"))
 
     # 自动探测当前目录的 .inp：有 cell_opt.inp 就默认执行它，输出 cell_opt.out
     candidates = detect_inp_files()
@@ -181,7 +202,7 @@ def run_slurm_workflow():
             output_file = _ask("  -> OUTPUT_FILE", os.path.splitext(input_file)[0] + ".out")
     else:
         print("\n  [自动探测] 当前目录未发现 .inp 文件，沿用默认 cell_opt.inp / cell_opt.out")
-        input_file = _ask("  -> INPUT_FILE", DEFAULTS["INPUT_FILE"])
+        input_file = _ask("  -> INPUT_FILE", _default("INPUT_FILE"))
         output_file = _ask("  -> OUTPUT_FILE", os.path.splitext(input_file)[0] + ".out")
 
     # 4f-in-core/LnPP2 + 64 MPI 在 CP2K 2025.1 可能触发 calculate_rho_core CPASSERT

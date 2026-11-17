@@ -1,7 +1,7 @@
 #!/bin/bash
 # 本脚本由 cp2kflow 的 slurm 生成器（python cp2kflow.py slurm）生成
-#SBATCH -p {{PARTITION}}                 # 分区（队列）
-#SBATCH -A {{ACCOUNT}}                 # 账户/项目名
+{{PARTITION_LINE}}
+{{ACCOUNT_LINE}}
 #SBATCH -N {{NODES}}                     # 节点数
 #SBATCH --ntasks-per-node={{NTASKS_PER_NODE}}     # MPI 进程数
 #SBATCH --cpus-per-task={{CPUS_PER_TASK}}        # 每个进程的 OpenMP 线程数
@@ -32,7 +32,7 @@ trap cleanup EXIT SIGINT SIGTERM
 # 无限制释放栈内存，防止波函数计算时段错误崩溃
 ulimit -s unlimited
 # 加载 CP2K 编译环境（按你的机器修改）
-source {{CP2K_SETUP}}
+{{CP2K_SETUP_BLOCK}}
 
 # ==========================================
 # 3. 混合并行 (MPI+OpenMP) 满载优化策略
