@@ -17,14 +17,23 @@ python /path/to/cp2kflow/cp2kflow.py setup
 - 根据 `ldd` 决定是否需要 toolchain `setup`；
 - 找 `mpirun`、`sinfo` 分区、CPU 数、内存；
 - 找 Multiwfn 并创建 `~/bin/Multiwfn` 入口；
-- 生成 `~/.cp2kflow/env.sh`；
-- 可选追加 `source ~/.cp2kflow/env.sh` 到 `~/.bashrc`。
+- 生成 `~/.cp2kflow/env.sh`，但**不修改 `~/.bashrc`**；
+- 该文件由 cp2kflow 自动读取，生成的 `cp2k_slurm.sh` 也会在作业开头 `source` 它。
 
-之后：
+之后直接：
 
 ```bash
-source ~/.cp2kflow/env.sh
 python /path/to/cp2kflow/cp2kflow.py slurm
+```
+
+不需要在 shell 里手动 `source`，也不会写进登录脚本。
+
+`cp2k_slurm.sh` 中会自动包含：
+
+```bash
+if [ -f "/home/zyn/.cp2kflow/env.sh" ]; then
+    source "/home/zyn/.cp2kflow/env.sh"
+fi
 ```
 
 旧服务器、新服务器分别运行一次即可，不会改坏另一台机器的配置。

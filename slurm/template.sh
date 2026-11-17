@@ -32,6 +32,8 @@ trap cleanup EXIT SIGINT SIGTERM
 # 无限制释放栈内存，防止波函数计算时段错误崩溃
 ulimit -s unlimited
 # 加载 CP2K 编译环境（按你的机器修改）
+{{ENV_FILE_BLOCK}}
+
 {{CP2K_SETUP_BLOCK}}
 
 # ==========================================

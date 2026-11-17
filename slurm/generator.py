@@ -73,6 +73,20 @@ def render_cp2k_slurm(**overrides):
     else:
         values["CP2K_SETUP_BLOCK"] = "# 未配置 CP2K setup（直接使用当前 conda/系统环境）"
 
+    env_file = os.environ.get(
+        "CP2KFLOW_ENV_FILE",
+        os.path.join(os.path.expanduser("~"), ".cp2kflow", "env.sh"),
+    )
+    if os.path.isfile(env_file):
+        values["ENV_FILE_BLOCK"] = (
+            f'# 加载 cp2kflow 服务器配置\n'
+            f'if [ -f "{env_file}" ]; then\n'
+            f'    source "{env_file}"\n'
+            f'fi'
+        )
+    else:
+        values["ENV_FILE_BLOCK"] = f"# 未找到 {env_file}，跳过服务器配置加载"
+
     with open(TEMPLATE_PATH, "r", encoding="utf-8") as f:
         template = f.read()
 

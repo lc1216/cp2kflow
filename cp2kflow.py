@@ -10,6 +10,9 @@ if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1].lower() == "set
     run_setup_workflow()
     sys.exit(0)
 
+from setup_env import load_env_file
+load_env_file()
+
 from help_menu import print_help_menu
 from opt import run_cell_opt_workflow, run_geo_opt_workflow
 from aimd import run_aimd_single_workflow, run_aimd_grad_workflow, run_aimd_restart_workflow, run_aimd_merge_workflow
