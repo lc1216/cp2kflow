@@ -4,8 +4,13 @@ import sys
 # 确保脚本根目录加入 Python 搜索路径
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
+# setup 只用标准库，必须在 numpy/ase 之前处理，便于在裸 Python 里先创建 conda 环境
+if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1].lower() == "setup":
+    from setup_env import run_setup_workflow
+    run_setup_workflow(sys.argv[2] if len(sys.argv) > 2 else None)
+    sys.exit(0)
+
 from help_menu import print_help_menu
-from setup_env import run_setup_workflow
 from opt import run_cell_opt_workflow, run_geo_opt_workflow
 from aimd import run_aimd_single_workflow, run_aimd_grad_workflow, run_aimd_restart_workflow, run_aimd_merge_workflow
 from neb import run_neb_endpoint_workflow, run_neb_interpolation_workflow, run_neb_relay_workflow
@@ -111,8 +116,6 @@ if __name__ == "__main__":
         else:
             print_help_menu()
             sys.exit(1)
-    elif cmd_arg == 'setup':
-        run_setup_workflow()
     elif cmd_arg in ['help', 'h', '-h', '--help']:
         print_help_menu()
     else:
