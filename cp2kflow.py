@@ -5,6 +5,7 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 from help_menu import print_help_menu
+from setup_env import run_setup_workflow
 from opt import run_cell_opt_workflow, run_geo_opt_workflow
 from aimd import run_aimd_single_workflow, run_aimd_grad_workflow, run_aimd_restart_workflow, run_aimd_merge_workflow
 from neb import run_neb_endpoint_workflow, run_neb_interpolation_workflow, run_neb_relay_workflow
@@ -110,6 +111,8 @@ if __name__ == "__main__":
         else:
             print_help_menu()
             sys.exit(1)
+    elif cmd_arg in ['setup', 'env', '环境配置']:
+        run_setup_workflow()
     elif cmd_arg in ['help', 'h', '-h', '--help']:
         print_help_menu()
     else:

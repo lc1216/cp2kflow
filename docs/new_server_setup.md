@@ -2,6 +2,38 @@
 
 以 `bms-10974418`、CP2K 2026.1、Multiwfn 2026.10.1 为例。
 
+## 0. 一条命令自动配置
+
+在服务器上（先激活 cp2kflow 环境）执行：
+
+```bash
+python /path/to/cp2kflow/cp2kflow.py setup
+# 等价于：
+python /path/to/cp2kflow/cp2kflow.py env
+python /path/to/cp2kflow/cp2kflow.py 环境配置
+```
+
+它会自动：
+
+- 搜索 `cp2k.psmp`（`dft_software/cp2k-*/build/bin`、`conda3/cp2k-*/exe/local`、`PATH`）；
+- 找相邻的 `data` 目录；
+- 根据 `ldd` 决定是否需要 toolchain `setup`；
+- 找 `mpirun`、`sinfo` 分区、CPU 数、内存；
+- 找 Multiwfn 并创建 `~/bin/Multiwfn` 入口；
+- 生成 `~/.cp2kflow/env.sh`；
+- 可选追加 `source ~/.cp2kflow/env.sh` 到 `~/.bashrc`。
+
+之后：
+
+```bash
+source ~/.cp2kflow/env.sh
+python /path/to/cp2kflow/cp2kflow.py slurm
+```
+
+旧服务器、新服务器分别运行一次即可，不会改坏另一台机器的配置。
+
+---
+
 ## 1. 创建 conda 环境
 
 ```bash
