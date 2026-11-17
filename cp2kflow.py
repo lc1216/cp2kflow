@@ -5,13 +5,19 @@ import sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 # setup 只用标准库，必须在 numpy/ase 之前处理，便于在裸 Python 里先创建 conda 环境
+_cli_mode = sys.argv[2].lower() if len(sys.argv) > 2 else ""
+
 if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1].lower() == "setup":
     from setup_env import run_setup_workflow
-    run_setup_workflow()
+    run_setup_workflow(_cli_mode or "cpu")
     sys.exit(0)
 
 from setup_env import load_env_file
-load_env_file()
+
+if _cli_mode == "gpu" and len(sys.argv) > 1 and sys.argv[1].lower() == "slurm":
+    load_env_file(os.path.join(os.path.expanduser("~"), ".cp2kflow", "env_gpu.sh"))
+else:
+    load_env_file()
 
 from help_menu import print_help_menu
 from opt import run_cell_opt_workflow, run_geo_opt_workflow
@@ -41,7 +47,7 @@ if __name__ == "__main__":
     elif cmd_arg == 'dos':
         esc.run_pdos_workflow()
     elif cmd_arg == 'slurm':
-        run_slurm_workflow()
+        run_slurm_workflow(gpu=(_cli_mode == "gpu"))
         
     elif cmd_arg == 'neb_endpoint':
         run_neb_endpoint_workflow(base_dir_arg)

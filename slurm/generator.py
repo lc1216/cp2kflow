@@ -10,6 +10,7 @@ import os
 import re
 import stat
 
+from setup_env import load_env_file
 from slurm.nodes import print_node_table, query_nodes
 
 # =========================================================================
@@ -166,7 +167,13 @@ def _ask_memory(prompt, default):
         print("     ⚠️  内存格式无效，请输入如 440G、350G、128000M")
 
 
-def run_slurm_workflow():
+def run_slurm_workflow(gpu=False):
+    if gpu:
+        gpu_env = os.path.join(os.path.expanduser("~"), ".cp2kflow", "env_gpu.sh")
+        load_env_file(gpu_env)
+        os.environ["CP2KFLOW_ENV_FILE"] = gpu_env
+        os.environ.setdefault("CP2KFLOW_GRES", "gpu:1")
+
     """交互式向导：逐项确认参数后在当前目录生成 cp2k_slurm.sh。"""
     print("\n======================================================================================")
     print(" 🧾 Slurm 提交脚本生成器 (slurm): 为当前目录生成 cp2k_slurm.sh")

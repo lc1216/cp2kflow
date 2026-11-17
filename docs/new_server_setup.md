@@ -145,6 +145,26 @@ export CP2KFLOW_TIME=120:00:00
 - 128 核节点：`64 × 2 = 128`；如果 64 进程出现 CP2K 并行问题，改成 `48`；
 - 所有键都可用 `CP2KFLOW_<KEY>` 覆盖 `slurm/generator.py` 的 `DEFAULTS`。
 
+## 4.5 GPU / CPU 两套配置
+
+默认命令是 CPU：
+
+```bash
+python cp2kflow.py setup
+python cp2kflow.py slurm
+```
+
+GPU 单独一套，不覆盖 CPU：
+
+```bash
+python cp2kflow.py setup gpu
+python cp2kflow.py slurm gpu
+```
+
+- `setup gpu` 写 `~/.cp2kflow/env_gpu.sh`，优先找 `build-gpu/bin/cp2k.psmp`，默认 `CP2KFLOW_GRES=gpu:1`、`NTASKS=8`、`CPUS_PER_TASK=4`；
+- `slurm gpu` 只读 `env_gpu.sh`，生成带 `#SBATCH --gres=gpu:1` 的脚本；
+- `setup` / `slurm` 仍然只读写 `env.sh`，CPU 配置不受影响。
+
 ## 5. 生成提交脚本
 
 在任务目录：

@@ -35,15 +35,21 @@ def _version_key(path):
     return (int(m.group(1)), int(m.group(2))) if m else (0, 0)
 
 
-def _cp2k_candidates():
-    pats = [
+def _cp2k_candidates(gpu=False):
+    pats = []
+    if gpu:
+        pats.extend([
+            os.path.join(HOME, "dft_software", "cp2k-*", "build-gpu", "bin", "cp2k.psmp"),
+            os.path.join(HOME, "cp2k-*", "build-gpu", "bin", "cp2k.psmp"),
+        ])
+    pats.extend([
         os.path.join(HOME, "dft_software", "cp2k-*", "build", "bin", "cp2k.psmp"),
         os.path.join(HOME, "dft_software", "cp2k-*", "exe", "local", "cp2k.psmp"),
         os.path.join(HOME, "cp2k-*", "build", "bin", "cp2k.psmp"),
         os.path.join(HOME, "cp2k-*", "exe", "local", "cp2k.psmp"),
         "/home/user/conda3/cp2k-*/exe/local/cp2k.psmp",
         "/home/zyn/dft_software/cp2k-*/build/bin/cp2k.psmp",
-    ]
+    ])
     found = []
     for pat in pats:
         found.extend(glob.glob(pat))
@@ -193,14 +199,15 @@ def _ask(prompt, default=""):
     return val or default
 
 
-def run_setup_workflow():
+def run_setup_workflow(mode="cpu"):
+    is_gpu = str(mode).lower() == "gpu"
     print("\n" + "=" * 64)
-    print("cp2kflow 环境自动配置")
+    print("cp2kflow 环境自动配置" + ("（GPU）" if is_gpu else "（CPU）"))
     print("=" * 64)
 
 
     binary = os.environ.get("CP2KFLOW_CP2K_BIN", "").strip()
-    candidates = _cp2k_candidates()
+    candidates = _cp2k_candidates(gpu=is_gpu)
     if not binary and candidates:
         print("\n检测到 CP2K:")
         for i, p in enumerate(candidates, 1):
@@ -233,10 +240,12 @@ def run_setup_workflow():
     partition = os.environ.get("CP2KFLOW_PARTITION", "").strip() or _partition()
     account = os.environ.get("CP2KFLOW_ACCOUNT", "").strip() or _account()
     cpus = int(os.cpu_count() or 8)
-    ntasks = os.environ.get("CP2KFLOW_NTASKS_PER_NODE", "").strip() or str(max(1, cpus // 2))
+    default_ntasks = "8" if is_gpu else str(max(1, cpus // 2))
+    ntasks = os.environ.get("CP2KFLOW_NTASKS_PER_NODE", "").strip() or default_ntasks
+    cpus_per_task = os.environ.get("CP2KFLOW_CPUS_PER_TASK", "").strip() or ("4" if is_gpu else "2")
     memory = os.environ.get("CP2KFLOW_MEMORY", "").strip() or _memory_gb()
     time_limit = os.environ.get("CP2KFLOW_TIME", "").strip() or "120:00:00"
-    gres = os.environ.get("CP2KFLOW_GRES", "").strip()
+    gres = os.environ.get("CP2KFLOW_GRES", "").strip() or ("gpu:1" if is_gpu else "")
 
     mw = _multiwfn_dirs()
     mw_dir = mw[0][0] if mw else ""
@@ -257,7 +266,7 @@ def run_setup_workflow():
     print(f"  PARTITION : {partition or '(空，使用默认分区)'}")
     print(f"  ACCOUNT   : {account or '(空，不写 -A)'}")
     print(f"  NTASKS    : {ntasks}")
-    print(f"  CPUS/TASK : 2")
+    print(f"  CPUS/TASK : {cpus_per_task}")
     print(f"  MEMORY    : {memory}")
     print(f"  TIME      : {time_limit}")
     print(f"  GRES      : {gres or '(空，CPU 作业)'}")
@@ -266,7 +275,7 @@ def run_setup_workflow():
 
     env_dir = os.path.join(HOME, ".cp2kflow")
     os.makedirs(env_dir, exist_ok=True)
-    env_path = os.path.join(env_dir, "env.sh")
+    env_path = os.path.join(env_dir, "env_gpu.sh" if is_gpu else "env.sh")
     if os.path.exists(env_path):
         shutil.copy2(env_path, env_path + ".bak")
         print(f"  已备份旧配置: {env_path}.bak")
@@ -280,7 +289,7 @@ def run_setup_workflow():
         f"export CP2KFLOW_PARTITION={shlex.quote(partition)}",
         f"export CP2KFLOW_ACCOUNT={shlex.quote(account)}",
         f"export CP2KFLOW_NTASKS_PER_NODE={shlex.quote(ntasks)}",
-        "export CP2KFLOW_CPUS_PER_TASK=2",
+        f"export CP2KFLOW_CPUS_PER_TASK={shlex.quote(cpus_per_task)}",
         f"export CP2KFLOW_MEMORY={shlex.quote(memory)}",
         f"export CP2KFLOW_TIME={shlex.quote(time_limit)}",
         f"export CP2KFLOW_GRES={shlex.quote(gres)}",
