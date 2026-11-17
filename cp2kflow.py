@@ -111,7 +111,7 @@ if __name__ == "__main__":
         else:
             print_help_menu()
             sys.exit(1)
-    elif cmd_arg in ['setup', 'env', '环境配置']:
+    elif cmd_arg == 'setup':
         run_setup_workflow()
     elif cmd_arg in ['help', 'h', '-h', '--help']:
         print_help_menu()

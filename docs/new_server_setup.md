@@ -8,9 +8,6 @@
 
 ```bash
 python /path/to/cp2kflow/cp2kflow.py setup
-# 等价于：
-python /path/to/cp2kflow/cp2kflow.py env
-python /path/to/cp2kflow/cp2kflow.py 环境配置
 ```
 
 它会自动：

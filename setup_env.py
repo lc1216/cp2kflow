@@ -3,8 +3,6 @@
 
 用法：
     python cp2kflow.py setup
-    python cp2kflow.py env
-    python cp2kflow.py 环境配置
 
 产物：
     ~/.cp2kflow/env.sh
