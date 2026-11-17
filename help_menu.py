@@ -21,7 +21,7 @@ def print_help_menu():
     print("   - python cp2kflow.py setup              : 自动检测 CP2K/Multiwfn/分区/核数，生成 ~/.cp2kflow/env.sh（旧/新服务器通用；虚拟环境请单独用 conda 创建）")
     print("")
     print("【🧾 SLURM 模块 - 提交脚本生成】")
-    print("   - python cp2kflow.py slurm                : 交互式生成 cp2k_slurm.sh (先展示节点 CPU/GPU/内存/状态，自动探测 .inp；可改分区/核数/内存/时限/CP2K 路径；支持 CP2KFLOW_* 环境变量)")
+    print("   - python cp2kflow.py slurm                : 交互式生成 cp2k_slurm.sh (先展示节点 CPU/GPU/内存/状态，自动探测 .inp；可改分区/核数/内存/GRES/时限/CP2K 路径；支持 CP2KFLOW_* 环境变量)")
     print("")
     print("【🧭 NEB 模块 - 过渡态橡皮筋能带寻径】")
     print("   - python cp2kflow.py neb_endpoint [文件夹]        : 阶段 1 端点建模 (衍生 IS/FS 缺陷结构、写 geo_opt.inp 并提交端点优化)")

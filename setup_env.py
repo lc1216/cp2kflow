@@ -236,6 +236,7 @@ def run_setup_workflow():
     ntasks = os.environ.get("CP2KFLOW_NTASKS_PER_NODE", "").strip() or str(max(1, cpus // 2))
     memory = os.environ.get("CP2KFLOW_MEMORY", "").strip() or _memory_gb()
     time_limit = os.environ.get("CP2KFLOW_TIME", "").strip() or "120:00:00"
+    gres = os.environ.get("CP2KFLOW_GRES", "").strip()
 
     mw = _multiwfn_dirs()
     mw_dir = mw[0][0] if mw else ""
@@ -259,6 +260,7 @@ def run_setup_workflow():
     print(f"  CPUS/TASK : 2")
     print(f"  MEMORY    : {memory}")
     print(f"  TIME      : {time_limit}")
+    print(f"  GRES      : {gres or '(空，CPU 作业)'}")
     if mw_dir:
         print(f"  Multiwfnpath: {mw_dir}")
 
@@ -281,6 +283,7 @@ def run_setup_workflow():
         "export CP2KFLOW_CPUS_PER_TASK=2",
         f"export CP2KFLOW_MEMORY={shlex.quote(memory)}",
         f"export CP2KFLOW_TIME={shlex.quote(time_limit)}",
+        f"export CP2KFLOW_GRES={shlex.quote(gres)}",
         'export PATH="$HOME/bin:$PATH"',
         "export OMP_STACKSIZE=512M",
     ]

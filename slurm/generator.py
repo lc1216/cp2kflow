@@ -22,6 +22,7 @@ DEFAULTS = {
     "NTASKS_PER_NODE": "64",
     "CPUS_PER_TASK": "2",
     "MEMORY": "440G",
+    "GRES": "",
     "TIME": "120:00:00",
     "JOB_NAME": "cp2k_job",
     "CP2K_SETUP": "/home/user/conda3/cp2k-2025.1/tools/toolchain/install/setup",
@@ -56,13 +57,17 @@ def render_cp2k_slurm(**overrides):
         if val is None:
             continue
         text = str(val).strip()
-        if not text and key not in ("CP2K_SETUP", "PARTITION", "ACCOUNT"):
+        if not text and key not in ("CP2K_SETUP", "PARTITION", "ACCOUNT", "GRES"):
             raise ValueError(f"参数 {key} 不能为空")
         values[key] = text
 
     values["PARTITION_LINE"] = (
         f"#SBATCH -p {values['PARTITION']}                 # 分区（队列）"
         if values["PARTITION"] else "# 未指定分区，使用集群默认分区"
+    )
+    values["GRES_LINE"] = (
+        f"#SBATCH --gres={values['GRES']}                 # GPU 申请"
+        if values["GRES"] else "# 未指定 GPU GRES（CPU 作业）"
     )
     values["ACCOUNT_LINE"] = (
         f"#SBATCH -A {values['ACCOUNT']}                 # 账户/项目名"
@@ -189,6 +194,7 @@ def run_slurm_workflow():
     ntasks = _ask("  -> 每节点 MPI 进程数 NTASKS_PER_NODE", _default("NTASKS_PER_NODE"))
     cpus = _ask("  -> 每进程 OpenMP 线程数 CPUS_PER_TASK", _default("CPUS_PER_TASK"))
     memory = _ask_memory("  -> 内存申请 MEMORY (如 440G)", _default("MEMORY"))
+    gres = _ask("  -> GPU GRES (如 gpu:1；无则回车)", _default("GRES"))
     walltime = _ask("  -> 时间限制 TIME", _default("TIME"))
     if walltime.isdigit():
         walltime = f"{walltime}:00:00"
@@ -243,6 +249,7 @@ def run_slurm_workflow():
             NTASKS_PER_NODE=ntasks,
             CPUS_PER_TASK=cpus,
             MEMORY=memory,
+            GRES=gres,
             TIME=walltime,
             JOB_NAME=job_name,
             CP2K_SETUP=cp2k_setup,

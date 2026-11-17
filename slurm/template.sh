@@ -6,6 +6,7 @@
 #SBATCH --ntasks-per-node={{NTASKS_PER_NODE}}     # MPI 进程数
 #SBATCH --cpus-per-task={{CPUS_PER_TASK}}        # 每个进程的 OpenMP 线程数
 #SBATCH --mem={{MEMORY}}               # 内存申请
+{{GRES_LINE}}
 #SBATCH -t {{TIME}}             # 时间限制
 #SBATCH -J {{JOB_NAME}}         # 作业名称
 #SBATCH -o %j.out

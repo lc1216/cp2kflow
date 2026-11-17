@@ -548,7 +548,7 @@ slurm/
 | --- | --- | --- |
 | `PARTITION` / `ACCOUNT` | `debug` / `admin` | 队列与账户 |
 | `NODES` / `NTASKS_PER_NODE` / `CPUS_PER_TASK` | `1` / `64` / `2` | 节点数、每节点 MPI 进程、每进程 OpenMP 线程 |
-| `MEMORY` / `TIME` | `440G` / `120:00:00` | 内存与墙钟时限（纯数字内存按 GB 补全，如 `350` → `350G`；纯数字时间补 `:00:00`） |
+| `MEMORY` / `GRES` / `TIME` | `440G` / 空 / `120:00:00` | 内存与墙钟时限（纯数字内存按 GB 补全，如 `350` → `350G`；纯数字时间补 `:00:00`） |
 | `JOB_NAME` | `cp2k_job` | `#SBATCH -J` |
 | `CP2K_SETUP` | `.../tools/toolchain/install/setup` | 运行前 `source` 的环境脚本 |
 | `CP2K_BIN` | `.../exe/local/cp2k.psmp` | 混合并行可执行文件 |
