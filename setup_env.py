@@ -2,7 +2,7 @@
 """自动检测当前服务器并生成 cp2kflow 环境配置。
 
 用法：
-    python cp2kflow.py setup [环境名]
+    python cp2kflow.py setup
 
 产物：
     ~/.cp2kflow/env.sh
@@ -155,69 +155,16 @@ def _multiwfn_dirs():
     return dirs
 
 
-def _conda():
-    for p in (
-        shutil.which("conda"),
-        os.path.join(HOME, "anaconda3", "bin", "conda"),
-        os.path.join(HOME, "conda3", "bin", "conda"),
-        "/home/user/conda3/bin/conda",
-    ):
-        if p and os.path.isfile(p):
-            return p
-    return ""
-
-
-def _conda_env_exists(conda, name):
-    res = _run([conda, "env", "list"])
-    if not res or res.returncode != 0:
-        return False
-    return bool(re.search(rf"^\s*{re.escape(name)}\s", res.stdout, re.MULTILINE))
-
-
-def _ensure_conda_env(name):
-    conda = _conda()
-    if not conda:
-        print("  ⚠️  找不到 conda，跳过虚拟环境创建。")
-        return
-    if _conda_env_exists(conda, name):
-        print(f"  conda 环境已存在: {name}")
-        check = _run([conda, "run", "-n", name, "python", "-c", "import numpy, scipy, ase"])
-        if check and check.returncode == 0:
-            return
-        print("  环境存在但缺少 numpy/scipy/ase，尝试安装...")
-        subprocess.run([conda, "install", "-n", name, "-c", "conda-forge",
-                        "numpy", "scipy", "ase", "-y"], check=False)
-        return
-
-    print(f"  创建 conda 环境: {name}")
-    res = subprocess.run(
-        [conda, "create", "-n", name, "-c", "conda-forge",
-         "python=3.11", "numpy", "scipy", "ase", "-y"],
-        check=False,
-    )
-    if res.returncode == 0:
-        print(f"  conda 环境创建完成: {name}")
-    else:
-        print(f"  ⚠️  conda 环境创建失败，退出码 {res.returncode}; 可手动创建。")
-
-
 def _ask(prompt, default=""):
     val = input(f"{prompt} [默认 {default}]: ").strip()
     return val or default
 
 
-def run_setup_workflow(env_name=None):
+def run_setup_workflow():
     print("\n" + "=" * 64)
     print("cp2kflow 环境自动配置")
     print("=" * 64)
 
-    if env_name is None:
-        try:
-            env_name = input("conda 环境名（直接回车跳过创建）: ").strip()
-        except EOFError:
-            env_name = ""
-    if env_name:
-        _ensure_conda_env(env_name)
 
     binary = os.environ.get("CP2KFLOW_CP2K_BIN", "").strip()
     candidates = _cp2k_candidates()
@@ -309,8 +256,6 @@ def run_setup_workflow(env_name=None):
         f.write("\n".join(lines) + "\n")
 
     print(f"\n已生成: {env_path}")
-    if env_name:
-        print(f"\n虚拟环境: conda activate {env_name}")
     print("下一步：")
     print(f"  source {env_path}")
     print("  python cp2kflow.py slurm")
@@ -338,4 +283,4 @@ def run_setup_workflow(env_name=None):
 
 
 if __name__ == "__main__":
-    run_setup_workflow(sys.argv[1] if len(sys.argv) > 1 else None)
+    run_setup_workflow()

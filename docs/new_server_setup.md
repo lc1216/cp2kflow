@@ -7,21 +7,11 @@
 在服务器上（先激活 cp2kflow 环境）执行：
 
 ```bash
-python /path/to/cp2kflow/cp2kflow.py setup cp2kflow
-```
-
-给环境名时会先创建/检查 conda 环境：
-
-```bash
-python cp2kflow.py setup cp2kflow
+python /path/to/cp2kflow/cp2kflow.py setup
 ```
 
 它会自动：
 
-- 若 `cp2kflow` 环境不存在，执行
-  `conda create -n cp2kflow -c conda-forge python=3.11 numpy scipy ase -y`；
-- 若已存在，检查 numpy/scipy/ase，缺失则 `conda install` 补齐；
-- 不填环境名（`python cp2kflow.py setup`）则只写服务器配置，不创建环境；
 - 搜索 `cp2k.psmp`（`dft_software/cp2k-*/build/bin`、`conda3/cp2k-*/exe/local`、`PATH`）；
 - 找相邻的 `data` 目录；
 - 根据 `ldd` 决定是否需要 toolchain `setup`；

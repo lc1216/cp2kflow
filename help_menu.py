@@ -18,7 +18,7 @@ def print_help_menu():
     print("   - python cp2kflow.py dos                  : 超胞纯 Gamma 点高级 evGW0 态密度与准粒子能隙计算初始化 (Multiwfn 自动托管建档与 UZH 基组缝合)")
     print("")
     print("【🧰 环境配置】")
-    print("   - python cp2kflow.py setup [环境名]      : 自动检测 CP2K/Multiwfn/分区/核数，生成 ~/.cp2kflow/env.sh；给环境名时先创建 conda 环境（旧/新服务器通用）")
+    print("   - python cp2kflow.py setup              : 自动检测 CP2K/Multiwfn/分区/核数，生成 ~/.cp2kflow/env.sh（旧/新服务器通用；虚拟环境请单独用 conda 创建）")
     print("")
     print("【🧾 SLURM 模块 - 提交脚本生成】")
     print("   - python cp2kflow.py slurm                : 交互式生成 cp2k_slurm.sh (先展示节点 CPU/GPU/内存/状态，自动探测 .inp；可改分区/核数/内存/时限/CP2K 路径；支持 CP2KFLOW_* 环境变量)")

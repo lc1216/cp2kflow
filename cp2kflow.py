@@ -7,7 +7,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 # setup 只用标准库，必须在 numpy/ase 之前处理，便于在裸 Python 里先创建 conda 环境
 if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1].lower() == "setup":
     from setup_env import run_setup_workflow
-    run_setup_workflow(sys.argv[2] if len(sys.argv) > 2 else None)
+    run_setup_workflow()
     sys.exit(0)
 
 from help_menu import print_help_menu
