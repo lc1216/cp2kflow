@@ -9,7 +9,7 @@ from aimd.grad_common import (
     balance_charge,
     batch_submit,
     load_base_atoms,
-    load_geo_template,
+    load_cell_template,
     parse_dft_props,
     parse_q_map,
     prompt_removal_plan,
@@ -21,10 +21,10 @@ from aimd.utils import rebuild_inp_for_geo
 
 def run_aimd_grad_opt_workflow(target_dir="gradient_opt"):
     print("\n" + "=" * 68)
-    print("  阶段 1 (aimd_grad_opt): 批量扣原子 + 生成/提交 geo_opt")
+    print("  阶段 1 (aimd_grad_opt): 批量扣原子 + 生成/提交 cell_opt（晶胞+原子全弛豫）")
     print("=" * 68)
 
-    geo_lines = load_geo_template()
+    geo_lines = load_cell_template()
     base_atoms = load_base_atoms()
     inherited_uks, _ = parse_dft_props(geo_lines)
     q_map = parse_q_map(geo_lines)
@@ -36,7 +36,7 @@ def run_aimd_grad_opt_workflow(target_dir="gradient_opt"):
     os.makedirs(target, exist_ok=True)
 
     summary = [
-        f"阶段: geo_opt\n",
+        f"阶段: CELL_OPT\n",
         f"扣除元素: {matched}\n",
         f"基底总数: {total}\n",
         f"每次扣除: {step}\n",
@@ -61,8 +61,8 @@ def run_aimd_grad_opt_workflow(target_dir="gradient_opt"):
         atoms = base_atoms[keep]
         charge, mult, valence = balance_charge(atoms, q_map, inherited_uks)
 
-        inp_lines = rebuild_inp_for_geo(geo_lines, atoms, charge, mult, inherited_uks)
-        inp_path = os.path.join(sub, "geo_opt.inp")
+        inp_lines = rebuild_inp_for_geo(geo_lines, atoms, charge, mult, inherited_uks, relax_cell=True)
+        inp_path = os.path.join(sub, "cell_opt.inp")
         with open(inp_path, "w", encoding="utf-8") as f:
             f.writelines(inp_lines)
         ase_write(os.path.join(sub, "POSCAR"), atoms, format="vasp", direct=True)
@@ -71,8 +71,8 @@ def run_aimd_grad_opt_workflow(target_dir="gradient_opt"):
             shutil.copy2("cp2k_slurm.sh", os.path.join(sub, "cp2k_slurm.sh"))
             rewrite_slurm(
                 os.path.join(sub, "cp2k_slurm.sh"),
-                "geo_opt.inp",
-                "geo_opt.out",
+                "cell_opt.inp",
+                "cell_opt.out",
                 "grad_opt",
                 walltime,
             )
@@ -89,13 +89,13 @@ def run_aimd_grad_opt_workflow(target_dir="gradient_opt"):
         print(f"  [生成] {name}: 剩余 {len(atoms)} 原子, CHARGE={charge}, MULT={mult}")
         created.append(sub)
 
-    with open(os.path.join(target, "gradient_opt_records.txt"), "w", encoding="utf-8") as f:
+    with open(os.path.join(target, "gradient_cellopt_records.txt"), "w", encoding="utf-8") as f:
         f.writelines(summary)
 
     print(f"\n目录: {target}")
-    print(f"生成 {len(created)} 个 geo_opt 任务，跳过 {len(stages) - len(created)} 个已存在目录")
+    print(f"生成 {len(created)} 个 cell_opt 任务，跳过 {len(stages) - len(created)} 个已存在目录")
 
-    if created and ask_submit(len(created), "geo_opt"):
+    if created and ask_submit(len(created), "cell_opt"):
         batch_submit(created)
     else:
         print("未提交；可手动执行：")

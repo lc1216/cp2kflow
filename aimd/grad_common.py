@@ -5,26 +5,30 @@ import sys
 
 from common import ase_read, parse_last_frame
 
-GEO_TEMPLATE = "geo_opt.inp"
+CELL_TEMPLATE = "cell_opt.inp"
 
 
-def load_geo_template():
-    if not os.path.exists(GEO_TEMPLATE):
-        print(f"[错误] 未找到 {GEO_TEMPLATE}，请先在结构优化后的目录运行。")
+def load_cell_template():
+    if not os.path.exists(CELL_TEMPLATE):
+        print(f"[错误] 未找到 {CELL_TEMPLATE}，请先在结构优化后的目录运行。")
         sys.exit(1)
-    with open(GEO_TEMPLATE, "r", encoding="utf-8") as f:
+    with open(CELL_TEMPLATE, "r", encoding="utf-8") as f:
         return f.readlines()
 
 
 def load_base_atoms():
+    if os.path.exists("CONTCAR"):
+        print("  [结构] 使用 CONTCAR")
+        return ase_read("CONTCAR")
     atoms = parse_last_frame(".")
-    if atoms is None:
-        if os.path.exists("POSCAR"):
-            atoms = ase_read("POSCAR")
-        else:
-            print("[错误] 未找到 POSCAR 或可读取的轨迹文件。")
-            sys.exit(1)
-    return atoms
+    if atoms is not None:
+        print("  [结构] 使用轨迹最后一帧")
+        return atoms
+    if os.path.exists("POSCAR"):
+        print("  [结构] 使用 POSCAR")
+        return ase_read("POSCAR")
+    print("[错误] 未找到 CONTCAR / POSCAR / 轨迹文件。")
+    sys.exit(1)
 
 
 def parse_q_map(lines):

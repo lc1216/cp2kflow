@@ -216,15 +216,16 @@ def rebuild_inp_for_aimd(orig_lines, current_atoms, steps, timestep, temp, ensem
         
     return final_lines
 
-def rebuild_inp_for_geo(orig_lines, current_atoms, final_charge, final_mult, inherited_uks):
-    """把母版 geo_opt.inp 的坐标替换为扣原子后的结构，保留 &GEO_OPT 控制流。"""
+def rebuild_inp_for_geo(orig_lines, current_atoms, final_charge, final_mult, inherited_uks,
+                        relax_cell=False):
+    """替换扣原子后的坐标/晶胞；relax_cell=True 时生成 CELL_OPT，否则 GEO_OPT。"""
     final_lines = []
     idx = 0
     in_global = False
     in_subsys = False
+    in_cell = False
     skip_coord = False
     in_dft = False
-    saw_geo_opt = False
 
     while idx < len(orig_lines):
         line = orig_lines[idx]
@@ -237,11 +238,11 @@ def rebuild_inp_for_geo(orig_lines, current_atoms, final_charge, final_mult, inh
             continue
         if in_global:
             if s.startswith("RUN_TYPE"):
-                final_lines.append("  RUN_TYPE GEO_OPT\n")
+                final_lines.append("  RUN_TYPE CELL_OPT\n" if relax_cell else "  RUN_TYPE GEO_OPT\n")
                 idx += 1
                 continue
             if s.startswith("PROJECT"):
-                final_lines.append("  PROJECT geo_opt\n")
+                final_lines.append("  PROJECT cell_opt\n" if relax_cell else "  PROJECT geo_opt\n")
                 idx += 1
                 continue
             if s.startswith("&END GLOBAL"):
@@ -259,6 +260,22 @@ def rebuild_inp_for_geo(orig_lines, current_atoms, final_charge, final_mult, inh
             idx += 1
             continue
         if in_subsys:
+            if s.startswith("&CELL") and not s.startswith("&END"):
+                in_cell = True
+                final_lines.append("    &CELL\n")
+                labels = ("A", "B", "C")
+                for label, vec in zip(labels, current_atoms.cell):
+                    final_lines.append(
+                        f"      {label} {vec[0]:.10f} {vec[1]:.10f} {vec[2]:.10f}\n"
+                    )
+                final_lines.append("    &END CELL\n")
+                idx += 1
+                continue
+            if in_cell:
+                if s.startswith("&END CELL"):
+                    in_cell = False
+                idx += 1
+                continue
             if s.startswith("&COORD"):
                 skip_coord = True
                 final_lines.append("    &COORD\n")
@@ -304,26 +321,46 @@ def rebuild_inp_for_geo(orig_lines, current_atoms, final_charge, final_mult, inh
 
         if s.startswith("&MOTION"):
             final_lines.append(line)
-            # 保留母版 &GEO_OPT；若母版是 &CELL_OPT，则换装为 &GEO_OPT
             idx += 1
             converted = False
             while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END MOTION"):
                 ml = orig_lines[idx]
                 mu = ml.strip().upper()
-                if mu.startswith("&CELL_OPT"):
-                    final_lines.append(ml.replace("&CELL_OPT", "&GEO_OPT"))
+                if mu.startswith("&CONSTRAINT"):
+                    while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END CONSTRAINT"):
+                        idx += 1
+                    idx += 1
+                    continue
+                if mu.startswith("&GEO_OPT"):
+                    if relax_cell:
+                        final_lines.append(ml.replace("&GEO_OPT", "&CELL_OPT"))
+                    else:
+                        final_lines.append(ml)
+                    converted = True
+                elif mu.startswith("&END GEO_OPT"):
+                    if relax_cell:
+                        final_lines.append(ml.replace("&END GEO_OPT", "&END CELL_OPT"))
+                    else:
+                        final_lines.append(ml)
+                elif mu.startswith("&CELL_OPT"):
+                    if relax_cell:
+                        final_lines.append(ml)
+                    else:
+                        final_lines.append(ml.replace("&CELL_OPT", "&GEO_OPT"))
                     converted = True
                 elif mu.startswith("&END CELL_OPT"):
-                    final_lines.append(ml.replace("&END CELL_OPT", "&END GEO_OPT"))
-                elif mu.startswith("&GEO_OPT") or mu.startswith("&END GEO_OPT"):
-                    final_lines.append(ml)
-                    if mu.startswith("&GEO_OPT"):
-                        converted = True
+                    if relax_cell:
+                        final_lines.append(ml)
+                    else:
+                        final_lines.append(ml.replace("&END CELL_OPT", "&END GEO_OPT"))
                 else:
                     final_lines.append(ml)
                 idx += 1
             if not converted:
-                final_lines.append("  &GEO_OPT\n    MAX_ITER 200\n  &END GEO_OPT\n")
+                if relax_cell:
+                    final_lines.append("  &CELL_OPT\n    MAX_ITER 200\n  &END CELL_OPT\n")
+                else:
+                    final_lines.append("  &GEO_OPT\n    MAX_ITER 200\n  &END GEO_OPT\n")
             if idx < len(orig_lines):
                 final_lines.append(orig_lines[idx])
                 idx += 1
@@ -333,4 +370,28 @@ def rebuild_inp_for_geo(orig_lines, current_atoms, final_charge, final_mult, inh
         idx += 1
 
     return final_lines
+
+def replace_cell_block(lines, cell):
+    """把 &CELL 块替换为给定晶胞，供 CELL_OPT 后的 AIMD 使用。"""
+    if cell is None:
+        return lines
+    out = []
+    idx = 0
+    while idx < len(lines):
+        line = lines[idx]
+        s = line.split("#")[0].strip().upper()
+        if s.startswith("&CELL") and not s.startswith("&END"):
+            out.append(line)
+            labels = ("A", "B", "C")
+            for label, vec in zip(labels, cell):
+                out.append(f"      {label} {vec[0]:.10f} {vec[1]:.10f} {vec[2]:.10f}\n")
+            while idx < len(lines) and not lines[idx].strip().upper().startswith("&END CELL"):
+                idx += 1
+            if idx < len(lines):
+                out.append(lines[idx])
+            idx += 1
+            continue
+        out.append(line)
+        idx += 1
+    return out
 

@@ -17,21 +17,22 @@ from aimd.grad_common import (
     parse_q_map,
     rewrite_slurm,
 )
-from aimd.utils import rebuild_inp_for_aimd
+from aimd.utils import rebuild_inp_for_aimd, replace_cell_block
 
 
-def _geo_done(sub):
-    out = os.path.join(sub, "geo_opt.out")
+def _cell_done(sub):
+    out = os.path.join(sub, "cell_opt.out")
     if not os.path.exists(out):
-        return False, "缺少 geo_opt.out"
+        return False, "缺少 cell_opt.out"
     with open(out, "r", encoding="utf-8", errors="ignore") as f:
         text = f.read().lower()
-    if "geometry optimization completed" not in text:
+    if ("cell optimization completed" not in text
+            and "geometry optimization completed" not in text):
         if "maximum number of optimization steps reached" in text:
             return False, "达到最大优化步数但未收敛"
-        return False, "geo_opt 尚未完成/未收敛"
-    if not os.path.exists(os.path.join(sub, "geo_opt-pos-1.xyz")):
-        return False, "缺少 geo_opt-pos-1.xyz"
+        return False, "cell_opt 尚未完成/未收敛"
+    if not os.path.exists(os.path.join(sub, "cell_opt-pos-1.xyz")):
+        return False, "缺少 cell_opt-pos-1.xyz"
     return True, ""
 
 
@@ -54,7 +55,7 @@ def run_aimd_grad_aimd_workflow(target_dir="gradient_opt"):
         print(f"[错误] {target} 下没有 grad_* 目录")
         sys.exit(1)
 
-    geo_inp = os.path.join(subs[0], "geo_opt.inp")
+    geo_inp = os.path.join(subs[0], "cell_opt.inp")
     if not os.path.exists(geo_inp):
         print(f"[错误] 缺少 {geo_inp}")
         sys.exit(1)
@@ -129,20 +130,20 @@ def run_aimd_grad_aimd_workflow(target_dir="gradient_opt"):
             skipped += 1
             continue
 
-        done, reason = _geo_done(sub)
+        done, reason = _cell_done(sub)
         if not done:
             print(f"  [跳过] {name}: {reason}")
             summary.append(f"[{name}] 跳过：{reason}\n")
             skipped += 1
             continue
 
-        geo_path = os.path.join(sub, "geo_opt.inp")
+        geo_path = os.path.join(sub, "cell_opt.inp")
         with open(geo_path, "r", encoding="utf-8") as f:
             lines = f.readlines()
-        cell = parse_cell_from_inp(geo_path)
-        atoms = parse_last_frame_with_explicit_cell(sub, cell) if cell else None
+        atoms = parse_last_frame(sub)
         if atoms is None:
-            atoms = parse_last_frame(sub)
+            cell = parse_cell_from_inp(geo_path)
+            atoms = parse_last_frame_with_explicit_cell(sub, cell) if cell else None
         if atoms is None:
             print(f"  [跳过] {name}: 无法读取优化后结构")
             summary.append(f"[{name}] 跳过：无法读取优化后结构\n")
@@ -170,6 +171,7 @@ def run_aimd_grad_aimd_workflow(target_dir="gradient_opt"):
             baro_press=baro_press,
             baro_timecon=baro_timecon,
         )
+        inp_lines = replace_cell_block(inp_lines, atoms.cell)
         inp_path = os.path.join(sub, "aimd.inp")
         with open(inp_path, "w", encoding="utf-8") as f:
             f.writelines(inp_lines)
