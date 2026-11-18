@@ -15,7 +15,7 @@ if __name__ == "__main__" and len(sys.argv) >= 2 and sys.argv[1].lower() == "set
 from setup_env import load_env_file
 
 if _cli_mode == "gpu" and len(sys.argv) > 1 and sys.argv[1].lower() == "slurm":
-    load_env_file(os.path.join(os.path.expanduser("~"), ".cp2kflow", "env_gpu.sh"))
+    load_env_file(os.path.join(os.path.expanduser("~"), ".cp2kflow", "env_gpu.sh"), override=True)
 else:
     load_env_file()
 

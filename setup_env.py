@@ -161,7 +161,7 @@ def _multiwfn_dirs():
     return dirs
 
 
-def load_env_file(path=None):
+def load_env_file(path=None, override=False):
     """把 ~/.cp2kflow/env.sh 读入当前 Python 进程。
 
     这样即使没有在 shell 里 source，cp2kflow 的 slurm/cell 也能拿到服务器配置。
@@ -190,6 +190,8 @@ def load_env_file(path=None):
             val = os.path.expandvars(val)
             if key == "PATH":
                 os.environ["PATH"] = val
+            elif override:
+                os.environ[key] = val
             else:
                 os.environ.setdefault(key, val)
 

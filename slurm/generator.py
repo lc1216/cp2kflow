@@ -66,9 +66,15 @@ def render_cp2k_slurm(**overrides):
         f"#SBATCH -p {values['PARTITION']}                 # 分区（队列）"
         if values["PARTITION"] else "# 未指定分区，使用集群默认分区"
     )
+    gres = values["GRES"].strip()
+    if gres.isdigit():
+        gres = f"gpu:{gres}"
+    elif gres and ":" not in gres:
+        gres = f"gpu:{gres}"
+    values["GRES"] = gres
     values["GRES_LINE"] = (
-        f"#SBATCH --gres={values['GRES']}                 # GPU 申请"
-        if values["GRES"] else "# 未指定 GPU GRES（CPU 作业）"
+        f"#SBATCH --gres={gres}                 # GPU 申请"
+        if gres else "# 未指定 GPU GRES（CPU 作业）"
     )
     values["ACCOUNT_LINE"] = (
         f"#SBATCH -A {values['ACCOUNT']}                 # 账户/项目名"
@@ -170,7 +176,7 @@ def _ask_memory(prompt, default):
 def run_slurm_workflow(gpu=False):
     if gpu:
         gpu_env = os.path.join(os.path.expanduser("~"), ".cp2kflow", "env_gpu.sh")
-        load_env_file(gpu_env)
+        load_env_file(gpu_env, override=True)
         os.environ["CP2KFLOW_ENV_FILE"] = gpu_env
         os.environ.setdefault("CP2KFLOW_GRES", "gpu:1")
 
