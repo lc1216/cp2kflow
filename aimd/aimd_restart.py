@@ -8,7 +8,7 @@
 - 读 aimd-1.restart / aimd.inp 里的 &MD STEPS，得到预设总步数；
 - 读 aimd-1.ener / aimd.out 最后一步，得到已完成步数；
 - 新建 <目录>_restart（已存在则加 _2），复制 restart/wfn/基组/提交脚本；
-- 把 restart 输入里的 STEPS 固定为“原总步数”，CP2K 只补跑剩余部分；
+- 把 restart 输入里的 STEPS 写成“剩余步数”（CP2K 的 STEPS 是从 STEP_START_VAL 起再跑的步数，不是总步数）；
 - 自动 sbatch 提交。
 """
 
@@ -105,7 +105,7 @@ def _unique_dir(base):
     return f"{base}_{i}"
 
 
-def _rewrite_restart(path, total_steps, wfn_name):
+def _rewrite_restart(path, steps_to_run, wfn_name):
     lines = _read_text(path).splitlines()
     out = []
     in_md = False
@@ -121,14 +121,14 @@ def _rewrite_restart(path, total_steps, wfn_name):
             continue
         if in_md and upper.startswith("&END MD"):
             if not saw_steps:
-                out.append(f"    STEPS {total_steps}")
+                out.append(f"    STEPS {steps_to_run}")
             in_md = False
             out.append(line)
             continue
 
         if in_md and upper.startswith("STEPS"):
             indent = line[:len(line) - len(line.lstrip())]
-            out.append(f"{indent}STEPS {total_steps}")
+            out.append(f"{indent}STEPS {steps_to_run}")
             saw_steps = True
             continue
 
@@ -230,14 +230,14 @@ def run_aimd_restart_workflow(src_dir="."):
             shutil.copy2(p, os.path.join(target, name))
 
     # 基组/赝势如果是相对路径，复制后同目录可用
-    _rewrite_restart(os.path.join(target, "aimd-1.restart"), total, "aimd-RESTART.wfn" if wfn else "")
+    _rewrite_restart(os.path.join(target, "aimd-1.restart"), remaining, "aimd-RESTART.wfn" if wfn else "")
     slurm = os.path.join(target, "cp2k_slurm.sh")
     if os.path.exists(slurm):
         _rewrite_slurm(slurm, "aimd_restart.out")
 
     print(f"\n  新目录      : {target}")
     start = completed + 1
-    print(f"  restart STEPS 已固定为 {total}，CP2K 将从第 {start} 步开始，补跑 {remaining} 步")
+    print(f"  restart STEPS 已设为剩余 {remaining} 步，CP2K 将从第 {start} 步开始，跑到第 {total} 步")
 
     if not os.path.exists(slurm):
         print("\n[提示] 目标目录没有 cp2k_slurm.sh，请手动提交：")
