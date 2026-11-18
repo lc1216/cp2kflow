@@ -97,6 +97,10 @@ def remove_block(lines, tag):
     return out
 
 
+def remove_keyword(lines, key):
+    return [line for line in lines if not line.strip().upper().startswith(key.upper())]
+
+
 def make_single(lines):
     out = []
     for line in lines:
@@ -135,7 +139,7 @@ def set_eps(lines, key, value):
 
 
 variants = {}
-base_single = make_single(base_lines)
+base_single = make_single(remove_keyword(base_lines, 'CHOLESKY'))
 variants['A_original_single'] = base_single
 
 b = add_scf_line(base_single, 'CHOLESKY OFF')
