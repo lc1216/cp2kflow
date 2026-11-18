@@ -215,3 +215,122 @@ def rebuild_inp_for_aimd(orig_lines, current_atoms, steps, timestep, temp, ensem
         idx += 1
         
     return final_lines
+
+def rebuild_inp_for_geo(orig_lines, current_atoms, final_charge, final_mult, inherited_uks):
+    """把母版 geo_opt.inp 的坐标替换为扣原子后的结构，保留 &GEO_OPT 控制流。"""
+    final_lines = []
+    idx = 0
+    in_global = False
+    in_subsys = False
+    skip_coord = False
+    in_dft = False
+    saw_geo_opt = False
+
+    while idx < len(orig_lines):
+        line = orig_lines[idx]
+        s = line.split("#")[0].strip().upper()
+
+        if s.startswith("&GLOBAL"):
+            in_global = True
+            final_lines.append(line)
+            idx += 1
+            continue
+        if in_global:
+            if s.startswith("RUN_TYPE"):
+                final_lines.append("  RUN_TYPE GEO_OPT\n")
+                idx += 1
+                continue
+            if s.startswith("PROJECT"):
+                final_lines.append("  PROJECT geo_opt\n")
+                idx += 1
+                continue
+            if s.startswith("&END GLOBAL"):
+                in_global = False
+                final_lines.append(line)
+                idx += 1
+                continue
+            final_lines.append(line)
+            idx += 1
+            continue
+
+        if s.startswith("&SUBSYS"):
+            in_subsys = True
+            final_lines.append(line)
+            idx += 1
+            continue
+        if in_subsys:
+            if s.startswith("&COORD"):
+                skip_coord = True
+                final_lines.append("    &COORD\n")
+                for atom in current_atoms:
+                    final_lines.append(
+                        f"      {atom.symbol:<10}    {atom.position[0]:>14.8f}    "
+                        f"{atom.position[1]:>14.8f}    {atom.position[2]:>14.8f}\n"
+                    )
+                final_lines.append("    &END COORD\n")
+                idx += 1
+                continue
+            if skip_coord:
+                if s.startswith("&END COORD"):
+                    skip_coord = False
+                idx += 1
+                continue
+            if s.startswith("&END SUBSYS"):
+                in_subsys = False
+                final_lines.append(line)
+                idx += 1
+                continue
+            final_lines.append(line)
+            idx += 1
+            continue
+
+        if s.startswith("&DFT") and not s.startswith("&END"):
+            in_dft = True
+            final_lines.append(line)
+            final_lines.append(f"    CHARGE          {final_charge}\n")
+            final_lines.append(f"    MULTIPLICITY    {final_mult}\n")
+            final_lines.append(f"    UKS             {' .TRUE.' if inherited_uks else ' .FALSE.'}\n")
+            idx += 1
+            continue
+        if in_dft:
+            if s.startswith("CHARGE") or s.startswith("MULTIPLICITY") or s.startswith("UKS"):
+                idx += 1
+                continue
+            if s.startswith("&END DFT"):
+                in_dft = False
+            final_lines.append(line)
+            idx += 1
+            continue
+
+        if s.startswith("&MOTION"):
+            final_lines.append(line)
+            # 保留母版 &GEO_OPT；若母版是 &CELL_OPT，则换装为 &GEO_OPT
+            idx += 1
+            converted = False
+            while idx < len(orig_lines) and not orig_lines[idx].strip().upper().startswith("&END MOTION"):
+                ml = orig_lines[idx]
+                mu = ml.strip().upper()
+                if mu.startswith("&CELL_OPT"):
+                    final_lines.append(ml.replace("&CELL_OPT", "&GEO_OPT"))
+                    converted = True
+                elif mu.startswith("&END CELL_OPT"):
+                    final_lines.append(ml.replace("&END CELL_OPT", "&END GEO_OPT"))
+                elif mu.startswith("&GEO_OPT") or mu.startswith("&END GEO_OPT"):
+                    final_lines.append(ml)
+                    if mu.startswith("&GEO_OPT"):
+                        converted = True
+                else:
+                    final_lines.append(ml)
+                idx += 1
+            if not converted:
+                final_lines.append("  &GEO_OPT\n    MAX_ITER 200\n  &END GEO_OPT\n")
+            if idx < len(orig_lines):
+                final_lines.append(orig_lines[idx])
+                idx += 1
+            continue
+
+        final_lines.append(line)
+        idx += 1
+
+    return final_lines
+

@@ -714,6 +714,7 @@ write_cp2k_slurm("cp2k_slurm.sh", overwrite=True,
 | 2026-11-13（第 24 轮） | 新增 `aimd_merge` 续算合并 | 读续算目录 `aimd-1.restart` 的 `STEP_START_VAL` 得起点；在 <主目录>_merged 中新生成 `aimd-1.ener`/`aimd-1.cell`/`aimd-pos-1.xyz`/`aimd.out`，主目录只取起点前、续算目录只取起点后，源目录只读。 |
 | 2026-11-16（第 25 轮） | `aimd_merge` 支持重复更新与打包 | 输出目录已存在时进入更新模式，直接覆盖四个数据文件与 `merged.tar.gz`；按 `aimd-1.ener` 实际第一条数据步合并（不再用最新 `STEP_START_VAL`），避免 6001–11000 被丢弃；打包文件内含 ener/cell/xyz/out。 |
 | 2026-11-17（第 26 轮） | `slurm` 生成器支持跨服务器环境变量 | `CP2KFLOW_<KEY>` 覆盖 `DEFAULTS`；`CP2K_SETUP`/`PARTITION`/`ACCOUNT` 可为空；模板把 `source`、`#SBATCH -p/-A` 改为条件行，适配另一台 CP2K 2026.1 的 `build/bin/cp2k.psmp`。 |
+| 2026-11-18（第 27 轮） | 拆分 `aimd_grad` 为两阶段 | `aimd_grad_opt` 批量扣原子并生成/提交 `geo_opt`；`aimd_grad_aimd` 检查 `geo_opt.out` 是否 `GEOMETRY OPTIMIZATION COMPLETED`，未收敛或已有 `aimd.inp` 跳过；两阶段均可批量提交，旧 `aimd_grad` 保留原行为。 |
 | 2026-11-02（第 5 轮） | AIMD 收敛门禁改为 eV 输入 | `aimd_single` 与 `aimd_grad` 统一按 eV 提问 `EPS_SCF`，默认 1.0E-5 eV；经 `common.ev_to_hartree()` 换算后，仍以 Ha 写入 `&SCF` 与 `&OUTER_SCF`。`EPS_DEFAULT` / `CUTOFF` 等非能量量纲参数保持母版继承。 |
 | 2026-11-02（第 4 轮） | `aimd_single` 支持默认目录与更稳的前置 | 不传文件夹时自动用 `aimd_<温度>`（默认 300 → `aimd_300`）；母版缺失时回退 `cell_opt.inp`，结构回退 `CONTCAR`/`POSCAR`；缺文件时给出中文错误而不是裸 `exit`；无 `cp2k_slurm.sh` 时提示先用 `slurm` 生成。 |
 | 2026-11-02（第 3 轮） | 新增 `slurm` 生成器 | 新建 `slurm/` 包（`template.sh` + `generator.py` + `__init__.py`）：`python cp2kflow.py slurm` 交互式生成当前目录的 `cp2k_slurm.sh`，也可用 `write_cp2k_slurm(...)` 静默生成；统一 LF、带覆盖保护与占位符校验。 |
