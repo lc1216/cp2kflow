@@ -207,7 +207,7 @@ def run_aimd_grad_workflow(target_dir="gradient_md"):
         f"梯度每次扣除步长: {step_del}\n",
         f"梯度起始模式 (Mode): {mode_choice} ({'标准全量递减' if mode_choice == '0' else '首次预扣1个翻转奇偶性'})\n",
         f"伪随机种子 RANDOM_SEED: {seed_val}\n",
-        f"SCF 收敛标准: {eps_scf_ev_str} eV ({eps_scf_val} Hartree)\n",
+        f"SCF 收敛标准: {eps_scf_raw} ({eps_scf_val} Hartree)\n",
         f"Slurm 计算时限: {chosen_walltime}\n",
         "=" * 60 + "\n"
     ]
