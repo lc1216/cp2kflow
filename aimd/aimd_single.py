@@ -4,7 +4,7 @@ import random
 import re
 import subprocess
 from common import ase_read, ase_write, parse_last_frame, ev_to_hartree, stage_relative_data_files, parse_eps_scf
-from aimd.utils import rebuild_inp_for_aimd
+from aimd.utils import rebuild_inp_for_aimd, replace_cell_block
 
 def run_aimd_single_workflow(target_dir=None):
     print("\n==================================================")
@@ -183,6 +183,8 @@ def run_aimd_single_workflow(target_dir=None):
     aimd_inp_content = rebuild_inp_for_aimd(geo_inp_lines, optimized_atoms, steps, timestep, temp, ensemble, scf_choice, 
                                             final_charge, final_mult, inherited_uks, print_forces,
                                             print_freq, restart_freq, backup_copies, csvr_timecon, eps_scf_val, baro_press, baro_timecon)
+    # 用所选结构（CONTCAR/POSCAR/轨迹）的晶胞替换母版 &CELL
+    aimd_inp_content = replace_cell_block(aimd_inp_content, optimized_atoms.cell)
     if os.path.exists(target_dir):
         print(f"  ⚠️  [目录已存在]: {target_dir} 中的 aimd.inp 将被覆盖。")
     os.makedirs(target_dir, exist_ok=True)
