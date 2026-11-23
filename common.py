@@ -191,7 +191,9 @@ def parse_eps_scf(text, default_ev=1.0e-5):
     返回 ``(hartree, unit)``，unit 为 ``"eV"`` 或 ``"Ha"``。
     """
     s = str(text).strip().replace(" ", "")
-    m = re.match(r"^([0-9.eE+\-]+)([A-Za-z.]*)$", s)
+    # 数字部分只允许一个指数标记，避免把 eV 的 e 吃进数字
+    number = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+    m = re.match(rf"^({number})([A-Za-z.]*)$", s)
     if not m:
         raise ValueError(f"无法解析 EPS_SCF: {text!r}")
     value = float(m.group(1))
