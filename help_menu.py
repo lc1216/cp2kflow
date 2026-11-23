@@ -32,7 +32,7 @@ def print_help_menu():
     print("【🔬 AIMD 模块 - 高阶动力学反应模拟】")
     print("    [前置依赖说明]: 运行以下动力学命令前，须确保已完成结构优化 (生成 geo_opt.inp 并计算完成)，")
     print("                   AIMD 模块将自动寻找并读取优化收敛后的结构文件 (geo_opt-1.restart)。")
-    print("    - python cp2kflow.py aimd_single [文件夹] : 单点缺陷动力学特异化造样 (文件夹缺省为 aimd_<温度>；EPS_SCF 按 eV 输入、写入 .inp 自动转 Ha；支持定点/随机空位剔除，注入 ASPC 外推机制、CSVR 控温与 Slurm 自动递交)")
+    print("    - python cp2kflow.py aimd_single [文件夹] : 单点缺陷动力学特异化造样 (可选 CONTCAR/POSCAR/轨迹末帧作为初始结构；文件夹缺省为 aimd_<温度>；EPS_SCF 按 eV 输入、写入 .inp 自动转 Ha；支持定点/随机空位剔除，注入 ASPC 外推机制、CSVR 控温与 Slurm 自动递交)")
     print("    - python cp2kflow.py aimd_grad   [文件夹] : 梯度累计扣取批量 AIMD (支持 0/1 奇偶模式、阶梯步长累计裁剪、随机种子死锁与 eV 门禁)")
     print("    - python cp2kflow.py aimd_grad_opt [目录]  : 阶段 1：批量扣原子并生成/提交 cell_opt 全弛豫（默认 gradient_opt）")
     print("    - python cp2kflow.py aimd_grad_aimd [目录] : 阶段 2：检查 cell_opt 收敛后生成/提交 AIMD（未收敛跳过，已有文件不覆盖）")

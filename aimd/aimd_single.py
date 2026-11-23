@@ -24,17 +24,40 @@ def run_aimd_single_workflow(target_dir=None):
     if geo_template != "geo_opt.inp":
         print(f"  ⚠️  [母版回退]: 未找到 geo_opt.inp，临时改用 {geo_template} 作为电子步/基组模板（建议先跑 geo 做固定单胞弛豫）。")
 
-    # 结构来源：轨迹末帧 -> CONTCAR -> POSCAR
-    optimized_atoms = parse_last_frame(".")
-    if optimized_atoms is None:
-        for candidate in ("CONTCAR", "POSCAR"):
-            if os.path.exists(candidate):
-                optimized_atoms = ase_read(candidate)
-                print(f"  ➔ [结构来源]: 从 {candidate} 读取优化后结构")
-                break
-    if optimized_atoms is None:
-        print("[错误] 未找到任何可用结构文件（*.cell + *.xyz 轨迹、CONTCAR 或 POSCAR）！")
+    # 结构来源：交互选择 CONTCAR / POSCAR / 轨迹末帧
+    structure_options = []
+    if os.path.isfile("CONTCAR"):
+        structure_options.append(("CONTCAR", "CONTCAR 文件"))
+    if os.path.isfile("POSCAR"):
+        structure_options.append(("POSCAR", "POSCAR 文件"))
+    trajectory_atoms = parse_last_frame(".")
+    if trajectory_atoms is not None:
+        structure_options.append(("TRAJECTORY", "轨迹最后一帧"))
+
+    if not structure_options:
+        print("[错误] 未找到任何可用结构文件（CONTCAR、POSCAR 或 *.cell + *.xyz 轨迹）！")
         sys.exit(1)
+
+    print("\n[结构来源选择]")
+    for i, (key, label) in enumerate(structure_options, 1):
+        print(f"  [{i}] {label}")
+
+    default_idx = "1"
+    if not os.path.isfile("CONTCAR") and os.path.isfile("POSCAR"):
+        default_idx = str(next(i for i, x in enumerate(structure_options, 1) if x[0] == "POSCAR"))
+
+    choice = input(f"  -> 请选择结构来源 [默认 {default_idx}]: ").strip() or default_idx
+    try:
+        selected_key, selected_label = structure_options[int(choice) - 1]
+    except (ValueError, IndexError):
+        print(f"[错误] 无效选择: {choice}")
+        sys.exit(1)
+
+    if selected_key == "TRAJECTORY":
+        optimized_atoms = trajectory_atoms
+    else:
+        optimized_atoms = ase_read(selected_key)
+    print(f"  ➔ [结构来源]: {selected_label}")
 
     with open(geo_template, 'r', encoding='utf-8') as f: geo_inp_lines = f.readlines()
         
