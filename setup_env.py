@@ -322,8 +322,10 @@ def run_setup_workflow(mode="cpu"):
         lines.append(f"export Multiwfnpath={shlex.quote(mw_dir)}")
     cuda_dirs = _cuda_runtime_lib_dirs() if is_gpu else []
     if cuda_dirs:
+        # 系统 libgomp 必须排在 HPC SDK 的 libnvomp 前面
         lines.append(
-            "export LD_LIBRARY_PATH=" + ":".join(cuda_dirs) + ':"$LD_LIBRARY_PATH"'
+            "export LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu:"
+            + ":".join(cuda_dirs) + ':"$LD_LIBRARY_PATH"'
         )
     with open(env_path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
