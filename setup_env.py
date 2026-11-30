@@ -327,6 +327,8 @@ def run_setup_workflow(mode="cpu"):
             "export LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu:"
             + ":".join(cuda_dirs) + ':"$LD_LIBRARY_PATH"'
         )
+    else:
+        lines.append('export LD_LIBRARY_PATH=/usr/lib/x86_64-linux-gnu:"$LD_LIBRARY_PATH"')
     with open(env_path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
 
