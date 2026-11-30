@@ -92,6 +92,22 @@ def _setup_script(binary):
     return p if os.path.isfile(p) else ""
 
 
+def _cuda_runtime_lib_dirs():
+    """找 libnvrtc-builtins 所在目录，供 GPU JIT 使用。"""
+    pats = [
+        "/opt/nvidia/hpc_sdk/*/*/cuda/*/targets/x86_64-linux/lib",
+        "/opt/nvidia/hpc_sdk/*/*/cuda/*/lib64",
+        "/usr/local/cuda*/targets/x86_64-linux/lib",
+        "/usr/local/cuda*/lib64",
+    ]
+    dirs = []
+    for pat in pats:
+        for d in glob.glob(pat):
+            if glob.glob(os.path.join(d, "libnvrtc-builtins.so*")):
+                dirs.append(d)
+    return sorted(set(dirs))
+
+
 def _mpirun():
     for name in ("mpirun",):
         p = shutil.which(name)
@@ -235,8 +251,8 @@ def run_setup_workflow(mode="cpu"):
 
     setup = os.environ.get("CP2KFLOW_CP2K_SETUP")
     if setup is None:
-        # 默认自动使用 CP2K 工具链的 setup；不想用时显式 export 为空字符串
-        setup = _setup_script(binary)
+        # 运行阶段只在 ldd 缺库时才 source toolchain setup；新 GPU 构建通常不需要
+        setup = _setup_script(binary) if _needs_setup(binary) else ""
     setup = setup.strip()
 
     mpirun = os.environ.get("CP2KFLOW_MPI_LAUNCHER", "").strip() or _mpirun()
@@ -275,6 +291,9 @@ def run_setup_workflow(mode="cpu"):
     print(f"  GRES      : {gres or '(空，CPU 作业)'}")
     if mw_dir:
         print(f"  Multiwfnpath: {mw_dir}")
+    cuda_dirs = _cuda_runtime_lib_dirs() if is_gpu else []
+    if cuda_dirs:
+        print(f"  CUDA libs : {':'.join(cuda_dirs)}")
 
     env_dir = os.path.join(HOME, ".cp2kflow")
     os.makedirs(env_dir, exist_ok=True)
@@ -301,6 +320,11 @@ def run_setup_workflow(mode="cpu"):
     ]
     if mw_dir:
         lines.append(f"export Multiwfnpath={shlex.quote(mw_dir)}")
+    cuda_dirs = _cuda_runtime_lib_dirs() if is_gpu else []
+    if cuda_dirs:
+        lines.append(
+            "export LD_LIBRARY_PATH=" + ":".join(cuda_dirs) + ':"$LD_LIBRARY_PATH"'
+        )
     with open(env_path, "w", encoding="utf-8", newline="\n") as f:
         f.write("\n".join(lines) + "\n")
 

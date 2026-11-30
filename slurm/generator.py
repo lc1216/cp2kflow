@@ -40,6 +40,11 @@ ENV_PREFIX = "CP2KFLOW_"
 
 def _default(key):
     """环境变量优先，便于在不同服务器复用同一份代码。"""
+    if key == "CP2K_DATA_DIR":
+        for name in ("CP2KFLOW_CP2K_DATA", "CP2KFLOW_CP2K_DATA_DIR", "CP2K_DATA_DIR"):
+            value = os.environ.get(name)
+            if value:
+                return value
     return os.environ.get(ENV_PREFIX + key, DEFAULTS[key])
 
 
