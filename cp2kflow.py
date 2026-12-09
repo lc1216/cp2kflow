@@ -1,4 +1,5 @@
 import os
+import shutil
 import sys
 
 # 确保脚本根目录加入 Python 搜索路径
@@ -41,7 +42,33 @@ if __name__ == "__main__":
     # 🟢 核心命令路由控制枢纽
     # =========================================================================
     if cmd_arg == 'cell':
-        run_cell_opt_workflow()
+        cell_target = sys.argv[2] if len(sys.argv) > 2 else None
+        if cell_target:
+            src_dir = os.getcwd()
+            target_dir = os.path.abspath(cell_target)
+            os.makedirs(target_dir, exist_ok=True)
+
+            dst_poscar = os.path.join(target_dir, "POSCAR")
+            if not os.path.exists(dst_poscar):
+                copied = False
+                for name in ("CONTCAR", "POSCAR"):
+                    src = os.path.join(src_dir, name)
+                    if os.path.isfile(src):
+                        shutil.copy2(src, dst_poscar)
+                        print(f"  ➔ [结构复制]: {src} -> {dst_poscar}")
+                        copied = True
+                        break
+                if not copied:
+                    print("[错误] 当前目录没有 CONTCAR 或 POSCAR，无法创建 cell 任务目录。")
+                    sys.exit(1)
+
+            os.chdir(target_dir)
+            try:
+                run_cell_opt_workflow()
+            finally:
+                os.chdir(src_dir)
+        else:
+            run_cell_opt_workflow()
     elif cmd_arg == 'geo':
         run_geo_opt_workflow()
     elif cmd_arg == 'dos':
