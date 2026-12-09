@@ -372,15 +372,26 @@ def rebuild_inp_for_geo(orig_lines, current_atoms, final_charge, final_mult, inh
     return final_lines
 
 def replace_cell_block(lines, cell):
-    """把 &CELL 块替换为给定晶胞，供 CELL_OPT 后的 AIMD 使用。"""
+    """把 &SUBSYS 内的 &CELL 替换为给定晶胞；不碰 &PRINT &CELL。"""
     if cell is None:
         return lines
     out = []
     idx = 0
+    in_subsys = False
     while idx < len(lines):
         line = lines[idx]
         s = line.split("#")[0].strip().upper()
-        if s.startswith("&CELL") and not s.startswith("&END"):
+        if s.startswith("&SUBSYS"):
+            in_subsys = True
+            out.append(line)
+            idx += 1
+            continue
+        if s.startswith("&END SUBSYS"):
+            in_subsys = False
+            out.append(line)
+            idx += 1
+            continue
+        if in_subsys and s.startswith("&CELL") and not s.startswith("&END"):
             out.append(line)
             labels = ("A", "B", "C")
             for label, vec in zip(labels, cell):
@@ -394,4 +405,3 @@ def replace_cell_block(lines, cell):
         out.append(line)
         idx += 1
     return out
-
