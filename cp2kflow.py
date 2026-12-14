@@ -21,6 +21,7 @@ else:
     load_env_file()
 
 from help_menu import print_help_menu
+from packer import run_pack_workflow
 from opt import run_cell_opt_workflow, run_geo_opt_workflow
 from aimd import (run_aimd_single_workflow, run_aimd_grad_workflow, run_aimd_restart_workflow, run_aimd_merge_workflow, run_aimd_grad_opt_workflow, run_aimd_grad_aimd_workflow)
 from neb import run_neb_endpoint_workflow, run_neb_interpolation_workflow, run_neb_relay_workflow
@@ -73,6 +74,8 @@ if __name__ == "__main__":
         run_geo_opt_workflow()
     elif cmd_arg == 'dos':
         esc.run_pdos_workflow()
+    elif cmd_arg == 'pack':
+        run_pack_workflow()
     elif cmd_arg == 'slurm':
         run_slurm_workflow(gpu=(_cli_mode == "gpu"))
         
