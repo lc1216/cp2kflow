@@ -19,6 +19,8 @@ import shutil
 import subprocess
 import sys
 
+from config import config_dir, env_file
+
 
 HOME = os.path.expanduser("~")
 
@@ -37,6 +39,7 @@ def _version_key(path):
 
 def _cp2k_candidates(gpu=False):
     pats = []
+    env_bin = os.environ.get("CP2KFLOW_CP2K_BIN") or os.environ.get("CP2K_BIN")
     if gpu:
         pats.extend([
             os.path.join(HOME, "dft_software", "cp2k-*", "build-gpu", "bin", "cp2k.psmp"),
@@ -51,6 +54,8 @@ def _cp2k_candidates(gpu=False):
         "/home/zyn/dft_software/cp2k-*/build/bin/cp2k.psmp",
     ])
     found = []
+    if env_bin and os.path.isfile(env_bin):
+        found.append(env_bin)
     for pat in pats:
         found.extend(glob.glob(pat))
     for name in ("cp2k.psmp", "cp2k"):
@@ -86,26 +91,61 @@ def _needs_setup(binary):
     return bool(res and "not found" in res.stdout)
 
 
-def _setup_script(binary):
-    root = os.path.dirname(os.path.dirname(os.path.dirname(binary)))
-    p = os.path.join(root, "tools", "toolchain", "install", "setup")
-    return p if os.path.isfile(p) else ""
+def _cuda_runtime_lib_dirs(binary=None):
+    """找与 CP2K 链接的 nvrtc 匹配的 CUDA 库目录。
 
+    优先用 ldd 解析 libnvrtc 的真实路径；找不到时再扫描本机安装，
+    并只保留 libnvrtc-builtins 版本最高的一组目录，避免把 12.9/13.0
+    等多个 CUDA 版本同时放进 LD_LIBRARY_PATH。
+    """
+    if binary:
+        res = _run(["ldd", binary])
+        dirs = set()
+        for line in (res.stdout if res else "").splitlines():
+            if "libnvrtc" not in line or "not found" in line or "=>" not in line:
+                continue
+            path = line.split("=>", 1)[1].strip().split(" (0x", 1)[0].strip()
+            if path and os.path.isabs(path) and os.path.exists(path):
+                d = os.path.dirname(path)
+                if glob.glob(os.path.join(d, "libnvrtc-builtins.so*")):
+                    dirs.add(d)
+        if dirs:
+            return sorted(dirs)
 
-def _cuda_runtime_lib_dirs():
-    """找 libnvrtc-builtins 所在目录，供 GPU JIT 使用。"""
+    cuda_home = os.environ.get("CUDA_HOME", "").strip()
+    cuda_home_dirs = []
+    if cuda_home:
+        for d in (
+            os.path.join(cuda_home, "targets", "x86_64-linux", "lib"),
+            os.path.join(cuda_home, "lib64"),
+        ):
+            if os.path.isdir(d) and glob.glob(os.path.join(d, "libnvrtc-builtins.so*")):
+                cuda_home_dirs.append(d)
+    if cuda_home_dirs:
+        return cuda_home_dirs
+
     pats = [
         "/opt/nvidia/hpc_sdk/*/*/cuda/*/targets/x86_64-linux/lib",
         "/opt/nvidia/hpc_sdk/*/*/cuda/*/lib64",
         "/usr/local/cuda*/targets/x86_64-linux/lib",
         "/usr/local/cuda*/lib64",
     ]
-    dirs = []
+    candidates = []
     for pat in pats:
         for d in glob.glob(pat):
-            if glob.glob(os.path.join(d, "libnvrtc-builtins.so*")):
-                dirs.append(d)
-    return sorted(set(dirs))
+            builtins = glob.glob(os.path.join(d, "libnvrtc-builtins.so*"))
+            if not builtins:
+                continue
+            versions = []
+            for f in builtins:
+                m = re.search(r"libnvrtc-builtins\.so\.(\d+)(?:\.(\d+))?", os.path.basename(f))
+                if m:
+                    versions.append((int(m.group(1)), int(m.group(2) or 0)))
+            candidates.append((max(versions) if versions else (0, 0), d))
+    if not candidates:
+        return []
+    best = max(v for v, _ in candidates)
+    return sorted({d for v, d in candidates if v == best})
 
 
 def _mpirun():
@@ -251,8 +291,12 @@ def run_setup_workflow(mode="cpu"):
 
     setup = os.environ.get("CP2KFLOW_CP2K_SETUP")
     if setup is None:
-        # 运行阶段只在 ldd 缺库时才 source toolchain setup；新 GPU 构建通常不需要
-        setup = _setup_script(binary) if _needs_setup(binary) else ""
+        # 不自动 source toolchain setup：它可能覆盖系统 MPI 的 PMIx 环境。
+        # 确实需要时由用户显式设置 CP2KFLOW_CP2K_SETUP。
+        setup = ""
+        if _needs_setup(binary):
+            print("  ⚠️  ldd 检测到 CP2K 缺少运行库；未自动 source toolchain setup。")
+            print("      如确认需要，请显式设置 CP2KFLOW_CP2K_SETUP 后重跑 setup。")
     setup = setup.strip()
 
     mpirun = os.environ.get("CP2KFLOW_MPI_LAUNCHER", "").strip() or _mpirun()
@@ -291,13 +335,13 @@ def run_setup_workflow(mode="cpu"):
     print(f"  GRES      : {gres or '(空，CPU 作业)'}")
     if mw_dir:
         print(f"  Multiwfnpath: {mw_dir}")
-    cuda_dirs = _cuda_runtime_lib_dirs() if is_gpu else []
+    cuda_dirs = _cuda_runtime_lib_dirs(binary) if is_gpu else []
     if cuda_dirs:
         print(f"  CUDA libs : {':'.join(cuda_dirs)}")
 
-    env_dir = os.path.join(HOME, ".cp2kflow")
+    env_dir = config_dir()
     os.makedirs(env_dir, exist_ok=True)
-    env_path = os.path.join(env_dir, "env_gpu.sh" if is_gpu else "env.sh")
+    env_path = env_file(gpu=is_gpu)
     if os.path.exists(env_path):
         shutil.copy2(env_path, env_path + ".bak")
         print(f"  已备份旧配置: {env_path}.bak")
@@ -320,7 +364,7 @@ def run_setup_workflow(mode="cpu"):
     ]
     if mw_dir:
         lines.append(f"export Multiwfnpath={shlex.quote(mw_dir)}")
-    cuda_dirs = _cuda_runtime_lib_dirs() if is_gpu else []
+    cuda_dirs = _cuda_runtime_lib_dirs(binary) if is_gpu else []
     if cuda_dirs:
         # 系统 libgomp 必须排在 HPC SDK 的 libnvomp 前面
         lines.append(

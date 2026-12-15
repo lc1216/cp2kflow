@@ -4,9 +4,10 @@ import random
 import re
 import subprocess
 from common import ase_read, ase_write, parse_last_frame, ev_to_hartree, stage_relative_data_files, parse_eps_scf
+from manifest import write_manifest
 from aimd.utils import rebuild_inp_for_aimd, replace_cell_block
 
-def run_aimd_single_workflow(target_dir=None):
+def run_aimd_single_workflow(target_dir=None, force=False, auto_submit=True):
     print("\n==================================================")
     print(f"    工作流 (aimd_single): 单点特异性高级 AIMD 反应区构建 -> [主目录: {target_dir if target_dir else '自动 (aimd_<温度>)'}]    ")
     print("==================================================")
@@ -155,7 +156,7 @@ def run_aimd_single_workflow(target_dir=None):
         if eps_scf_unit == "Ha":
             print(f"     ➔ [单位对账]: {eps_scf_raw} 已是 Hartree，不转换 -> {eps_scf_val} Ha")
         else:
-            print(f"     ➔ [单位换算]: {eps_scf_raw} eV ──> {eps_scf_val} Ha（内外层 SCF 同时生效）")
+            print(f"     ➔ [单位换算]: {eps_scf_raw} ──> {eps_scf_val} Ha（内外层 SCF 同时生效）")
     except ValueError:
         eps_scf_hartree, eps_scf_unit = parse_eps_scf("1.0E-5")
         eps_scf_val = f"{eps_scf_hartree:.3E}"
@@ -186,9 +187,23 @@ def run_aimd_single_workflow(target_dir=None):
     # 用所选结构（CONTCAR/POSCAR/轨迹）的晶胞替换母版 &CELL
     aimd_inp_content = replace_cell_block(aimd_inp_content, optimized_atoms.cell)
     if os.path.exists(target_dir):
-        print(f"  ⚠️  [目录已存在]: {target_dir} 中的 aimd.inp 将被覆盖。")
+        if not force:
+            print(f"[错误] 目标目录已存在: {target_dir}")
+            print("       为避免覆盖已有 AIMD 数据，请使用新的目录名，或显式加 --force。")
+            sys.exit(1)
+        print(f"  ⚠️  [强制覆盖]: {target_dir} 中的 aimd.inp 将被覆盖。")
     os.makedirs(target_dir, exist_ok=True)
     with open(os.path.join(target_dir, "aimd.inp"), 'w', encoding='utf-8') as f: f.writelines(aimd_inp_content)
+    write_manifest(
+        target_dir,
+        workflow="aimd_single",
+        input="aimd.inp",
+        total_steps=int(steps),
+        timestep_fs=float(timestep),
+        temperature_K=float(temp),
+        ensemble=ensemble,
+        status="created",
+    )
     stage_relative_data_files(os.getcwd(), target_dir, os.path.join(target_dir, "aimd.inp"))
     
     if os.path.exists("cp2k_slurm.sh"):
@@ -213,14 +228,17 @@ def run_aimd_single_workflow(target_dir=None):
 
     print(f"\n✅ AIMD1 工作区建档完毕: {os.path.abspath(target_dir)}")
 
-    # 无需询问，直接自动递交
+    # 提交开关由 CLI 的 --no-submit 控制
     slurm_file = os.path.join(target_dir, "cp2k_slurm.sh")
-    if os.path.exists(slurm_file):
+    if auto_submit and os.path.exists(slurm_file):
         res = subprocess.run(["sbatch", "cp2k_slurm.sh"], cwd=target_dir, capture_output=True, text=True)
         if res.returncode == 0:
             print(f"🚀 [自动提交成功] -> {res.stdout.strip()}")
         else:
             print(f"❌ [自动提交失败] -> {res.stderr.strip()}")
+    elif not auto_submit and os.path.exists(slurm_file):
+        print("已跳过自动提交（--no-submit）。请检查后手动执行：")
+        print(f"  cd {os.path.abspath(target_dir)} && sbatch cp2k_slurm.sh")
     else:
         print("⚠️ 未检测到 cp2k_slurm.sh 脚本，已跳过作业提交。")
         print("   可先运行 `python cp2kflow.py slurm` 生成提交脚本，再进入该目录执行 `sbatch cp2k_slurm.sh`。")

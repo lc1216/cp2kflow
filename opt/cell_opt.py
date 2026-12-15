@@ -175,7 +175,7 @@ def run_cell_opt_workflow():
     if eps_scf_unit == "Ha":
         print(f"     ➔ [单位对账]: {eps_scf_raw} 已是 Hartree，不转换 -> {eps_scf_input} Ha")
     else:
-        print(f"     ➔ [单位换算]: {eps_scf_raw} eV ──> {eps_scf_input} Ha")
+            print(f"     ➔ [单位换算]: {eps_scf_raw} ──> {eps_scf_input} Ha")
 
     max_scf_input  = input("  -> 请输入电子自洽最大迭代步数 MAX_SCF         [直接回车默认 500]: ").strip() or "500"
     

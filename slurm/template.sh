@@ -68,7 +68,7 @@ echo "🚀 开始执行 CP2K 任务..."
 echo "节点: $SLURM_NODELIST | 调度模式: $SLURM_NTASKS MPI x $OMP_NUM_THREADS OpenMP"
 
 # 使用原生 MPI 启动器，让 CP2K 自己的通信库接管绑核
-{{MPI_LAUNCHER}} -np $SLURM_NTASKS "$CP2K_BIN" -i "$INPUT_FILE" -o "$OUTPUT_FILE"
+{{MPI_LAUNCHER}} {{MPI_ARGS}} $SLURM_NTASKS "$CP2K_BIN" -i "$INPUT_FILE" -o "$OUTPUT_FILE"
 mpi_status=$?
 if [ $mpi_status -ne 0 ]; then
     echo "❌ CP2K / MPI 异常退出，退出码: $mpi_status（请检查 $OUTPUT_FILE 与作业 err 文件）"

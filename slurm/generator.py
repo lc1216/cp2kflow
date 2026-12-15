@@ -14,21 +14,21 @@ from setup_env import load_env_file
 from slurm.nodes import print_node_table, query_nodes
 
 # =========================================================================
-# 默认参数：与生产环境（cp2k-2025.1 + OpenMPI + 64×2 混合并行）保持一致
+# 默认参数：资源默认值可被 setup 生成的 env 覆盖；CP2K 路径必须显式配置。
 # =========================================================================
 DEFAULTS = {
-    "PARTITION": "debug",
-    "ACCOUNT": "admin",
+    "PARTITION": "",
+    "ACCOUNT": "",
     "NODES": "1",
-    "NTASKS_PER_NODE": "64",
-    "CPUS_PER_TASK": "2",
-    "MEMORY": "440G",
+    "NTASKS_PER_NODE": "1",
+    "CPUS_PER_TASK": "1",
+    "MEMORY": "4G",
     "GRES": "",
-    "TIME": "120:00:00",
+    "TIME": "01:00:00",
     "JOB_NAME": "cp2k_job",
-    "CP2K_SETUP": "/home/user/conda3/cp2k-2025.1/tools/toolchain/install/setup",
-    "CP2K_BIN": "/home/user/conda3/cp2k-2025.1/exe/local/cp2k.psmp",
-    "CP2K_DATA_DIR": "/home/user/conda3/cp2k-2025.1/data",
+    "CP2K_SETUP": "",
+    "CP2K_BIN": "",
+    "CP2K_DATA_DIR": "",
     "OMP_STACKSIZE": "512M",
     "MPI_LAUNCHER": "mpirun",
     "INPUT_FILE": "cell_opt.inp",
@@ -81,6 +81,10 @@ def render_cp2k_slurm(**overrides):
         f"#SBATCH --gres={gres}                 # GPU 申请"
         if gres else "# 未指定 GPU GRES（CPU 作业）"
     )
+    launcher_name = os.path.basename(
+        values["MPI_LAUNCHER"].split()[0]
+    ).lower()
+    values["MPI_ARGS"] = "-n" if launcher_name == "srun" else "-np"
     values["ACCOUNT_LINE"] = (
         f"#SBATCH -A {values['ACCOUNT']}                 # 账户/项目名"
         if values["ACCOUNT"] else "# 未指定账户，使用默认账户"
@@ -90,10 +94,8 @@ def render_cp2k_slurm(**overrides):
     else:
         values["CP2K_SETUP_BLOCK"] = "# 未配置 CP2K setup（直接使用当前 conda/系统环境）"
 
-    env_file = os.environ.get(
-        "CP2KFLOW_ENV_FILE",
-        os.path.join(os.path.expanduser("~"), ".cp2kflow", "env.sh"),
-    )
+    from config import env_file as default_env_file
+    env_file = os.environ.get("CP2KFLOW_ENV_FILE", default_env_file())
     if os.path.isfile(env_file):
         values["ENV_FILE_BLOCK"] = (
             f'# 加载 cp2kflow 服务器配置\n'
@@ -180,7 +182,8 @@ def _ask_memory(prompt, default):
 
 def run_slurm_workflow(gpu=False):
     if gpu:
-        gpu_env = os.path.join(os.path.expanduser("~"), ".cp2kflow", "env_gpu.sh")
+        from config import env_file
+        gpu_env = env_file(gpu=True)
         load_env_file(gpu_env, override=True)
         os.environ["CP2KFLOW_ENV_FILE"] = gpu_env
         os.environ.setdefault("CP2KFLOW_GRES", "gpu:1")
@@ -189,6 +192,11 @@ def run_slurm_workflow(gpu=False):
     print("\n======================================================================================")
     print(" 🧾 Slurm 提交脚本生成器 (slurm): 为当前目录生成 cp2k_slurm.sh")
     print("======================================================================================")
+
+    if not _default("CP2K_BIN") or not _default("CP2K_DATA_DIR"):
+        print("\n[错误] 尚未配置 CP2K 可执行文件和 CP2K_DATA_DIR。")
+        print("       请先运行 `python cp2kflow.py setup` 或 `setup gpu`。")
+        return
 
     print("\n  [集群节点概览]")
     node_rows, node_error = query_nodes()
@@ -205,7 +213,13 @@ def run_slurm_workflow(gpu=False):
     else:
         overwrite = False
 
-    print("\n  [1/2] 调度资源参数（沿用默认将得到 1 节点 × 64 MPI × 2 OpenMP = 128 线程）:")
+    default_ntasks = _default("NTASKS_PER_NODE")
+    default_cpus = _default("CPUS_PER_TASK")
+    print(
+        f"\n  [1/2] 调度资源参数（沿用默认将得到 1 节点 × "
+        f"{default_ntasks} MPI × {default_cpus} OpenMP = "
+        f"{int(default_ntasks) * int(default_cpus)} 线程）:"
+    )
     partition = _ask("  -> 分区 PARTITION", _default("PARTITION"))
     account = _ask("  -> 账户 ACCOUNT", _default("ACCOUNT"))
     nodes = _ask("  -> 节点数 NODES", _default("NODES"))

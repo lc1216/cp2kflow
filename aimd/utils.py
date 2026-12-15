@@ -405,3 +405,95 @@ def replace_cell_block(lines, cell):
         out.append(line)
         idx += 1
     return out
+
+
+def ensure_geo_outputs(lines):
+    """确保 GEO_OPT/CELL_OPT 输出 xyz 轨迹和 cell 文件。
+
+    阶段 2 依赖 ``cell_opt-pos-1.xyz`` 和 ``cell_opt-1.cell``。不同
+    Multiwfn/母版输入可能只打印 PDB，因此在阶段 1 生成输入时统一补齐。
+    """
+    lines = list(lines)
+
+    def section_name(line):
+        return line.split("#")[0].strip().upper()
+
+    def is_section(line, name):
+        s = section_name(line)
+        return s == f"&{name}" or s.startswith(f"&{name} ")
+
+    motion_start = None
+    motion_end = None
+    for i, line in enumerate(lines):
+        if is_section(line, "MOTION"):
+            motion_start = i
+        elif motion_start is not None and section_name(line).startswith("&END MOTION"):
+            motion_end = i
+            break
+    if motion_start is None or motion_end is None:
+        return lines
+
+    print_start = None
+    print_end = None
+    for i in range(motion_start, motion_end):
+        if is_section(lines[i], "PRINT"):
+            print_start = i
+            for j in range(i + 1, motion_end):
+                if section_name(lines[j]).startswith("&END PRINT"):
+                    print_end = j
+                    break
+            break
+
+    if print_start is None:
+        block = [
+            "    &PRINT\n",
+            "      &TRAJECTORY\n",
+            "        FORMAT xyz\n",
+            "      &END TRAJECTORY\n",
+            "      &CELL\n",
+            "      &END CELL\n",
+            "    &END PRINT\n",
+        ]
+        return lines[:motion_end] + block + lines[motion_end:]
+
+    if print_end is None:
+        return lines
+
+    inner = lines[print_start + 1:print_end]
+    traj_start = None
+    traj_end = None
+    for i, line in enumerate(inner):
+        if is_section(line, "TRAJECTORY"):
+            traj_start = i
+            for j in range(i + 1, len(inner)):
+                if section_name(inner[j]).startswith("&END TRAJECTORY"):
+                    traj_end = j
+                    break
+            break
+
+    if traj_start is None:
+        inner.extend([
+            "      &TRAJECTORY\n",
+            "        FORMAT xyz\n",
+            "      &END TRAJECTORY\n",
+        ])
+    elif traj_end is not None:
+        format_index = None
+        for i in range(traj_start + 1, traj_end):
+            if section_name(inner[i]).startswith("FORMAT"):
+                if format_index is None:
+                    inner[i] = "        FORMAT xyz\n"
+                else:
+                    inner[i] = ""
+                format_index = i
+        if format_index is None:
+            inner.insert(traj_end, "        FORMAT xyz\n")
+        inner = [line for line in inner if line]
+
+    if not any(is_section(line, "CELL") for line in inner):
+        inner.extend([
+            "      &CELL\n",
+            "      &END CELL\n",
+        ])
+
+    return lines[:print_start + 1] + inner + lines[print_end:]

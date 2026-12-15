@@ -2,6 +2,11 @@
 
 本文档逐条梳理 `cp2kflow.py` 全部子命令的触发条件、前置依赖、交互问答、内部处理步骤、产物与关键阈值，用于快速理解代码行为与排障。
 
+> **状态说明（2026-12）**：本文档是历史行为快照，部分行号、默认路径和前置条件已经过时。
+> 当前入口、配置目录、阶段契约和新增参数请以
+> [`README.md`](../README.md)、[`docs/architecture.md`](architecture.md)、
+> [`docs/hpc_setup.md`](hpc_setup.md) 为准。
+
 - 对应版本：`help_menu.py` 中标注的 `v.2026.06.23`
 - 代码范围：`cp2kflow.py`、`help_menu.py`、`common.py`、`opt/`、`aimd/`、`neb/`、`esc.py`、`restart.py`、`convert.py`、`conv.py`
 - 行号引用格式：`文件:行号`（基于当前仓库快照）

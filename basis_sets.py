@@ -16,7 +16,11 @@ import re
 from dataclasses import dataclass, field
 
 # 数据目录：优先环境变量，方便在其他机器/测试中覆盖
-DATA_DIR = os.environ.get("CP2K_DATA_DIR", "/home/user/conda3/cp2k-2025.1/data")
+DATA_DIR = (
+    os.environ.get("CP2KFLOW_CP2K_DATA")
+    or os.environ.get("CP2K_DATA_DIR")
+    or ""
+)
 
 LANTHANIDES = ("LA", "CE", "PR", "ND", "PM", "SM", "EU", "GD",
                "TB", "DY", "HO", "ER", "TM", "YB", "LU")
@@ -150,7 +154,12 @@ def resolve_protocol(ln_elements, use_uzh=False, consider_spin=True,
     - ``use_uzh``：True 走 UZH 协议，False 走 GTH；
     - ``consider_spin``：GTH 下决定镧系用 LnPP1（4f 价层）还是 LnPP2（4f 芯里）。
     """
-    data_dir = os.path.abspath(data_dir or DATA_DIR)
+    data_dir = data_dir or DATA_DIR
+    if not data_dir:
+        raise FileNotFoundError(
+            "CP2K_DATA_DIR 未设置，请先运行 `python cp2kflow.py setup`。"
+        )
+    data_dir = os.path.abspath(data_dir)
     ln_elements = sorted({str(e).upper() for e in ln_elements})
     ac_elements = sorted({str(e).upper() for e in ac_elements})
 

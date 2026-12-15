@@ -5,7 +5,8 @@
     python cp2kflow.py aimd_restart [源目录]
 
 行为：
-- 读 aimd-1.restart / aimd.inp 里的 &MD STEPS，得到预设总步数；
+- 优先读任务 manifest.json 的 total_steps，其次读 aimd-1.restart / aimd.inp；
+- restart 文件里的 STEPS 按“从断点起还要跑的步数”解释；
 - 读 aimd-1.ener / aimd.out 最后一步，得到已完成步数；
 - 新建 <目录>_restart（已存在则加 _2），复制 restart/wfn/基组/提交脚本；
 - 把 restart 输入里的 STEPS 写成“剩余步数”（CP2K 的 STEPS 是从 STEP_START_VAL 起再跑的步数，不是总步数）；
@@ -17,6 +18,8 @@ import re
 import shutil
 import subprocess
 import sys
+
+from manifest import read_manifest, write_manifest
 
 
 def _read_text(path):
@@ -165,6 +168,17 @@ def _rewrite_slurm(path, output_name):
         f.write("\n".join(out) + "\n")
 
 
+def _resolve_total_steps(manifest_total, inp_steps, checkpoint, restart_steps):
+    """优先 manifest，其次 aimd.inp；再按 restart 的增量语义还原总步数。"""
+    if manifest_total and int(manifest_total) > 0:
+        return int(manifest_total)
+    if inp_steps:
+        return int(inp_steps)
+    if checkpoint is not None and restart_steps:
+        return int(checkpoint) + int(restart_steps)
+    return int(restart_steps or 0)
+
+
 def run_aimd_restart_workflow(src_dir="."):
     src = os.path.abspath(src_dir)
     if not os.path.isdir(src):
@@ -188,9 +202,16 @@ def run_aimd_restart_workflow(src_dir="."):
     checkpoint = _checkpoint_from_restart(restart)
     completed = checkpoint if checkpoint is not None else completed_output
 
-    total = max([x for x in (restart_steps, inp_steps) if x], default=0)
-    if total <= completed and restart_steps:
-        total = completed + restart_steps
+    # CP2K restart 里的 STEPS 表示“从 STEP_START_VAL 起还要跑的步数”，
+    # 不是总步数。原始 aimd.inp 存在时以它的 STEPS 为准；否则用
+    # checkpoint + restart_steps 还原目标总步数。
+    manifest = read_manifest(src)
+    try:
+        manifest_total = int(manifest.get("total_steps", 0))
+    except (TypeError, ValueError):
+        manifest_total = 0
+
+    total = _resolve_total_steps(manifest_total, inp_steps, checkpoint, restart_steps)
     if total <= 0:
         print("[错误] 无法从 aimd-1.restart / aimd.inp 解析 STEPS")
         sys.exit(1)
@@ -231,6 +252,14 @@ def run_aimd_restart_workflow(src_dir="."):
 
     # 基组/赝势如果是相对路径，复制后同目录可用
     _rewrite_restart(os.path.join(target, "aimd-1.restart"), remaining, "aimd-RESTART.wfn" if wfn else "")
+    write_manifest(
+        target,
+        workflow="aimd_restart",
+        input="aimd-1.restart",
+        total_steps=int(total),
+        checkpoint_start=int(completed),
+        status="created",
+    )
     slurm = os.path.join(target, "cp2k_slurm.sh")
     if os.path.exists(slurm):
         _rewrite_slurm(slurm, "aimd_restart.out")

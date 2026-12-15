@@ -97,15 +97,37 @@ def parse_cell_from_inp(inp_path):
         return cell_vectors
     return None
 
+def _newest(paths):
+    if not paths:
+        return None
+    return max(paths, key=lambda p: (os.path.getmtime(p), p))
+
+
+def _preferred_trajectory(folder_path, suffix):
+    """优先 -pos-1 轨迹，否则取指定后缀的所有轨迹中最新的一帧文件。"""
+    preferred = glob.glob(os.path.join(folder_path, f"*-pos-1.{suffix}"))
+    if preferred:
+        candidates = preferred
+    else:
+        candidates = [
+            p for p in glob.glob(os.path.join(folder_path, f"*.{suffix}"))
+            if "frc" not in os.path.basename(p).lower()
+            and "force" not in os.path.basename(p).lower()
+        ]
+    return _newest(list(dict.fromkeys(candidates)))
+
+
 def parse_last_frame(folder_path):
-    """基础数据向后兼容保留，主要服务初始 Bulk 变胞结构提取"""
+    """读取最新一帧结构；支持 xyz，并在有 cell 文件时兼容 PDB。"""
     cell_files = glob.glob(os.path.join(folder_path, "*.cell"))
-    xyz_files = glob.glob(os.path.join(folder_path, "*-pos-1.xyz")) + glob.glob(os.path.join(folder_path, "*.xyz"))
-    xyz_files = list(dict.fromkeys(xyz_files))
-    if not cell_files or not xyz_files:
+    traj_file = _preferred_trajectory(folder_path, "xyz")
+    fallback_pdb = None
+    if traj_file is None:
+        fallback_pdb = _preferred_trajectory(folder_path, "pdb")
+    if not cell_files or (traj_file is None and fallback_pdb is None):
         return None
     cell_vectors = None
-    with open(cell_files[0], 'r', encoding='utf-8') as f:
+    with open(_newest(cell_files), 'r', encoding='utf-8') as f:
         valid_lines = []
         for line in f:
             line = line.strip()
@@ -122,19 +144,20 @@ def parse_last_frame(folder_path):
                 [float(last_cell[8]), float(last_cell[9]), float(last_cell[10])]
             ]
     if cell_vectors is None: return None
-    atoms = ase_read(xyz_files[0], index='-1')
+    atoms = ase_read(traj_file or fallback_pdb, index='-1')
     atoms.set_cell(cell_vectors)
     atoms.set_pbc(True)
     return atoms
 
 def parse_last_frame_with_explicit_cell(folder_path, cell_vectors):
     """🚀【固胞高速通道】：使用从 .inp 中提取出来的绝对晶胞参数来封装最后一帧结构"""
-    xyz_files = glob.glob(os.path.join(folder_path, "*-pos-1.xyz")) + glob.glob(os.path.join(folder_path, "*.xyz"))
-    xyz_files = list(dict.fromkeys(xyz_files))
-    if not xyz_files:
-        print(f"[错误] 文件夹 '{folder_path}' 内未检测到 any 有效的结构轨迹文件 (.xyz)！")
+    traj_file = _preferred_trajectory(folder_path, "xyz")
+    if traj_file is None:
+        traj_file = _preferred_trajectory(folder_path, "pdb")
+    if traj_file is None:
+        print(f"[错误] 文件夹 '{folder_path}' 内未检测到有效的结构轨迹文件 (.xyz/.pdb)！")
         return None
-    atoms = ase_read(xyz_files[0], index='-1')
+    atoms = ase_read(traj_file, index='-1')
     atoms.set_cell(cell_vectors)
     atoms.set_pbc(True)
     return atoms

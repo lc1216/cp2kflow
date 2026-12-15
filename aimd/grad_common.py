@@ -1,4 +1,4 @@
-﻿import os
+import os
 import random
 import re
 import sys
@@ -60,11 +60,29 @@ def parse_dft_props(lines):
     return uks, ot_on
 
 
-def balance_charge(atoms, q_map, inherited_uks):
+def parse_initial_multiplicity(lines):
+    for line in lines:
+        cl = line.split("#")[0].split("!")[0].strip().upper()
+        if cl.startswith("MULTIPLICITY"):
+            parts = cl.split()
+            if len(parts) >= 2:
+                try:
+                    return max(1, int(parts[1]))
+                except ValueError:
+                    pass
+    return 1
+
+
+def balance_charge(atoms, q_map, inherited_uks, initial_mult=None):
     total_valence = sum(q_map.get(a.symbol.upper(), 0) for a in atoms)
     if inherited_uks:
         charge = 0
         mult = 1 if total_valence % 2 == 0 else 2
+        # 保留母版自旋态（例如高自旋 Fe），仅在奇偶不匹配时回退到 1/2。
+        if initial_mult and initial_mult >= 1:
+            parity_ok = (initial_mult % 2 == 0) == (total_valence % 2 == 1)
+            if parity_ok:
+                mult = initial_mult
     else:
         charge, mult = (0, 1) if total_valence % 2 == 0 else (1, 1)
     return charge, mult, total_valence

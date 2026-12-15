@@ -1,6 +1,7 @@
 import os
 import sys
 
+from manifest import write_manifest
 from common import (
     parse_cell_from_inp,
     parse_eps_scf,
@@ -14,6 +15,7 @@ from aimd.grad_common import (
     balance_charge,
     batch_submit,
     parse_dft_props,
+    parse_initial_multiplicity,
     parse_q_map,
     rewrite_slurm,
 )
@@ -31,8 +33,10 @@ def _cell_done(sub):
         if "maximum number of optimization steps reached" in text:
             return False, "达到最大优化步数但未收敛"
         return False, "cell_opt 尚未完成/未收敛"
-    if not os.path.exists(os.path.join(sub, "cell_opt-pos-1.xyz")):
-        return False, "缺少 cell_opt-pos-1.xyz"
+    has_xyz = os.path.exists(os.path.join(sub, "cell_opt-pos-1.xyz"))
+    has_pdb = os.path.exists(os.path.join(sub, "cell_opt-pos-1.pdb"))
+    if not (has_xyz or has_pdb):
+        return False, "缺少 cell_opt-pos-1.xyz/.pdb"
     return True, ""
 
 
@@ -62,6 +66,7 @@ def run_aimd_grad_aimd_workflow(target_dir="gradient_opt"):
     with open(geo_inp, "r", encoding="utf-8") as f:
         geo_lines = f.readlines()
     inherited_uks, ot_on = parse_dft_props(geo_lines)
+    initial_mult = parse_initial_multiplicity(geo_lines)
     q_map = parse_q_map(geo_lines)
 
     print("\n[1/3] 动力学参数")
@@ -150,7 +155,9 @@ def run_aimd_grad_aimd_workflow(target_dir="gradient_opt"):
             skipped += 1
             continue
 
-        charge, mult, valence = balance_charge(atoms, q_map, inherited_uks)
+        charge, mult, valence = balance_charge(
+            atoms, q_map, inherited_uks, initial_mult=initial_mult
+        )
         inp_lines = rebuild_inp_for_aimd(
             orig_lines=lines,
             current_atoms=atoms,
@@ -175,6 +182,16 @@ def run_aimd_grad_aimd_workflow(target_dir="gradient_opt"):
         inp_path = os.path.join(sub, "aimd.inp")
         with open(inp_path, "w", encoding="utf-8") as f:
             f.writelines(inp_lines)
+        write_manifest(
+            sub,
+            workflow="aimd_grad_aimd",
+            input="aimd.inp",
+            total_steps=int(steps),
+            timestep_fs=float(timestep),
+            temperature_K=float(temp),
+            ensemble=ensemble,
+            status="created",
+        )
 
         if os.path.exists(os.path.join(sub, "cp2k_slurm.sh")):
             rewrite_slurm(os.path.join(sub, "cp2k_slurm.sh"), "aimd.inp", "aimd.out", "grad_aimd", walltime)
