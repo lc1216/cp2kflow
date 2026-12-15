@@ -1,5 +1,6 @@
 import os
 import sys
+import unicodedata
 
 
 def _color_enabled():
@@ -17,16 +18,55 @@ def _paint(text, enabled, code="1;92"):
     return f"\033[{code}m{text}\033[0m" if enabled else text
 
 
+COMMAND_WIDTH = 46
+CMD_CODE = "1;92"
+ARG_CODE = "1;96"
+FLAG_CODE = "1;93"
+
+
+def _display_width(text):
+    return sum(
+        2 if unicodedata.east_asian_width(ch) in ("W", "F") else 1
+        for ch in text
+    )
+
+
+def _render_command(command, color):
+    """命令名绿色，参数青色，全局开关黄色。"""
+    if " / " in command:
+        return " / ".join(_paint(part, color, CMD_CODE) for part in command.split(" / "))
+    if command.startswith("--"):
+        return _paint(command, color, FLAG_CODE)
+
+    parts = command.split(None, 1)
+    rendered = _paint(parts[0], color, CMD_CODE)
+    if len(parts) > 1:
+        rendered += " " + _paint(parts[1], color, ARG_CODE)
+    return rendered
+
+
 def _print_help_line(line, color):
     if line.startswith("【"):
-        print(_paint(line, color))
+        print(_paint(line, color, CMD_CODE))
+        return
+    if line.startswith("统一入口："):
+        print(
+            "统一入口："
+            + _paint("python cp2kflow.py", color, CMD_CODE)
+            + " "
+            + _paint("<指令> [参数]", color, ARG_CODE)
+        )
         return
     if line.startswith("  • ") and " : " in line:
         command, description = line[4:].split(" : ", 1)
+        command = command.rstrip()
+        padding = " " * max(1, COMMAND_WIDTH - _display_width(command))
         print(
             "  • "
-            + _paint(command.rstrip(), color)
-            + " : "
+            + _render_command(command, color)
+            + padding
+            + _paint(":", color, CMD_CODE)
+            + " "
             + description.lstrip()
         )
         return
@@ -70,7 +110,7 @@ def print_help_menu():
         "【⚙️ SETUP 模块（环境配置，代码在 setup_env.py）】",
         "  • setup                    : 交互登记 CPU 配置，写入 ~/.cp2kflow/env.sh",
         "  • setup gpu                : 登记 GPU 配置，写入 ~/.cp2kflow/env_gpu.sh",
-        "  • setup 会探测 CP2K / Multiwfn / MPI / 分区，并生成 Slurm 默认值",
+        "    setup 会探测 CP2K / Multiwfn / MPI / 分区，并生成 Slurm 默认值",
         "",
         "【⚙️ OPT 模块（结构优化）】",
         "  • cell [目录名]            : 母版目录（需 POSCAR）；生成 cell_opt.inp；给目录名时创建目录并把 CONTCAR 复制为 POSCAR",
