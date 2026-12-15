@@ -3,6 +3,9 @@
 import os
 
 
+VERSION = "2026.06.23"
+
+
 def config_dir():
     return os.path.join(os.path.expanduser("~"), ".cp2kflow")
 

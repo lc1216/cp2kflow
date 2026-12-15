@@ -11,6 +11,7 @@ cp2kflow 是面向 CP2K 第一性原理计算的本地工作流工具，覆盖�
 
 > 科学计算注意事项（扩胞、DFT+U 警告、Gamma 点策略）见
 > [docs/cp2k_notes.md](docs/cp2k_notes.md)。
+> 各命令的输入/产物/参数速查见 [docs/commands.md](docs/commands.md)。
 
 ---
 

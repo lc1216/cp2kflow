@@ -30,6 +30,11 @@ def main(argv=None):
 
     cmd = argv[0].lower()
 
+    if cmd in ("version", "--version"):
+        from config import VERSION
+        print(f"cp2kflow v.{VERSION}")
+        return 0
+
     # setup 只用标准库，必须在 numpy/ase 之前处理，便于在裸 Python 里先创建环境。
     if cmd == "setup":
         from setup_env import run_setup_workflow
