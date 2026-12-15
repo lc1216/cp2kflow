@@ -1,9 +1,39 @@
+import os
+import sys
+
+
+def _color_enabled():
+    if os.environ.get("NO_COLOR"):
+        return False
+    if os.environ.get("CLICOLOR_FORCE"):
+        return True
+    try:
+        return sys.stdout.isatty()
+    except Exception:
+        return False
+
+
+def _paint(text, enabled, code="1;92"):
+    return f"\033[{code}m{text}\033[0m" if enabled else text
+
+
 def print_help_menu():
     from config import VERSION
 
-    print("=" * 85)
-    print(f"  🚀 CP2KFLOW CLI 指令速查 (v.{VERSION})")
-    print("=" * 85)
+    color = _color_enabled()
+    banner = [
+        "*****************************************************************************************************************************************",
+        f"  ██████╗ ██████╗ ██████╗ ██╗  ██╗███████╗██╗      ██████╗ ██╗    ██╗      v.{VERSION}",
+        " ██╔════╝ ██╔══██╗╚════██╗██║ ██╔╝██╔════╝██║     ██╔═══██╗██║    ██║      Copyright (c) 2026 University of",
+        " ██║      ██████╔╝ █████╔╝█████╔╝ █████╗  ██║     ██║   ██║██║ █╗ ██║      CP2KFLOW Developer Team",
+        " ██║      ██╔═══╝ ██╔═══╝ ██╔═██╗ ██╔══╝  ██║     ██║   ██║██║███╗██║",
+        " ╚██████╗ ██║     ███████╗██║  ██╗██║     ███████╗╚██████╔╝╚███╔███╔╝      Copyright (c) 2026",
+        "  ╚═════╝ ╚═╝     ╚══════╝╚═╝  ╚═╝╚═╝     ╚══════╝  ╚════╝  ╚══╝╚══╝",
+        "*****************************************************************************************************************************************",
+    ]
+    for line in banner:
+        print(_paint(line, color))
+    print("")
     print("  本页只写怎么调：在哪执行、要哪些文件、产出什么。")
     print("  交互细节与完整参数见 docs/commands.md")
     print("")
