@@ -3,3 +3,6 @@ __pycache__/
 .ipynb_checkpoints/
 *.log
 .pytest_cache/
+
+# Local CP2K input-reference material; keep out of the shared repository.
+cp2k_input_params/
