@@ -30,7 +30,7 @@
 | 运行平台为 Linux 超算节点 | 依赖 `bash -ic` 启动 Multiwfn、`sbatch`、`squeue`；Windows 下除纯解析类命令（`conv`、`convert`、`slurm`）外均不可用 |
 | 工作目录 = 任务目录 | 所有模式都用 `os.getcwd()` / `.` 作为数据源，不做参数化的目录遍历（NEB、AIMD 除外） |
 | 提交脚本 `cp2k_slurm.sh` 由用户提供或生成 | 各模式靠它继承 `#SBATCH -t`、`--ntasks-per-node`，并改写 `INPUT_FILE=` / `OUTPUT_FILE=`；`python cp2kflow.py slurm` 可交互生成（见 §3.12） |
-| CP2K 数据目录 | 默认 `/home/user/conda3/cp2k-2025.1/data`（`basis_sets.DATA_DIR`，可用 `CP2K_DATA_DIR` 覆盖）；`slurm/generator.py` 的 `DEFAULTS` 仍硬编码（README 记录的是 2026.1 编译版，版本号不一致） |
+| CP2K 数据目录 | 由 `setup` 自动探测，或通过 `CP2K_DATA_DIR` / `CP2KFLOW_CP2K_DATA` 指定 |
 | 结构格式约定 | VASP `POSCAR` / `CONTCAR` 用 ASE 读写；轨迹用 CP2K 的 `*.xyz`（注释行含 `i = N`）、`*.cell`（首列 Step）、`*.ener`、`*.pdb` |
 | 依赖库 | `numpy`、`scipy`、`ase`（`common.py` 导入失败会直接打印 traceback 并 `sys.exit(1)`） |
 
@@ -110,7 +110,7 @@ python cp2kflow.py <命令> [参数]
      - 不考虑自旋：`BASIS_MOLOPT_LnPP2` + `LnPP2_POTENTIALS`（4f 在芯里，统一 q11）；
    - 若检测到**锕系**（Ac–Lr）：GTH 与 UZH 都会追加 `BASIS_MOLOPT_AcPP1` + `AcPP1_POTENTIALS`；
    - `1` **UZH**：`BASIS_MOLOPT_UZH` + `POTENTIAL_UZH`；
-   - 数据目录默认 `/home/user/conda3/cp2k-2025.1/data`，可用环境变量 `CP2K_DATA_DIR` 覆盖（`basis_sets.py`）；
+   - 数据目录由 `setup` 自动探测，可用环境变量 `CP2K_DATA_DIR` 覆盖（`basis_sets.py`）；
    - 有镧系/锕系时：把基础基组与 LnPP/AcPP 基组合并成任务目录的 `newbasis`，基础赝势与 LnPP/AcPP 赝势合并成 `newpotentials`；GTH 的基础赝势优先用 `GTH_POTENTIALS`（没有则退回 `POTENTIAL`）。输入只写一行 `BASIS_SET_FILE_NAME .../newbasis` 和一行 `POTENTIAL_FILE_NAME .../newpotentials`；
    - 合并时会**过滤掉基础库中的镧系/锕系条目**，避免同一元素出现两套赝势（例如基础库的 `Gd GTH-PBE-q18` 与 LnPP2 的 `Gd GTH-PBE-q11` 同时存在，CP2K 的核心密度计算可能取错）；
    - 无 f 元素时：`BASIS_MOLOPT` + `GTH_POTENTIALS`（没有则 `POTENTIAL`）；也可用 `CP2KFLOW_POTENTIAL_FILE` 指定现成的全集赝势文件；
@@ -551,7 +551,7 @@ slurm/
 
 | 占位符 | 默认值 | 含义 |
 | --- | --- | --- |
-| `PARTITION` / `ACCOUNT` | `debug` / `admin` | 队列与账户 |
+| `PARTITION` / `ACCOUNT` | 由集群探测或留空 | 队列与账户 |
 | `NODES` / `NTASKS_PER_NODE` / `CPUS_PER_TASK` | `1` / `64` / `2` | 节点数、每节点 MPI 进程、每进程 OpenMP 线程 |
 | `MEMORY` / `GRES` / `TIME` | `440G` / 空 / `120:00:00` | 内存与墙钟时限（纯数字内存按 GB 补全，如 `350` → `350G`；纯数字时间补 `:00:00`） |
 | `JOB_NAME` | `cp2k_job` | `#SBATCH -J` |
@@ -566,10 +566,10 @@ slurm/
 `DEFAULTS` 里的每个键都可以用 `CP2KFLOW_<KEY>` 覆盖，换服务器不必改代码：
 
 ```bash
-export CP2KFLOW_CP2K_BIN=/home/zyn/dft_software/cp2k-2026.1/build/bin/cp2k.psmp
-export CP2KFLOW_CP2K_DATA=/home/zyn/dft_software/cp2k-2026.1/data
+export CP2KFLOW_CP2K_BIN="$HOME/dft_software/cp2k-2026.1/build/bin/cp2k.psmp"
+export CP2KFLOW_CP2K_DATA="$HOME/dft_software/cp2k-2026.1/data"
 export CP2KFLOW_CP2K_SETUP=""          # 不用 toolchain setup 就设为空
-export CP2KFLOW_PARTITION=debug
+export CP2KFLOW_PARTITION="<partition>"
 export CP2KFLOW_ACCOUNT=""             # 无账户要求就留空
 export CP2KFLOW_NTASKS_PER_NODE=48
 export CP2KFLOW_CPUS_PER_TASK=2

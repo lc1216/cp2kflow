@@ -36,7 +36,7 @@ CP2KFLOW_GRES            gpu:N 或空
 ```
 
 `slurm` 不再使用旧服务器的硬编码 CP2K 路径；如果尚未执行 `setup`，
-会直接提示先配置，而不是静默使用 `/home/user/...`。
+会直接提示先配置，而不是静默使用旧用户的固定路径。
 
 ## 3. 工作流状态
 
@@ -90,5 +90,5 @@ cell_opt-1.cell
 1. 输入改写逻辑写成纯函数，便于做 golden-file 测试；
 2. 阶段间文件契约写进文档和测试，不依赖隐式 stdout；
 3. 任务状态写 manifest，而不是只靠“文件是否存在”；
-4. 环境路径走 profile/env，不写死 `/home/user` 或 `/home/zyn`；
+4. 环境路径走 profile/env，不写死具体用户目录；
 5. 所有交互参数都应有非交互入口（至少提供 `--force`、`--no-submit` 一类的开关）。

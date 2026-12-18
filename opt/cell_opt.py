@@ -72,7 +72,7 @@ def run_cell_opt_workflow():
         )
     except Exception as exc:
         print(f"\n[错误] 基组/赝势解析失败: {exc}")
-        print("       请检查 CP2K 数据目录（默认 /home/user/conda3/cp2k-2025.1/data）或用 CP2K_DATA_DIR 指定。")
+        print("       请先运行 `python cp2kflow.py setup`，或用 CP2K_DATA_DIR 指定数据目录。")
         sys.exit(1)
     print("\n" + protocol.summary())
 

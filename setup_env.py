@@ -50,8 +50,8 @@ def _cp2k_candidates(gpu=False):
         os.path.join(HOME, "dft_software", "cp2k-*", "exe", "local", "cp2k.psmp"),
         os.path.join(HOME, "cp2k-*", "build", "bin", "cp2k.psmp"),
         os.path.join(HOME, "cp2k-*", "exe", "local", "cp2k.psmp"),
-        "/home/user/conda3/cp2k-*/exe/local/cp2k.psmp",
-        "/home/zyn/dft_software/cp2k-*/build/bin/cp2k.psmp",
+        os.path.join(HOME, "conda3", "cp2k-*", "exe", "local", "cp2k.psmp"),
+        os.path.join(HOME, "anaconda3", "cp2k-*", "exe", "local", "cp2k.psmp"),
     ])
     found = []
     if env_bin and os.path.isfile(env_bin):
@@ -156,7 +156,7 @@ def _mpirun():
     for cand in (
         os.path.join(HOME, "anaconda3", "bin", "mpirun"),
         os.path.join(HOME, "conda3", "bin", "mpirun"),
-        "/home/user/conda3/bin/mpirun",
+        os.path.join(HOME, "miniconda3", "bin", "mpirun"),
         "/usr/lib64/openmpi/bin/mpirun",
         "/usr/lib/x86_64-linux-gnu/openmpi/bin/mpirun",
         "/usr/bin/mpirun",
@@ -204,7 +204,6 @@ def _multiwfn_dirs():
     pats = [
         os.path.join(HOME, "dft_software", "Multiwfn_*"),
         os.path.join(HOME, "Multiwfn_*"),
-        "/home/user/Multiwfn_*",
     ]
     dirs = []
     for pat in pats:
